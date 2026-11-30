@@ -73,8 +73,8 @@ public class XorFilter<T, THasher> where THasher : struct, IHashProvider<T>
     public const int FingerprintBits = 8;
 
     // Upper bound on peel-retry attempts before construction gives up. With the 1.23x slot factor the first
-    // attempt succeeds with high probability and a handful of reseeds cover the rest; this bound only guards
-    // against a pathological hasher and is effectively never reached.
+    // attempt succeeds with high probability and a handful of reseeds cover the rest, so an ordinary input never
+    // gets near it. The seed schedule is fixed, though, so a source built to stall every seed exhausts it.
     private const int MaxConstructionAttempts = 1024;
 
     private readonly byte[] _fingerprints;   // 3 · blockLength slots, one 8-bit fingerprint each
@@ -93,8 +93,12 @@ public class XorFilter<T, THasher> where THasher : struct, IHashProvider<T>
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> is <c>null</c>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The peeling construction failed to converge after <see cref="MaxConstructionAttempts"/> reseeds — only
-    /// possible with a pathologically degenerate hasher, and effectively never in practice.
+    /// The peeling construction failed under every seed in its retry budget. Random or ordinary inputs fail a
+    /// seed only occasionally, so this takes a deliberately constructed source: the seed schedule is fixed, and
+    /// a caller who controls the element hashes can plant, for each seed, a pair of elements that share all
+    /// three slots. Inverting the hasher is not required: the hashers are unkeyed, so such a pair can be found
+    /// by brute force (on the order of 2^15 trial elements per seed at a few thousand elements). Treat a source
+    /// an adversary controls as able to raise this exception.
     /// </exception>
     public XorFilter(IEnumerable<T> source)
     {
@@ -141,15 +145,11 @@ public class XorFilter<T, THasher> where THasher : struct, IHashProvider<T>
     [ExcludeFromCodeCoverage(Justification = "Unreachable: arrayLength >= 32 always, so blockLength >= 10.")]
     private static int AtLeastOne(int value) => value < 1 ? 1 : value;
 
-    // Wraps the peel driver in its non-convergence guard. Unreachable through the public API: TryBuild only
-    // returns false after all MaxConstructionAttempts seeds stall, and the seed chain
-    // (candidate = Mix(candidate + 0x9E3779B97F4A7C15)) is independent of the element set — a caller-supplied
-    // hasher fixes only *which* keys exist, not how they scatter across segments, and duplicate hashes are
-    // collapsed by the HashSet before peeling begins. A degenerate (constant) hasher therefore makes the peel
-    // easier, not harder: it reduces the set to a single key, which always peels. The throw stays because a
-    // future change to the sizing ratio or seed schedule could make convergence fail for real.
-    [ExcludeFromCodeCoverage(Justification = "Unreachable: no element set or hasher can stall the peel across " +
-        "all MaxConstructionAttempts seeds, because the seed schedule is independent of the keys.")]
+    // Wraps the peel driver in its non-convergence guard. A degenerate (constant) hasher does not reach it — the
+    // HashSet collapses the set to one key, which always peels — and an ordinary input stalls a seed only
+    // occasionally. But the seed chain (candidate = Mix(candidate + 0x9E3779B97F4A7C15)) is fixed, so an input
+    // built to stall every seed in it (one pair of elements per seed whose mixed hashes share all three slots)
+    // exhausts the budget and reaches the throw.
     private static void BuildOrThrow(ulong[] keys, int capacity, int blockLength, out ulong seed, byte[] store)
     {
         if (!TryBuild(keys, capacity, blockLength, out seed, store))
@@ -207,14 +207,8 @@ public class XorFilter<T, THasher> where THasher : struct, IHashProvider<T>
     // ── construction ─────────────────────────────────────────────────────────────────────
 
     // Retry driver: allocates the peel scratch once, then re-runs the peel under a fresh seed until one
-    // succeeds. Individual attempts do stall in practice (a 2-core remains), which is why the reseed exists.
-    //
-    // Excluded from coverage because *exhausting* the retries is not reachable — see BuildOrThrow for the
-    // argument. That makes the loop's exit branch and the `seed = 0; return false` tail dead, and there is no
-    // way to exclude a loop-exit branch without excluding the loop, so the driver is separated out and measured
-    // as one unreachable retry policy. Everything that a caller can actually influence lives in TryPeel, which
-    // stays measured — including its stall path.
-    [ExcludeFromCodeCoverage(Justification = "Unreachable: the retries cannot be exhausted; see BuildOrThrow.")]
+    // succeeds or the budget runs out. Individual attempts do stall in practice (a 2-core remains), which is
+    // why the reseed exists.
     private static bool TryBuild(ulong[] keys, int capacity, int blockLength, out ulong seed, byte[] store)
     {
         int size = keys.Length;
