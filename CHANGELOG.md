@@ -11,6 +11,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 - **`MinimalPerfectHash<T, THasher>`**, a build-once function that gives each key of a fixed set its own index in `[0, n)` without storing the keys: about 3.7 bits per key, 130x less retained memory than a `FrozenDictionary<string, int>` at a million keys. It is not a membership test, since a key outside the set gets `-1` or another key's index. On Apple M4 lookups were 1.43x (1M keys) to 5.3x (1,000) slower than the frozen dictionary, and builds 4–12x faster. Ships with tests, a benchmark, dashboard cards, a fuzz target, an AOT check and docs. Closes #658.
 - **`TinyLfuCache<TKey, TValue, THasher>`**, a fixed-capacity cache with W-TinyLFU admission, the policy behind Java's Caffeine: a frequency sketch that remembers evicted keys decides whether a key leaving a small LRU window may displace an older entry. On a loop over 1.5x its capacity it missed 34% of requests where `LruCache`, `LfuCache` and `SieveCache` miss all of them, and it is level with the best of them on a stationary Zipf stream. ⚠️ Per operation it is the slowest of the four caches (a hit costs about 3.7x an `LruCache` hit, still 1.9x faster than an idiomatic `Dictionary` + `LinkedList` LRU), and `LruCache` can still miss less on recency-dominated traffic. Ships with dedicated and shared-suite tests, a CsCheck property, a fuzz target, a benchmark, dashboard cards, an AOT check and docs. Closes #656.
 
+### Fixed
+
+- `XorFilter`'s docs called its `InvalidOperationException` unreachable. Its seed schedule is fixed, so a source built to plant one fully colliding pair per seed exhausts the retries and throws; the docs now say so, and a regression test pins it. The filter docs also now recommend a 64-bit hasher from about a million elements, where 32-bit collisions start to add measurably to the 0.39% false-positive rate, instead of from 10^8. Closes #677.
+
 ## [4.1.0] - 2026-11-22
 
 ### Added
