@@ -311,7 +311,7 @@ public class AnchorHashTests
     }
 
     [Fact]
-    public void Backups_MoveOnlyWhenTheNodeTheyNameLeaves()
+    public void Backups_SurviveTheRemovalOfANodeOutsideTheReplicaSet()
     {
         // Each salted draw is its own AnchorHash route, so removing a node that is not in a key's replica set
         // leaves that set exactly as it was.
@@ -326,6 +326,20 @@ public class AnchorHashTests
             if (!before[i].Contains("n17"))
                 Assert.Equal(before[i], anchor.GetReplicas(keys[i], 3));
         }
+    }
+
+    [Fact]
+    public void Backups_CanBeReplaced_WhenAReplicaSetMemberLeaves()
+    {
+        // The documented limit of that guarantee: the draw that named "b" now lands on "d", and the draw that
+        // used to be a duplicate now lands on "a", so the surviving backup "c" no longer makes the cut.
+        var anchor = new AnchorHash<string, uint, UInt32IdentityHasher>(capacity: 8);
+        foreach (string id in new[] { "a", "b", "c", "d", "e", "f" })
+            anchor.Add(id, id);
+
+        Assert.Equal(new[] { "e", "b", "c" }, anchor.GetReplicas(55u, 3));
+        anchor.Remove("b");
+        Assert.Equal(new[] { "e", "d", "a" }, anchor.GetReplicas(55u, 3));
     }
 
     [Fact]

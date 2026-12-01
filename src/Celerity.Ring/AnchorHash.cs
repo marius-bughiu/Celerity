@@ -47,7 +47,9 @@ namespace Celerity.Ring;
 /// <para>
 /// <b>Replicas.</b> <see cref="GetReplicas(TKey, int)"/> returns the key's owner, then the owners of the key
 /// rehashed with the salts 1, 2, …, skipping nodes already returned. Each salted draw is itself an AnchorHash
-/// route, so a backup moves only when the node it names leaves. After <c>4·count + 16</c> salted draws (reached
+/// route, so removing a node outside a key's replica set leaves that set unchanged. Removing a member, or adding a
+/// node, can replace surviving backups too: a draw that named the departed node, or now names the new one, can
+/// take a slot a later draw used to fill. After <c>4·count + 16</c> salted draws (reached
 /// only when weights are very uneven or nearly every node is asked for), the remaining slots are filled with the
 /// unreturned nodes in ordinal order of their identities. Only the primary carries the balance guarantee.
 /// </para>
@@ -202,12 +204,15 @@ public class AnchorHash<TNode, TKey, THasher>
         members.Add(new KeyValuePair<string, Registration>(nodeId, registration));
         Snapshot next = Allocate(members);
 
+        // The registry insert can allocate (a first insert, a growth), so it goes before the first bucket moves too:
+        // a failure past this point would leave working buckets that no registration owns.
+        _registry.Add(nodeId, registration);
+
         int[] buckets = registration.Buckets;
         for (int i = 0; i < buckets.Length; i++)
             buckets[i] = AddBucket();
 
         Fill(next, members);
-        _registry.Add(nodeId, registration);
         _snapshot = next;
     }
 
