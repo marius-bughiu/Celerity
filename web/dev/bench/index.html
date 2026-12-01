@@ -767,7 +767,10 @@ function escapeHtml(s) {
     // virtual nodes per node and Array.BinarySearch) with the same key hash, so GetNode isolates the structure.
     // Churn (one node leaves and rejoins) is the cost Maglev pays for its one-load lookup, and it loses there:
     // the whole table is refilled whatever the node count. Charted so the trade stays visible.
-    { key: 'MaglevHash',          title: 'MaglevHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] }
+    { key: 'MaglevHash',          title: 'MaglevHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] },
+    // Same hand-rolled ring baseline as MaglevHash. GetNode is a few bucket steps (more when the anchor's capacity
+    // dwarfs the fleet, as at 10 nodes); Churn moves one bucket each way and copies the snapshot.
+    { key: 'AnchorHash',          title: 'AnchorHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] }
   ];
 
   // Baseline (non-Celerity) type names, as they appear in the `<TypeName>_<Op>` benchmark method names.

@@ -406,4 +406,58 @@ public class RingCoverageGapTests
         Assert.Equal(1, maglev.NodeCount);
         Assert.All(Enumerable.Range(0, 300), i => Assert.Equal("b", maglev.GetNode($"k{i}")));
     }
+
+    // ---------------------------------------------------------------------------------------------------
+    // AnchorHash
+    // ---------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// When weights are so uneven that the salted draws keep landing on nodes already returned, the walk stops
+    /// drawing and fills the rest with the unreturned nodes in ordinal order of identity.
+    /// </summary>
+    [Fact]
+    public void Anchor_GetReplicas_ShouldFallBackToOrdinalOrder_WhenTheSaltedDrawsRunOut()
+    {
+        // "heavy" holds 1,000 of 1,003 buckets, so 24 draws for a second distinct node rarely leave it; the three
+        // weight-1 nodes then follow in ordinal order.
+        var anchor = new StringAnchorHash<string>(capacity: 1_003);
+        anchor.Add("heavy", "heavy", weight: 1_000);
+        anchor.Add("c", "c");
+        anchor.Add("a", "a");
+        anchor.Add("b", "b");
+
+        int fallbacks = 0;
+        for (int i = 0; i < 200; i++)
+        {
+            string key = $"key-{i}";
+            IReadOnlyList<string> replicas = anchor.GetReplicas(key, 4);
+            Assert.Equal(4, replicas.Distinct().Count());
+            Assert.Equal(anchor.GetNode(key), replicas[0]);
+            if (replicas[0] == "heavy" && replicas.Skip(1).SequenceEqual(new[] { "a", "b", "c" }))
+                fallbacks++;
+        }
+
+        Assert.True(fallbacks > 100, $"only {fallbacks} of 200 keys used the ordinal fallback");
+    }
+
+    /// <summary><c>NodeCount</c> follows adds and removes, and a miss on <c>Remove</c> changes nothing.</summary>
+    [Fact]
+    public void Anchor_NodeCountAndRouting_ShouldTrackMembership_WhenNodesJoinAndLeave()
+    {
+        var anchor = new StringAnchorHash<string>(capacity: 16);
+        Assert.Equal(0, anchor.NodeCount);
+
+        anchor.Add("a", "a");
+        anchor.Add("b", "b", weight: 2);
+        Assert.Equal(2, anchor.NodeCount);
+
+        string[] before = Enumerable.Range(0, 300).Select(i => anchor.GetNode($"k{i}")).ToArray();
+        Assert.False(anchor.Remove("never-added"));
+        Assert.Equal(2, anchor.NodeCount);
+        Assert.Equal(before, Enumerable.Range(0, 300).Select(i => anchor.GetNode($"k{i}")).ToArray());
+
+        Assert.True(anchor.Remove("a"));
+        Assert.Equal(1, anchor.NodeCount);
+        Assert.All(Enumerable.Range(0, 300), i => Assert.Equal("b", anchor.GetNode($"k{i}")));
+    }
 }
