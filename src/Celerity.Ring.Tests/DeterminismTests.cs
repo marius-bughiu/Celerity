@@ -169,4 +169,79 @@ public class DeterminismTests
         Assert.StartsWith("ddbbgaddabbdgagdbdbggdddbgddggbaddbggbdbggdddbgd", table);
         Assert.Equal(0xFD11F85B56292FE8UL, fingerprint);
     }
+
+    // AnchorHash's placement is a function of the sequence of membership changes, not of the node set alone, so
+    // its contract is narrower than the three above: the same capacity and the same ordered calls give the same
+    // routing, and the node identities do not enter the placement at all.
+
+    [Fact]
+    public void AnchorHash_SameCallSequence_GivesTheSameMapping()
+    {
+        static StringAnchorHash<string> Build()
+        {
+            var anchor = new StringAnchorHash<string>(capacity: 256);
+            for (int i = 0; i < 12; i++)
+                anchor.Add($"node-{i}", $"node-{i}", 1 + i % 3);
+            anchor.Remove("node-4");
+            anchor.Add("node-12", "node-12", 2);
+            anchor.Remove("node-0");
+            return anchor;
+        }
+
+        StringAnchorHash<string> first = Build(), second = Build();
+        for (int i = 0; i < 20_000; i++)
+        {
+            string key = $"user:{i}";
+            Assert.Equal(first.GetNode(key), second.GetNode(key));
+        }
+    }
+
+    [Fact]
+    public void AnchorHash_PlacementIgnoresNodeIdentities()
+    {
+        // Two anchors fed the same weights in the same order, under unrelated identity strings, own the same
+        // buckets: the i-th node added to one owns exactly the keys the i-th node added to the other owns.
+        var named = new StringAnchorHash<string>(capacity: 128);
+        var renamed = new StringAnchorHash<string>(capacity: 128);
+        for (int i = 0; i < 10; i++)
+        {
+            named.Add($"node-{i}", $"#{i}", 1 + i % 2);
+            renamed.Add($"zz-{9 - i}-other", $"#{i}", 1 + i % 2);
+        }
+
+        for (int i = 0; i < 20_000; i++)
+        {
+            string key = $"user:{i}";
+            Assert.Equal(named.GetNode(key), renamed.GetNode(key));
+        }
+    }
+
+    [Fact]
+    public void AnchorHash_GoldenRouting_LocksTheBucketAndMixingContract()
+    {
+        // 2,000 keys routed through a fixed sequence of weighted adds and removes, fingerprinted with FNV-1a over
+        // each key's owner. It is a pure function of the capacity, the call sequence, RingHash.Mix64 and the
+        // range reduction, so it changes only if one of those does — the event that would make two versions of
+        // a fleet route differently.
+        var anchor = new AnchorHash<string, uint, UInt32IdentityHasher>(capacity: 64);
+        anchor.Add("alpha", "a", 1);
+        anchor.Add("beta", "b", 2);
+        anchor.Add("gamma", "g", 3);
+        anchor.Add("delta", "d", 4);
+        anchor.Remove("beta");
+        anchor.Add("epsilon", "e", 2);
+
+        string routed = string.Concat(Enumerable.Range(0, 2_000).Select(k => anchor.GetNode((uint)k)));
+        ulong fingerprint = 14695981039346656037UL;
+        foreach (char c in routed)
+        {
+            fingerprint ^= c;
+            fingerprint *= 1099511628211UL;
+        }
+
+        // The shares are the weights over the total of 10 (alpha 1, gamma 3, delta 4, epsilon 2), to sampling noise.
+        Assert.Equal(new[] { 199, 788, 400, 613 }, new[] { 'a', 'd', 'e', 'g' }.Select(n => routed.Count(c => c == n)));
+        Assert.StartsWith("deeegdegdegggddddeeededgdeeggddaeddgegededeggede", routed);
+        Assert.Equal(0xDB600D527A1D8125UL, fingerprint);
+    }
 }

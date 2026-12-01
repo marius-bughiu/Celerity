@@ -31,7 +31,7 @@ The guides explain how to choose and use Celerity's types; the API reference doc
 
 Standalone libraries built **on top of** Celerity — each solves a real problem in a domain where a pure-managed .NET implementation is the right call (chatty per-element work over managed keys, fixed-memory streaming over unbounded input, or hashing that must be identical across runtimes) and dropping to a native C/C++ library would be a net loss. Each ships as its own NuGet package that depends on `Celerity.Collections`, so you add only the one you need. See each package's README for the full API and runnable examples.
 
-- [`Celerity.Ring`](../src/Celerity.Ring/README.md) — deterministic consistent-hash, rendezvous (HRW) and Maglev routing for sharding and request routing, with byte-identical node assignment across OS / architecture / runtime.
+- [`Celerity.Ring`](../src/Celerity.Ring/README.md) — deterministic consistent-hash, rendezvous (HRW), Maglev and AnchorHash routing for sharding and request routing, with byte-identical node assignment across OS / architecture / runtime.
 - [`Celerity.Sentinel`](../src/Celerity.Sentinel/README.md) — streaming abuse / heavy-hitter detection (top offenders, per-key rate, fan-out cardinality) in a fixed footprint regardless of key cardinality.
 - [`Celerity.Cardinality`](../src/Celerity.Cardinality/README.md) — mergeable approximate `COUNT(DISTINCT)` and windowed dedup over unbounded streams, with deterministic cross-shard merge.
 
