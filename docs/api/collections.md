@@ -4038,6 +4038,171 @@ bool MightBeIssued(string apiKey)
 
 ---
 
+## RangeFilter
+
+A **build-once, immutable** **range** filter over `ulong` keys. Where the point filters answer
+"may this key be present?", it answers **"may any key lie in `[low, high]`?"** — the question a
+sorted run, a file segment or a time-partitioned shard asks before paying for a range scan —
+with **no false negatives** and a false-positive rate bounded for **every** query.
+
+```csharp
+public sealed class RangeFilter
+```
+
+### How it works
+
+The construction is the Grafite range filter of Costa, Ferragina &amp; Vinciguerra (*"Grafite:
+Taming Adversarial Queries with Optimal Range Filters"*, SIGMOD 2024). The key space is cut
+into blocks of `L` consecutive values (`MaxRangeLength`). A key's block number is hashed into a
+reduced universe of `r = ⌈n · L / ε⌉` values, and the key's offset inside its block is added on,
+modulo `r`:
+
+```
+h(x)     = (hash(x / L) + x mod L) mod r
+hash(k)  = (((a · k + b) mod 2^128) >> 64) · r >> 64
+```
+
+`hash` is Dietzfelbinger's strongly universal multiply-shift — the top 64 bits of `a · k + b`
+over 128-bit arithmetic, with `a` and `b` two random 128-bit coefficients — reduced to `[0, r)`
+by a multiply-high.
+
+Inside one block the mapping is a shift, so it keeps order and adjacency; across blocks it is a
+hash. The `n` mapped values are sorted, deduplicated and stored in an
+[`EliasFanoSequence`](#eliasfanosequence). A query of at most `L` values covers at most two
+blocks, so its image is at most two runs of consecutive values (each may wrap past `r`), and
+each run is answered by one `TryGetLowerBound`.
+
+### The guarantee
+
+A false positive needs a key from some *other* block to land inside the query's image, whose
+size is the query's length `ℓ`. The multiply-shift family is pairwise independent: over a random
+`a` and `b`, the 64-bit hashes of two distinct blocks are independent and uniform, and the
+reduction to `[0, r)` gives each residue at most `2^64 / r + 1` of them. So for any range of
+`ℓ ≤ L` values:
+
+```
+P(false positive) ≤ ℓ · n · (1/r + 2^-64) ≤ ℓ · ε / L + ℓ · n / 2^64
+```
+
+— `ε` (`FalsePositiveRate`) for a range of `L` values and `ε / L` for a single key, plus a second
+term below `2^-30` whenever `n · L < 2^34`. The probability is over the hash, not over the
+queries, so it holds **whatever the queries look like**, including a range that starts right
+after a stored key — the correlated shape that breaks prefix-based range filters, which cannot
+tell such a range from the key it follows. It does assume the queries do not depend on `a` and
+`b`. By default the constructor draws them from `RandomNumberGenerator` — uniform, and unknown
+to whoever picks the queries — which is exactly what the proof needs. Passing a `seed` expands it
+into `a` and `b` with SplitMix64 instead: the filter becomes reproducible, but its coefficients
+come from only `2^64` possibilities, so the bound is then a heuristic (the measured rates still
+match it). Leave `seed` out when an adversary chooses the queries.
+
+Measured on random 64-bit keys (the false-positive suite pins the bound, not these figures): at `L = 64`, `ε = 1%`,
+uniformly placed empty ranges of 64 values are reported 1.02% of the time and ranges starting
+one past a key 0.97% (a million keys).
+
+### Space
+
+About `log2(L / ε) + 4` bits a key — the `EliasFanoSequence` of `n` values below `r` costs
+`floor(log2(r / n))` low bits each, plus about four for its high part and select indexes.
+
+| `L` | `ε` | Bits a key (measured) | vs. a sorted `ulong[]` |
+|---|---|---|---|
+| 64 | 5% | 13.7 | 4.7× smaller |
+| 64 | 1% | 16.2 | 4.0× smaller |
+| 1024 | 1% | 20.2 | 3.2× smaller |
+
+An `EliasFanoSequence` of the keys themselves — the exact alternative — costs about
+`log2(u / n) + 4` bits, where `u` is the span the keys cover: around 48 bits a key for a million
+keys spread over the 64-bit range.
+
+### Exact mode
+
+When the keys span no more than `r` values, storing each key's distance from the smallest one
+costs no more than storing its hash, so the filter does that and **every answer is exact**, for
+ranges of any length. `IsExact` reports it. This is the dense case — keys on average less than
+`L / ε` apart — where a filter has nothing to win.
+
+### Ranges longer than `L`
+
+The smallest and largest key are kept exactly: a range that misses `[min, max]` is always
+`false`, and one that overlaps it is clipped to it first. A clipped range longer than `L` spans
+more than two blocks and is answered **`true`** without a lookup in the hashed mode — still never
+a false negative, but with no bound on the false-positive rate. Size `L` for the longest range
+the workload asks about.
+
+### Constructor
+
+```csharp
+public RangeFilter(ReadOnlySpan<ulong> keys, long maxRangeLength, double falsePositiveRate, ulong? seed = null)
+```
+
+Builds a filter over `keys`, in any order; repeats count once (`Count` is the distinct count).
+The keys are copied, so the caller's buffer may be reused. Building sorts the keys and then their
+mapped values, `O(n log n)`, in one pooled buffer besides the encoding it keeps. Without a seed
+every filter draws fresh coefficients, so its false positives differ from run to run; two filters
+built from the same keys, parameters and seed are identical.
+
+**Throws** `ArgumentOutOfRangeException` when `maxRangeLength` is outside
+`[1, MaxRangeLengthLimit]` (`2^62`), when `falsePositiveRate` is not strictly between 0 and 1,
+or when `distinct keys · maxRangeLength / falsePositiveRate` exceeds `2^62`.
+
+Signed keys map to this order-preserving with `(ulong)key ^ 0x8000_0000_0000_0000`;
+non-negative keys, such as timestamps, can be cast directly.
+
+### Methods and properties
+
+- `bool MayContainRange(ulong low, ulong high)` — `false` ⇒ no key lies in the range; `true` ⇒
+  one does, or a false positive within the bound above. Throws `ArgumentException` when
+  `low > high`.
+- `bool MayContain(ulong key)` — the single-key range `[key, key]`, bounded by `ε / L`.
+- `int Count { get; }` — the number of distinct keys.
+- `long MaxRangeLength { get; }` — `L`.
+- `double FalsePositiveRate { get; }` — `ε`, the bound for a range of `L` values; `0` when the
+  filter is exact or empty.
+- `bool IsExact { get; }` — whether every answer is exact (the exact mode, or no keys).
+- `long MemoryUsageInBytes { get; }` — the encoding's size, the `MemoryUsageInBytes` of its
+  `EliasFanoSequence`.
+- `double BitsPerKey { get; }` — `MemoryUsageInBytes · 8 / Count`; `0` for an empty filter.
+- `const long MaxRangeLengthLimit` — `2^62`.
+
+### Cost
+
+A query is one or two `EliasFanoSequence.TryGetLowerBound` calls and a division by `L`; a
+range as long as `L` almost always straddles a block boundary, so it usually pays two. The
+filter is bought for its size, not its speed. Measured with `RangeFilterBenchmark` on an Apple
+M4 (random 64-bit keys, `L = 64`, `ε = 1%`, ranges of 64 values):
+
+| | 1,000 keys | 100,000 keys |
+|---|---|---|
+| Empty ranges, vs. `Array.BinarySearch` on the sorted `ulong[]` | 4.9× slower | 2.5× slower |
+| Ranges holding a key | 2.5× slower | 2.1× slower |
+| Build, vs. copying and sorting the array | 2.6× slower | 2.2× slower |
+
+Nearly all of the query time is the two successor searches over the `EliasFanoSequence`, about
+80&#160;ns each on this data. Building allocates about a quarter of what the sorted copy does.
+The type holds no mutable state after construction, so instances are safe to share across
+threads.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// One filter per sorted segment of a log-structured store, kept in memory while the
+// segments stay on disk. Queries ask about ranges of up to 64 keys.
+var filter = new RangeFilter(segmentKeys, maxRangeLength: 64, falsePositiveRate: 0.01);
+
+IEnumerable<Record> Scan(ulong low, ulong high)
+{
+    // A false skips the segment's I/O and is always right; a true reads it, and about
+    // one time in a hundred finds nothing.
+    if (!filter.MayContainRange(low, high))
+        return [];
+    return ReadSegment(low, high);
+}
+```
+
+---
+
 ## MinimalPerfectHash&lt;T, THasher&gt;
 
 A **build-once, immutable minimal perfect hash function**: it maps each key of a fixed set of
