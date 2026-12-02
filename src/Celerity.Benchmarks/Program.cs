@@ -49,6 +49,7 @@ internal class Program
         typeof(CuckooFilterBenchmark),
         typeof(XorFilterBenchmark),
         typeof(MinimalPerfectHashBenchmark),
+        typeof(RangeFilterBenchmark),
         typeof(BitSetBenchmark),
         typeof(RankSelectBitVectorBenchmark),
         typeof(HyperLogLogBenchmark),
