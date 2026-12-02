@@ -39,7 +39,9 @@ public class RangeFilterFalsePositiveTests
     {
         ulong[] keys = RandomKeys(KeyCount, 1);
         ulong[] sorted = keys.Order().ToArray();
-        var filter = new RangeFilter(keys, rangeLength, rate);
+        // A fixed seed: the SplitMix-expanded coefficients the reproducible path uses, whose rate the bound
+        // describes as a heuristic. The other tests use the default, uniformly drawn coefficients it is proven for.
+        var filter = new RangeFilter(keys, rangeLength, rate, seed: 7);
         Assert.False(filter.IsExact);
 
         var rand = new Random(2);

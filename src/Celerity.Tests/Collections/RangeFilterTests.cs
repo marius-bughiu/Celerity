@@ -193,7 +193,7 @@ public class RangeFilterTests
         // so most query runs wrap past its end — both when a stored value sits at or after the run's start and
         // when only the front of the universe can hold the match. Sweep every alignment across many blocks.
         ulong[] keys = [5_000, 1UL << 62];
-        var filter = new RangeFilter(keys, 64, 0.99);
+        var filter = new RangeFilter(keys, 64, 0.99, seed: 17);
         Assert.False(filter.IsExact);
 
         int positives = 0, total = 0;
@@ -216,7 +216,28 @@ public class RangeFilterTests
     }
 
     [Fact]
-    public void SameSeed_ShouldBuildTheSameFilter_AndTheDefaultSeedShouldBeStable()
+    public void DefaultCoefficients_ShouldBeFreshlyDrawnForEveryFilter()
+    {
+        // Without a seed the coefficients come from RandomNumberGenerator, so two filters over the same keys
+        // place their false positives differently, while neither ever misses a key.
+        ulong[] keys = Enumerable.Range(0, 2000).Select(i => (ulong)i * 0x9E37_79B9_7F4A_7C15).ToArray();
+        var a = new RangeFilter(keys, 16, 0.2);
+        var b = new RangeFilter(keys, 16, 0.2);
+
+        int differences = 0;
+        for (ulong probe = 0; probe < 20_000; probe++)
+        {
+            ulong low = probe * 0x0123_4567_89AB_CDEF;
+            if (a.MayContainRange(low, low + 15) != b.MayContainRange(low, low + 15))
+                differences++;
+        }
+
+        Assert.True(differences > 0);
+        Assert.All(keys, key => Assert.True(a.MayContain(key) && b.MayContain(key)));
+    }
+
+    [Fact]
+    public void SameSeed_ShouldBuildTheSameFilter_AndADifferentSeedADifferentOne()
     {
         ulong[] keys = Enumerable.Range(0, 2000).Select(i => (ulong)i * 0x9E37_79B9_7F4A_7C15).ToArray();
         var a = new RangeFilter(keys, 16, 0.2, seed: 12345);

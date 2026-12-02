@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 
 namespace Celerity.Collections;
@@ -28,7 +29,7 @@ namespace Celerity.Collections;
 /// <c>L</c> consecutive values (<see cref="MaxRangeLength"/>). A key's block number is hashed into a reduced
 /// universe of <c>r = ⌈n · L / ε⌉</c> values, and the key's offset within its block is added on, modulo
 /// <c>r</c>. The block hash is Dietzfelbinger's strongly universal multiply-shift — the top 64 bits of
-/// <c>a · block + b</c> modulo <c>2^128</c>, with <c>a</c> and <c>b</c> drawn from the seed — reduced to
+/// <c>a · block + b</c> modulo <c>2^128</c>, with <c>a</c> and <c>b</c> two random 128-bit coefficients — reduced to
 /// <c>[0, r)</c> by a multiply-high. Inside one block the mapping is a shift, so it keeps order and adjacency; across blocks it
 /// is a hash. The <c>n</c> mapped values are sorted, deduplicated and stored in an
 /// <see cref="EliasFanoSequence"/>. A query range of at most <c>L</c> values covers at most two blocks, so its
@@ -46,8 +47,12 @@ namespace Celerity.Collections;
 /// <c>n · L</c> is below <c>2^34</c>. The bound holds <b>whatever the queries look like</b>, including the
 /// correlated shape that breaks prefix-based range filters — a range starting just past a stored key —
 /// because the probability is over the hash, not over the query distribution. It assumes the queries do not
-/// depend on <c>a</c> and <c>b</c>: an adversary who knows the seed can aim queries at collisions, so pass a
-/// secret, random <c>seed</c> when the queries come from untrusted input.
+/// depend on <c>a</c> and <c>b</c>. By default they are drawn from <see cref="System.Security.Cryptography.RandomNumberGenerator"/>,
+/// uniform and unknown to whoever chooses the queries, which is exactly the premise of the proof. Passing a
+/// <c>seed</c> instead expands it into <c>a</c> and <c>b</c> with SplitMix64, which makes the filter
+/// reproducible but draws the coefficients from only <c>2^64</c> possibilities, so they are pseudo-random and
+/// the bound is then a heuristic rather than a theorem — measured rates match it, but do not pass a seed when
+/// an adversary chooses the queries.
 /// </para>
 /// <para>
 /// <b>Exact mode.</b> When the keys span no more than <c>r</c> values, storing each key's distance from the
@@ -95,8 +100,6 @@ public sealed class RangeFilter
     // The reduced universe n * L / ε has to fit a non-negative long with room for one block added on top.
     private const double MaxUniverse = MaxRangeLengthLimit;
 
-    // The seed used when the caller supplies none: the 64-bit golden ratio, SplitMix64's increment.
-    private const ulong DefaultSeed = 0x9E37_79B9_7F4A_7C15;
 
     private readonly EliasFanoSequence _values;
     private readonly int _count;
@@ -105,7 +108,7 @@ public sealed class RangeFilter
     private readonly ulong _rangeLength;
     private readonly long _universe;     // r in the hashed mode; unused in the exact mode
     private readonly long _firstValue;   // the smallest stored value, for a run that wraps past r
-    private readonly UInt128 _multiplier;   // a, b of the multiply-shift block hash, both drawn from the seed
+    private readonly UInt128 _multiplier;   // a, b of the multiply-shift block hash
     private readonly UInt128 _increment;
     private readonly bool _exact;
     private readonly double _falsePositiveRate;
@@ -129,16 +132,18 @@ public sealed class RangeFilter
     /// of <c>ℓ</c> values gets <c>ℓ · ε / L</c>. Over <c>(0, 1)</c>.
     /// </param>
     /// <param name="seed">
-    /// Seeds the block hash's two 128-bit coefficients. Two filters built from the same keys and parameters with
-    /// the same seed are identical. The false-positive bound is over a random choice of seed for queries that do
-    /// not depend on it, so pass a secret, random value when an adversary chooses the queries.
+    /// <c>null</c> (the default) draws the block hash's two 128-bit coefficients from
+    /// <see cref="System.Security.Cryptography.RandomNumberGenerator"/>, which is what the false-positive bound
+    /// is proven for. A value expands into them with SplitMix64 instead, so two filters built from the same keys,
+    /// parameters and seed are identical; the coefficients are then pseudo-random, and the bound holds as a
+    /// heuristic rather than a proof (see the type's remarks).
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="maxRangeLength"/> is outside <c>[1, </c><see cref="MaxRangeLengthLimit"/><c>]</c>;
     /// <paramref name="falsePositiveRate"/> is not strictly between 0 and 1; or the reduced universe
     /// <c>n · L / ε</c> for this many distinct keys exceeds <see cref="MaxRangeLengthLimit"/>.
     /// </exception>
-    public RangeFilter(ReadOnlySpan<ulong> keys, long maxRangeLength, double falsePositiveRate, ulong seed = DefaultSeed)
+    public RangeFilter(ReadOnlySpan<ulong> keys, long maxRangeLength, double falsePositiveRate, ulong? seed = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxRangeLength, 1L);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxRangeLength, MaxRangeLengthLimit);
@@ -146,8 +151,18 @@ public sealed class RangeFilter
             throw new ArgumentOutOfRangeException(nameof(falsePositiveRate), falsePositiveRate, "The false-positive rate must be strictly between 0 and 1.");
 
         _rangeLength = (ulong)maxRangeLength;
-        _multiplier = new UInt128(SplitMix(ref seed), SplitMix(ref seed));
-        _increment = new UInt128(SplitMix(ref seed), SplitMix(ref seed));
+        if (seed is ulong state)
+        {
+            _multiplier = new UInt128(SplitMix(ref state), SplitMix(ref state));
+            _increment = new UInt128(SplitMix(ref state), SplitMix(ref state));
+        }
+        else
+        {
+            Span<ulong> words = stackalloc ulong[4];
+            RandomNumberGenerator.Fill(MemoryMarshal.AsBytes(words));
+            _multiplier = new UInt128(words[0], words[1]);
+            _increment = new UInt128(words[2], words[3]);
+        }
 
         ulong[] buffer = ArrayPool<ulong>.Shared.Rent(keys.Length);
         try
@@ -312,8 +327,8 @@ public sealed class RangeFilter
         return _values.TryGetLowerBound(start, out _) || _firstValue <= end - _universe;
     }
 
-    // One step of SplitMix64, which expands the 64-bit seed into the 256 bits of a and b. Their randomness is
-    // what the guarantee is over; any seed works, and a random one is what makes it hold against an adversary.
+    // One step of SplitMix64, which expands a caller's 64-bit seed into the 256 bits of a and b. Those are then
+    // pseudo-random, not the uniform coefficients the bound is proven for; the default path draws those.
     private static ulong SplitMix(ref ulong state)
     {
         state += 0x9E37_79B9_7F4A_7C15;

@@ -4063,8 +4063,8 @@ hash(k)  = (((a · k + b) mod 2^128) >> 64) · r >> 64
 ```
 
 `hash` is Dietzfelbinger's strongly universal multiply-shift — the top 64 bits of `a · k + b`
-over 128-bit arithmetic, with `a` and `b` drawn from the seed — reduced to `[0, r)` by a
-multiply-high.
+over 128-bit arithmetic, with `a` and `b` two random 128-bit coefficients — reduced to `[0, r)`
+by a multiply-high.
 
 Inside one block the mapping is a shift, so it keeps order and adjacency; across blocks it is a
 hash. The `n` mapped values are sorted, deduplicated and stored in an
@@ -4089,8 +4089,11 @@ term below `2^-30` whenever `n · L < 2^34`. The probability is over the hash, n
 queries, so it holds **whatever the queries look like**, including a range that starts right
 after a stored key — the correlated shape that breaks prefix-based range filters, which cannot
 tell such a range from the key it follows. It does assume the queries do not depend on `a` and
-`b`: an adversary who knows the seed can aim queries at collisions, so pass a secret, random
-`seed` when queries come from untrusted input.
+`b`. By default the constructor draws them from `RandomNumberGenerator` — uniform, and unknown
+to whoever picks the queries — which is exactly what the proof needs. Passing a `seed` expands it
+into `a` and `b` with SplitMix64 instead: the filter becomes reproducible, but its coefficients
+come from only `2^64` possibilities, so the bound is then a heuristic (the measured rates still
+match it). Leave `seed` out when an adversary chooses the queries.
 
 Measured on random 64-bit keys (the false-positive suite pins the bound, not these figures): at `L = 64`, `ε = 1%`,
 uniformly placed empty ranges of 64 values are reported 1.02% of the time and ranges starting
@@ -4129,13 +4132,14 @@ the workload asks about.
 ### Constructor
 
 ```csharp
-public RangeFilter(ReadOnlySpan<ulong> keys, long maxRangeLength, double falsePositiveRate, ulong seed = 0x9E3779B97F4A7C15)
+public RangeFilter(ReadOnlySpan<ulong> keys, long maxRangeLength, double falsePositiveRate, ulong? seed = null)
 ```
 
 Builds a filter over `keys`, in any order; repeats count once (`Count` is the distinct count).
 The keys are copied, so the caller's buffer may be reused. Building sorts the keys and then their
-mapped values, `O(n log n)`, in one pooled buffer besides the encoding it keeps. Two filters built
-from the same keys, parameters and seed are identical.
+mapped values, `O(n log n)`, in one pooled buffer besides the encoding it keeps. Without a seed
+every filter draws fresh coefficients, so its false positives differ from run to run; two filters
+built from the same keys, parameters and seed are identical.
 
 **Throws** `ArgumentOutOfRangeException` when `maxRangeLength` is outside
 `[1, MaxRangeLengthLimit]` (`2^62`), when `falsePositiveRate` is not strictly between 0 and 1,
