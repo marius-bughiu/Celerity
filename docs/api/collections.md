@@ -4053,13 +4053,18 @@ public sealed class RangeFilter
 
 The construction is the Grafite range filter of Costa, Ferragina &amp; Vinciguerra (*"Grafite:
 Taming Adversarial Queries with Optimal Range Filters"*, SIGMOD 2024). The key space is cut
-into blocks of `L` consecutive values (`MaxRangeLength`). A key's block number is mixed with a
-seed into a reduced universe of `r = ⌈n · L / ε⌉` values, and the key's offset inside its block
-is added on, modulo `r`:
+into blocks of `L` consecutive values (`MaxRangeLength`). A key's block number is hashed into a
+reduced universe of `r = ⌈n · L / ε⌉` values, and the key's offset inside its block is added on,
+modulo `r`:
 
 ```
-h(x) = (hash(x / L) + x mod L) mod r
+h(x)     = (hash(x / L) + x mod L) mod r
+hash(k)  = (((a · k + b) mod 2^128) >> 64) · r >> 64
 ```
+
+`hash` is Dietzfelbinger's strongly universal multiply-shift — the top 64 bits of `a · k + b`
+over 128-bit arithmetic, with `a` and `b` drawn from the seed — reduced to `[0, r)` by a
+multiply-high.
 
 Inside one block the mapping is a shift, so it keeps order and adjacency; across blocks it is a
 hash. The `n` mapped values are sorted, deduplicated and stored in an
@@ -4070,22 +4075,26 @@ each run is answered by one `TryGetLowerBound`.
 ### The guarantee
 
 A false positive needs a key from some *other* block to land inside the query's image, whose
-size is the query's length `ℓ`. So for any range of `ℓ ≤ L` values:
+size is the query's length `ℓ`. The multiply-shift family is pairwise independent: over a random
+`a` and `b`, the 64-bit hashes of two distinct blocks are independent and uniform, and the
+reduction to `[0, r)` gives each residue at most `2^64 / r + 1` of them. So for any range of
+`ℓ ≤ L` values:
 
 ```
-P(false positive) ≤ ℓ · n / r ≤ ℓ · ε / L
+P(false positive) ≤ ℓ · n · (1/r + 2^-64) ≤ ℓ · ε / L + ℓ · n / 2^64
 ```
 
-— `ε` (`FalsePositiveRate`) for a range of `L` values and `ε / L` for a single key. The bound is
-over the hash of the block, not over the queries, so it holds **whatever the queries look like**,
-including a range that starts right after a stored key — the correlated shape that breaks
-prefix-based range filters, which cannot tell such a range from the key it follows. An
-adversary who knows the seed can aim queries at collisions; pass a secret `seed` when queries
-come from untrusted input.
+— `ε` (`FalsePositiveRate`) for a range of `L` values and `ε / L` for a single key, plus a second
+term below `2^-30` whenever `n · L < 2^34`. The probability is over the hash, not over the
+queries, so it holds **whatever the queries look like**, including a range that starts right
+after a stored key — the correlated shape that breaks prefix-based range filters, which cannot
+tell such a range from the key it follows. It does assume the queries do not depend on `a` and
+`b`: an adversary who knows the seed can aim queries at collisions, so pass a secret, random
+`seed` when queries come from untrusted input.
 
-Measured on random 64-bit keys (the false-positive suite pins these): at `L = 64`, `ε = 1%`,
-uniformly placed empty ranges of 64 values are reported 0.98% of the time and ranges starting
-one past a key 1.00%.
+Measured on random 64-bit keys (the false-positive suite pins the bound, not these figures): at `L = 64`, `ε = 1%`,
+uniformly placed empty ranges of 64 values are reported 1.02% of the time and ranges starting
+one past a key 0.97% (a million keys).
 
 ### Space
 

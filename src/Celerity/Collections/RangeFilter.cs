@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Celerity.Collections;
@@ -26,9 +25,11 @@ namespace Celerity.Collections;
 /// <para>
 /// <b>Construction.</b> This is the Grafite range filter of Costa, Ferragina &amp; Vinciguerra (<i>"Grafite:
 /// Taming Adversarial Queries with Optimal Range Filters"</i>, SIGMOD 2024). The key space is cut into blocks of
-/// <c>L</c> consecutive values (<see cref="MaxRangeLength"/>). A key's block number is mixed with the seed into
-/// a reduced universe of <c>r = ⌈n · L / ε⌉</c> values, and the key's offset within its block is added on,
-/// modulo <c>r</c>. Inside one block the mapping is a shift, so it keeps order and adjacency; across blocks it
+/// <c>L</c> consecutive values (<see cref="MaxRangeLength"/>). A key's block number is hashed into a reduced
+/// universe of <c>r = ⌈n · L / ε⌉</c> values, and the key's offset within its block is added on, modulo
+/// <c>r</c>. The block hash is Dietzfelbinger's strongly universal multiply-shift — the top 64 bits of
+/// <c>a · block + b</c> modulo <c>2^128</c>, with <c>a</c> and <c>b</c> drawn from the seed — reduced to
+/// <c>[0, r)</c> by a multiply-high. Inside one block the mapping is a shift, so it keeps order and adjacency; across blocks it
 /// is a hash. The <c>n</c> mapped values are sorted, deduplicated and stored in an
 /// <see cref="EliasFanoSequence"/>. A query range of at most <c>L</c> values covers at most two blocks, so its
 /// image is at most two runs of consecutive values (each of which may wrap past <c>r</c>), and each run is
@@ -36,13 +37,17 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// <b>Guarantee.</b> A false positive needs a key from some other block to land inside the query's image,
-/// whose size is the query's length <c>ℓ</c>, so for any range of <c>ℓ ≤ L</c> values the false-positive
-/// probability is at most <c>ℓ · n / r ≤ ℓ · ε / L</c>: <see cref="FalsePositiveRate"/> on a range of
-/// <c>L</c> values and <c>ε / L</c> on a single key. The bound holds <b>whatever the queries look like</b>,
-/// including the correlated shape that breaks prefix-based range filters — a range starting just past a
-/// stored key — because the probability is over the hash of the block, not over the query distribution. An
-/// adversary who knows the seed can aim queries at collisions, so pass a secret <c>seed</c> when the queries
-/// come from untrusted input.
+/// whose size is the query's length <c>ℓ</c>. The multiply-shift family is pairwise independent, so over a
+/// random choice of <c>a</c> and <c>b</c> the 64-bit hashes of two distinct blocks are independent and
+/// uniform; the reduction to <c>[0, r)</c> gives each residue at most <c>2^64 / r + 1</c> of them. For any
+/// range of <c>ℓ ≤ L</c> values the false-positive probability is therefore at most
+/// <c>ℓ · n · (1 / r + 2^-64) ≤ ℓ · ε / L + ℓ · n / 2^64</c> — <see cref="FalsePositiveRate"/> on a range of
+/// <c>L</c> values and <c>ε / L</c> on a single key, up to a second term below <c>2^-30</c> whenever
+/// <c>n · L</c> is below <c>2^34</c>. The bound holds <b>whatever the queries look like</b>, including the
+/// correlated shape that breaks prefix-based range filters — a range starting just past a stored key —
+/// because the probability is over the hash, not over the query distribution. It assumes the queries do not
+/// depend on <c>a</c> and <c>b</c>: an adversary who knows the seed can aim queries at collisions, so pass a
+/// secret, random <c>seed</c> when the queries come from untrusted input.
 /// </para>
 /// <para>
 /// <b>Exact mode.</b> When the keys span no more than <c>r</c> values, storing each key's distance from the
@@ -100,7 +105,8 @@ public sealed class RangeFilter
     private readonly ulong _rangeLength;
     private readonly long _universe;     // r in the hashed mode; unused in the exact mode
     private readonly long _firstValue;   // the smallest stored value, for a run that wraps past r
-    private readonly ulong _seed;
+    private readonly UInt128 _multiplier;   // a, b of the multiply-shift block hash, both drawn from the seed
+    private readonly UInt128 _increment;
     private readonly bool _exact;
     private readonly double _falsePositiveRate;
 
@@ -123,8 +129,9 @@ public sealed class RangeFilter
     /// of <c>ℓ</c> values gets <c>ℓ · ε / L</c>. Over <c>(0, 1)</c>.
     /// </param>
     /// <param name="seed">
-    /// Seeds the block hash. Two filters built from the same keys and parameters with the same seed are
-    /// identical. Pass a secret value when an adversary chooses the queries.
+    /// Seeds the block hash's two 128-bit coefficients. Two filters built from the same keys and parameters with
+    /// the same seed are identical. The false-positive bound is over a random choice of seed for queries that do
+    /// not depend on it, so pass a secret, random value when an adversary chooses the queries.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="maxRangeLength"/> is outside <c>[1, </c><see cref="MaxRangeLengthLimit"/><c>]</c>;
@@ -139,7 +146,8 @@ public sealed class RangeFilter
             throw new ArgumentOutOfRangeException(nameof(falsePositiveRate), falsePositiveRate, "The false-positive rate must be strictly between 0 and 1.");
 
         _rangeLength = (ulong)maxRangeLength;
-        _seed = seed;
+        _multiplier = new UInt128(SplitMix(ref seed), SplitMix(ref seed));
+        _increment = new UInt128(SplitMix(ref seed), SplitMix(ref seed));
 
         ulong[] buffer = ArrayPool<ulong>.Shared.Rent(keys.Length);
         try
@@ -279,12 +287,14 @@ public sealed class RangeFilter
             || ProbeRun(Map(loBlock + 1, 0), span - tail - 1);
     }
 
-    // Maps a key, given as its block number and its offset inside the block, into [0, r): the seeded hash of
-    // the block, reduced to [0, r) by a multiply-high, plus the offset, wrapped once. The hash is below r and
+    // Maps a key, given as its block number and its offset inside the block, into [0, r): the multiply-shift
+    // hash of the block (the top 64 bits of a * block + b mod 2^128, strongly universal for 64-bit inputs),
+    // reduced to [0, r) by a multiply-high, plus the offset, wrapped once. The hash is below r and
     // the offset below L <= r, so the sum is below 2r <= 2^63 and a single subtraction wraps it.
     private long Map(ulong block, ulong offset)
     {
-        ulong value = Math.BigMul(Mix(block ^ _seed), (ulong)_universe, out _) + offset;
+        ulong hash = (ulong)(unchecked((_multiplier * block) + _increment) >> 64);
+        ulong value = Math.BigMul(hash, (ulong)_universe, out _) + offset;
         if (value >= (ulong)_universe)
             value -= (ulong)_universe;
 
@@ -302,11 +312,12 @@ public sealed class RangeFilter
         return _values.TryGetLowerBound(start, out _) || _firstValue <= end - _universe;
     }
 
-    // SplitMix64's finalizer: a bijection on 64 bits whose every output bit depends on every input bit, so
-    // consecutive block numbers land independently in the reduced universe.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static ulong Mix(ulong value)
+    // One step of SplitMix64, which expands the 64-bit seed into the 256 bits of a and b. Their randomness is
+    // what the guarantee is over; any seed works, and a random one is what makes it hold against an adversary.
+    private static ulong SplitMix(ref ulong state)
     {
+        state += 0x9E37_79B9_7F4A_7C15;
+        ulong value = state;
         value = (value ^ (value >> 30)) * 0xBF58_476D_1CE4_E5B9;
         value = (value ^ (value >> 27)) * 0x94D0_49BB_1331_11EB;
         return value ^ (value >> 31);
