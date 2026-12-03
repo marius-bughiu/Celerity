@@ -733,6 +733,12 @@ function escapeHtml(s) {
     // IntersectAsymmetric is the galloping shape (a short side against one 100x longer); the LINQ arms
     // carry their own op names so they do not displace the HashSet series on the charted ops.
     { key: 'SortedSpan',          title: 'SortedSpan (sorted-span set algebra)',     vs: 'HashSet<int> set algebra', ops: ['Intersect', 'Union', 'Except', 'IntersectCount', 'Overlaps', 'IntersectAsymmetric'] },
+    // ValueListBuilder is a stack-then-pooled temporary list (Celerity.Primitives), against new List<int>() filled
+    // the same way. Collect reads in place (the List through CollectionsMarshal.AsSpan); ToArray materializes,
+    // which allocates the result in both arms. 16 items fit the 64-int stackalloc scratch and never touch the
+    // pool. The reused-List-field arm carries its own op name (CollectReused) so it does not displace the
+    // new-List series on the Collect card.
+    { key: 'ValueListBuilder',    title: 'ValueListBuilder<int> (stack-then-pooled list)', vs: 'new List<int>()', ops: ['Collect', 'ToArray'], items: [16, 1000, 100000] },
     // The three Celerity.Statistics cards summarize a stream in bounded memory, and none of them has a
     // BCL counterpart — the baselines are the idioms that fill the gap, so the reference series are
     // List / Array / Linq rather than a type name.

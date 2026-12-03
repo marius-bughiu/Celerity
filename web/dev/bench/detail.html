@@ -455,6 +455,8 @@
     { key: 'StringKeyProbe',      title: 'String-keyed probe',                    vs: 'Dictionary<string, int> / HashSet<string>' },
     // SortedSpan is set algebra over already-sorted spans (Celerity.Primitives), not a collection.
     { key: 'SortedSpan',          title: 'SortedSpan (sorted-span set algebra)',  vs: 'HashSet<int> set algebra' },
+    // ValueListBuilder is a stack-then-pooled temporary list (Celerity.Primitives), not a collection.
+    { key: 'ValueListBuilder',    title: 'ValueListBuilder<int> (stack-then-pooled list)', vs: 'new List<int>()', items: [16, 1000, 100000] },
     // Celerity.Statistics: streaming summaries with no BCL counterpart, so the reference series are the
     // idioms a caller writes instead (List / Array / Linq) rather than a type name.
     { key: 'DDSketch',            title: 'DDSketch (relative-error quantiles)',   vs: 'List<double> sort + index' },
