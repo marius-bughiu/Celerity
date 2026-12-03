@@ -636,6 +636,8 @@ public class ValueListBuilderTests
 
     private sealed class GrowMarker;
 
+    private sealed class StaleViewMarker;
+
     [Fact]
     public void Dispose_ReferenceType_ClearsTheRentalBeforeReturningIt()
     {
@@ -713,6 +715,32 @@ public class ValueListBuilderTests
             many[i] = (i % 2 == 0) ? i : -i;   // 499 positives (2, 4, …, 998), well past the 64-element scratch
 
         Assert.Equal(500, MedianOfPositives(many));
+    }
+
+    [Fact]
+    public void Dispose_ReferenceType_ClearsSlotsAStaleViewWrotePastTheCount()
+    {
+        // A span taken before Clear still reaches the rental's first slots. An object written through it sits
+        // past Count, and must not stay rooted in the shared pool once the builder is disposed.
+        var builder = new ValueListBuilder<StaleViewMarker>(16);
+        int capacity = builder.Capacity;
+        builder.Add(new StaleViewMarker());
+        builder.Add(new StaleViewMarker());
+        Span<StaleViewMarker> stale = builder.AsSpan();
+
+        builder.Clear();
+        stale[1] = new StaleViewMarker();
+        builder.Dispose();
+
+        StaleViewMarker[] next = ArrayPool<StaleViewMarker>.Shared.Rent(capacity);
+        try
+        {
+            Assert.All(next, Assert.Null);
+        }
+        finally
+        {
+            ArrayPool<StaleViewMarker>.Shared.Return(next);
+        }
     }
 
     // ── Allocation ───────────────────────────────────────────────────────────────────────

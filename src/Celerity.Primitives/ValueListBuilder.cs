@@ -30,9 +30,9 @@ namespace Celerity.Primitives;
 /// <para>
 /// <strong>Disposal.</strong> <see cref="Dispose"/> returns the current rental, if any, and resets the
 /// builder to empty with zero capacity; the builder may be used again afterwards and will rent on its next
-/// add. When <typeparamref name="T"/> is a reference type or contains references, every slot that held an
-/// element is cleared before an array goes back to the pool, so the shared pool never keeps a caller's
-/// objects alive. A builder that is never disposed only forfeits the reuse: the rental is collected like
+/// add. When <typeparamref name="T"/> is a reference type or contains references, the whole array is
+/// cleared before it goes back to the pool (including slots past <see cref="Count"/> that a span taken
+/// earlier may have written), so the shared pool never keeps a caller's objects alive. A builder that is never disposed only forfeits the reuse: the rental is collected like
 /// any other array.
 /// </para>
 /// <para>
@@ -193,7 +193,7 @@ public ref struct ValueListBuilder<T>
             _span = next;
             _count = count + items.Length;
             if (previous != null)
-                ReturnToPool(previous, count);
+                ReturnToPool(previous);
 
             return;
         }
@@ -366,11 +366,10 @@ public ref struct ValueListBuilder<T>
     public void Dispose()
     {
         T[]? toReturn = _rented;
-        int count = _count;
         this = default;
 
         if (toReturn != null)
-            ReturnToPool(toReturn, count);
+            ReturnToPool(toReturn);
     }
 
     private void Grow(int additional)
@@ -389,7 +388,7 @@ public ref struct ValueListBuilder<T>
     {
         T[] next = RentLarger(storage.Slice(0, count), storage.Length, additional);
         if (rented != null)
-            ReturnToPool(rented, count);
+            ReturnToPool(rented);
 
         return next;
     }
@@ -410,13 +409,11 @@ public ref struct ValueListBuilder<T>
         return next;
     }
 
-    private static void ReturnToPool(T[] array, int usedCount)
-    {
-        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
-            array.AsSpan(0, usedCount).Clear();
-
-        ArrayPool<T>.Shared.Return(array);
-    }
+    // Clears the whole array, not just the counted prefix, when T holds references: a span taken before a
+    // Clear / RemoveAt / TryPop can still write past the current count, and an object stored that way must
+    // not stay rooted in the shared pool.
+    private static void ReturnToPool(T[] array)
+        => ArrayPool<T>.Shared.Return(array, clearArray: RuntimeHelpers.IsReferenceOrContainsReferences<T>());
 
     [DoesNotReturn]
     private static void ThrowIndexOutOfRange(int index)
