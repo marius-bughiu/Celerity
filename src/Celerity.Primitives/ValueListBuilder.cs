@@ -285,12 +285,15 @@ public ref struct ValueListBuilder<T>
             return false;
         }
 
+        // Read into a local and assign the out parameter last: it may alias the very slot being cleared
+        // (TryPop(out scratch[^1]) over caller scratch).
         count--;
-        item = _span[count];
+        T popped = _span[count];
         if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             _span[count] = default!;
 
         _count = count;
+        item = popped;
         return true;
     }
 

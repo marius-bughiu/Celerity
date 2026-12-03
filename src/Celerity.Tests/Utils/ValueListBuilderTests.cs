@@ -466,6 +466,20 @@ public class ValueListBuilderTests
     }
 
     [Fact]
+    public void TryPop_IntoTheSlotItVacates_KeepsThePoppedValue()
+    {
+        // The out parameter aliases the slot TryPop clears; the popped value must survive the clearing.
+        var scratch = new string?[1];
+        var builder = new ValueListBuilder<string?>(scratch);
+        builder.Add("only");
+
+        Assert.True(builder.TryPop(out scratch[0]));
+
+        Assert.Equal("only", scratch[0]);
+        Assert.Equal(0, builder.Count);
+    }
+
+    [Fact]
     public void Clear_KeepsTheCapacity()
     {
         var builder = new ValueListBuilder<int>(stackalloc int[2]);
