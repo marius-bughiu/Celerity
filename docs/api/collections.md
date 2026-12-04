@@ -12275,6 +12275,199 @@ int record = offsets.CountLessThan(7_000_000_001) - 1;
 int inFirstGiB = offsets.CountLessThan(1L << 30);
 ```
 
+## CompressedTimeSeries
+
+```csharp
+public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
+public readonly struct TimeSeriesPoint   // (long Timestamp, double Value)
+```
+
+An **append-only**, compressed series of `(timestamp, value)` samples: a gauge or counter sampled
+every few seconds, a sensor feed, per-request latencies. Points go in with `Append(timestamp, value)`
+in non-decreasing timestamp order and come back out bit for bit, in order, through the enumerator or
+a time-range query (`GetRange(from, to)`). On metric-shaped data a point costs **5 to 20 bits**
+instead of the 128 a `List<(long, double)>` spends.
+
+### The gap it fills
+
+.NET has no compressed numeric sequence of any kind. Samples held in memory sit in a
+`List<(long, double)>`, a `List` of a struct, or two parallel arrays, at **16 bytes a point however
+regular the timestamps and however slowly the value moves**. Nothing else in this library covers the
+shape:
+
+- [`EliasFanoSequence`](#eliasfanosequence) compresses monotone `long`s, but it is build-once (no
+  append) and has no value channel.
+- [`BitPackedArray`](#bitpackedarray) sizes every value to the widest one and has no notion of a
+  `double`.
+- [`CompressedIntSet`](#compressedintset) and [`CompressedLongSet`](#compressedlongset) are sets: no
+  duplicates and no payload.
+
+Prometheus's TSDB and InfluxDB both compress float samples with the scheme this type builds on,
+Facebook's Gorilla encoding (Pelkonen et al., VLDB 2015).
+
+### When *not* to use this — read first
+
+- **Every read is a decode.** Walking the series costs several times what walking a `List<T>` does,
+  and there is **no random access by position**: `GetRange` finds a time window through the block
+  index, but the `i`-th point is reached only by decoding up to it. If the samples are read far more
+  than they are kept, or read by index, keep the list.
+- **The win depends on the data.** Regular timestamps, repeated values, integers and short decimals
+  compress well. A value that jumps to an unrelated number every sample (random noise, a hash) costs
+  about as much as the raw eight bytes, slightly more with the header. `BitsPerPoint` reports what a
+  given series achieved.
+- **Append-only.** There is no insert, remove or in-place update, and timestamps must not go
+  backwards. `Clear` empties it.
+
+### Measured
+
+Compression on 100,000 points with millisecond timestamps at a 1,000 ms interval (one sample in ten
+jittered by up to 5 ms), after `TrimExcess`. `List` is 16 bytes a point.
+
+| Value shape | Bits a point | vs the `List` |
+| --- | --- | --- |
+| A tenths gauge that moves on 10% of samples | 5.3 | **24.1× smaller** |
+| An integer gauge that moves on half the samples | 7.5 | **17.1× smaller** |
+| A tenths gauge that moves on half the samples (the benchmark's data) | 9.7 | **13.2× smaller** |
+| A two-decimal price that moves by a cent on two samples in three | 11.2 | **11.5× smaller** |
+| A counter that grows by 0–50 every sample | 18.5 | **6.9× smaller** |
+| A two-decimal sine that changes every sample | 19.4 | **6.6× smaller** |
+| Uniformly random doubles | 61.4 | 2.1× smaller (timestamps only) |
+
+Timing, BenchmarkDotNet default job, .NET 10, Apple Silicon (M4), `CompressedTimeSeriesBenchmark`. The
+data is the tenths gauge that moves on half the samples. The baseline is a
+`List<TimeSeriesPoint>`: `List.Add` for `Append` (neither side pre-sized), a `foreach` for
+`Enumerate`, and a binary search plus a walk for `Range`, sixteen windows each holding 1% of the
+points.
+
+| Arm | `ItemCount` | `List<TimeSeriesPoint>` | `CompressedTimeSeries` | Ratio |
+| --- | --- | --- | --- | --- |
+| `Append` | 100,000 | 396.3 µs | 760.4 µs | 1.92× *slower* |
+| `Enumerate` | 100,000 | 65.2 µs | 873.1 µs | 13.4× *slower* |
+| `Range` | 100,000 | 10.2 µs | 126.6 µs | 12.4× *slower* |
+| `Append` | 1,024 | 2.16 µs | 6.04 µs | 2.80× *slower* |
+| `Enumerate` | 1,024 | 620.2 ns | 7.19 µs | 11.6× *slower* |
+| `Range` | 1,024 | 162.0 ns | 11.18 µs | 69.0× *slower* |
+
+A sequential pass decodes about 8.7 ns a point against the list's 0.65. Roughly a third of that is
+the decimal restore (a multiply, a round and a divide per changed value); the rest is the bit-level
+decode, whose branches follow the data, so a series whose values change at random mispredicts on
+about half its points.
+
+**Footprint is the number the type exists for, and the timing table does not show it.**
+`[MemoryDiagnoser]` reports bytes allocated during a run, not bytes a structure retains. On the
+benchmark's 100,000 points the series retains **121,312 bytes after `TrimExcess`, against the list's 1,600,000: 13.2× smaller**, or 9.7 bits a
+point against 128. Untrimmed, with the doubling arrays' spare capacity, it holds 135,168 bytes against
+the untrimmed list's 2,097,152 (15.5×). `Append`'s allocation column shows the growth garbage of each:
+271,041 B against 4,195,293 B.
+
+**`Range` is where the block index matters, and where it shows its limit.** The series
+binary-searches its block index and decodes from the last block that starts before the window, so a
+narrow window costs up to `PointsPerBlock` (512) decoded points it then skips. The list's binary
+search lands on the window directly. A smaller `PointsPerBlock` narrows the gap at the price of
+192 bits of header and index a block (1.5 bits a point at 128).
+
+The kill criteria filed with [#686](https://github.com/marius-bughiu/Celerity/issues/686) were:
+
+- retained memory at least **5×** smaller than `List<(long, double)>` on a slowly varying gauge at
+  100,000 points: **13.2×**, cleared. Plain Gorilla reached only **4.4×** on this tenths data, because
+  the binary noise of each decimal costs ~50 bits a changed value; decimal erasure is what cleared it;
+- `Append` within **4×** of `List.Add`: **1.92×** at 100,000 points and **2.80×** at 1,024, cleared;
+- a 1% `GetRange` faster than a full `List` scan with a filter at 100,000 points: cleared by
+  arithmetic rather than by its own arm. Sixteen filtered scans cost about 16 × 65.2 µs ≈ 1.04 ms
+  (the `Enumerate` row) against the series' 126.6 µs, **8.2× faster**. The benchmark measures the
+  stronger baseline instead, a binary search over the list, and against that the series is
+  **12.4× slower**.
+
+The issue made only the footprint criterion a ship blocker, because footprint is the type's case.
+
+These are local figures. The CI series on the dashboard is the contract.
+
+### How it works
+
+Points are grouped into blocks of `PointsPerBlock` (512 by default). A block opens with its first
+value stored raw; the series keeps its first timestamp and its bit offset in a block index, two
+`long`s a block. Every other point is written as a timestamp code followed by a value code, most
+significant bit first, into one growable `ulong[]` bit stream.
+
+**Timestamps** are stored as the *delta of the delta*: the change in the interval since the previous
+sample. A perfectly regular interval is `0`, written as a single bit; otherwise a prefix picks a
+bucket of 7, 9, 12, 32 or 64 payload bits (`10`, `110`, `1110`, `11110`, `11111`). Two's-complement
+arithmetic carries it through intervals wider than `long.MaxValue`, so any non-decreasing sequence of
+`long`s round-trips.
+
+**Values** are XORed with the previous stored value. An unchanged value is one bit. A changed one
+pays a bit to say so and a bit for its storage mode (below), then stores only the run of bits that
+differ, as Gorilla does: reusing the previous run's position costs one more bit of header, describing
+a new run costs twelve.
+
+**Decimal erasure.** A decimal like `50.3` is not exact in binary (it is
+`50.29999999999999715…`), so the low mantissa bits of consecutive decimals differ almost at random,
+and plain XOR compression pays for that noise on every changed sample. Following Elf (Li et al.,
+ICDE 2023), each value is checked for the smallest number of decimal places `d` at which it rounds
+back to itself, and the mantissa bits worth less than a quarter of one unit in the `d`-th place are
+cleared before the XOR. The decoder restores the value as `Math.Round(stored * 10^d) / 10^d`. An
+erasure is kept only if that restore reproduces every bit of the original, so a value the arithmetic
+cannot round-trip is stored as is and **nothing is ever lost**: `NaN` payloads, `-0.0`, infinities and
+subnormals come back exactly. The decimal mode is sticky: a series of tenths stays in "one decimal
+place" and pays one bit for it; switching costs six.
+
+### Constructors
+
+```csharp
+public CompressedTimeSeries()
+public CompressedTimeSeries(int pointsPerBlock)
+```
+
+The parameterless form uses `DefaultPointsPerBlock` (512). `pointsPerBlock` below 1 throws
+`ArgumentOutOfRangeException`. Neither allocates; the arrays grow on the first append.
+
+### Methods and properties
+
+| Member | Description |
+| --- | --- |
+| `void Append(long timestamp, double value)` | Appends a sample, amortized `O(1)`. `timestamp` must be at least the last one appended (equal is allowed), or `ArgumentOutOfRangeException` is thrown and nothing changes. |
+| `int Count { get; }` | The number of points. |
+| `int PointsPerBlock { get; }` | How many points share a block. |
+| `double BitsPerPoint { get; }` | The average encoded size of a point: bit stream plus block index, without spare capacity. Compare against 128. `0` when empty. |
+| `long MemoryUsageInBytes { get; }` | The payload of the arrays held, spare capacity included, excluding CLR array headers, the same accounting `EliasFanoSequence.MemoryUsageInBytes` uses. |
+| `bool TryGetFirst(out TimeSeriesPoint point)` / `TryGetLast(...)` | The first or last point in `O(1)`, without decoding. `false` when empty. |
+| `RangeEnumerable GetRange(long fromInclusive, long toInclusive)` | The points with `fromInclusive <= Timestamp <= toInclusive`, in order, allocation-free: `O(log b + k + PointsPerBlock)` for `b` blocks and `k` points returned. An inverted range yields nothing. The block search runs when enumeration starts, so a range taken before further appends sees them. |
+| `Enumerator GetEnumerator()` | Decodes every point in order, allocation-free. |
+| `void Clear()` | Removes every point and keeps the arrays. The next append may use any timestamp. A clear of an empty series changes nothing and leaves enumerators valid. |
+| `void TrimExcess()` | Shrinks the arrays to what the points use. Does not invalidate enumerators. |
+
+`TimeSeriesPoint` is a `readonly struct` with `Timestamp`, `Value`, a constructor, `Deconstruct` and
+`ToString`. Enumerators fail fast: an `Append`, or a `Clear` that removes points, makes the next
+`MoveNext` or `Reset` throw `InvalidOperationException`. The type is not thread-safe.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// An hour of a per-second CPU gauge at 0.1% resolution, with millisecond timestamps.
+var cpu = new CompressedTimeSeries();
+for (int i = 0; i < 3_600; i++)
+    cpu.Append(start + i * 1_000L, ReadCpuPercent());
+
+cpu.TrimExcess();
+Console.WriteLine($"{cpu.Count} points in {cpu.MemoryUsageInBytes:N0} bytes " +
+                  $"({cpu.BitsPerPoint:F1} bits a point; a List would take {cpu.Count * 16:N0})");
+
+// The last five minutes, decoded from the block that holds them rather than from the front.
+double sum = 0;
+int samples = 0;
+foreach ((long timestamp, double percent) in cpu.GetRange(start + 3_300_000, long.MaxValue))
+{
+    sum += percent;
+    samples++;
+}
+
+Console.WriteLine($"5-minute average over {samples} samples: {sum / samples:F1}%");   // 300 samples
+
+cpu.TryGetLast(out TimeSeriesPoint latest);   // O(1), nothing decoded
+```
+
 ## FrozenSortedSet&lt;T&gt;
 
 ```csharp

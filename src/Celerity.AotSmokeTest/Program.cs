@@ -865,6 +865,61 @@ void Check(bool condition, string message)
     Check(names.Count == 0 && names.IndexOf("0") == -1, "SegmentedList<string> Clear");
 }
 
+// CompressedTimeSeries — append-only Gorilla-compressed (timestamp, double) series with decimal erasure.
+// Exercise every delta-of-delta bucket, every value storage mode (unchanged, verbatim, decimal-erased, the
+// change between them), block boundaries, the block-index range search, bit-exact special values, Clear,
+// TrimExcess and the fail-fast enumerator. The erasure's restore (Math.Round plus a power-of-ten scale) must
+// reproduce every bit under the AOT compiler exactly as under the JIT.
+{
+    var series = new CompressedTimeSeries(8);
+    var expected = new List<(long, double)>();
+    long t = 1_700_000_000_000;
+    long[] steps = { 1_000, 1_000, 1_003, 997, 1_200, 5_000, 0, 3_000_000_000, 1_000 };
+    double[] values = { 50.3, 50.3, 50.4, 51, 51.25, 0.1 + 0.2, double.NaN, -0.0, 1e300, 99.99, 100.01, double.Epsilon };
+    for (int i = 0; i < 200; i++)
+    {
+        t += steps[i % steps.Length];
+        double v = values[i % values.Length];
+        series.Append(t, v);
+        expected.Add((t, v));
+    }
+
+    bool exact = series.Count == expected.Count;
+    int index = 0;
+    foreach (TimeSeriesPoint p in series)
+    {
+        exact &= p.Timestamp == expected[index].Item1
+            && BitConverter.DoubleToInt64Bits(p.Value) == BitConverter.DoubleToInt64Bits(expected[index].Item2);
+        index++;
+    }
+    Check(exact && index == 200, "CompressedTimeSeries round-trips every bucket and storage mode bit for bit");
+
+    long from = expected[100].Item1;
+    long to = expected[120].Item1;
+    int inRange = 0;
+    foreach (TimeSeriesPoint p in series.GetRange(from, to)) inRange++;
+    Check(inRange == expected.Count(e => e.Item1 >= from && e.Item1 <= to), "CompressedTimeSeries GetRange");
+    Check(series.TryGetFirst(out TimeSeriesPoint first) && first.Timestamp == expected[0].Item1
+        && series.TryGetLast(out TimeSeriesPoint last) && last.Timestamp == expected[^1].Item1,
+        "CompressedTimeSeries TryGetFirst / TryGetLast");
+
+    var gauge = new CompressedTimeSeries();
+    for (int i = 0; i < 10_000; i++) gauge.Append(i * 1_000L, Math.Round(50 + (i % 7) * 0.1, 1));
+    // Every sample changes; without erasure each tenth would cost ~50 bits of binary noise.
+    Check(gauge.BitsPerPoint < 24, $"CompressedTimeSeries erases decimal noise ({gauge.BitsPerPoint:F1} bits a point)");
+
+    var live = series.GetEnumerator();
+    series.Append(t, 1);
+    bool threw = false;
+    try { live.MoveNext(); } catch (InvalidOperationException) { threw = true; }
+    Check(threw, "CompressedTimeSeries Append invalidates an enumerator");
+
+    series.TrimExcess();
+    Check(series.Count == 201 && series.Last().Value == 1, "CompressedTimeSeries TrimExcess keeps the points");
+    series.Clear();
+    Check(series.Count == 0 && !series.GetEnumerator().MoveNext(), "CompressedTimeSeries Clear");
+}
+
 // PersistentVector - immutable indexed sequence over a 32-way bit-partitioned trie. Exercise the
 // IEnumerable constructor, the tail and trie read paths, all three persistent operations across the
 // 1,057-element root-growth boundary, the builder's owned tail, and the chunked struct enumerator.

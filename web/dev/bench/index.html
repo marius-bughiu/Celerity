@@ -706,6 +706,12 @@ function escapeHtml(s) {
     // Build. Every card is the price of the compression; the footprint it buys is retained memory, which a
     // timing benchmark does not show, so it lives in the API reference rather than on a card.
     { key: 'EliasFanoSequence',   title: 'EliasFanoSequence',                        vs: 'long[]',                ops: ['Access', 'LowerBound', 'Enumerate', 'Build'], items: [1024, 1000000] },
+    // CompressedTimeSeries is an append-only Gorilla-compressed (timestamp, double) series, benchmarked against
+    // the List<TimeSeriesPoint> a caller would append to: List.Add for Append (neither pre-sized), a foreach for
+    // Enumerate, and a binary search plus a walk for Range (16 windows of 1% each). Like EliasFanoSequence, every
+    // card is the price of the compression; the memory it saves is retained bytes, so it lives in the API
+    // reference rather than on a card.
+    { key: 'CompressedTimeSeries', title: 'CompressedTimeSeries',                    vs: 'List<TimeSeriesPoint>', ops: ['Append', 'Enumerate', 'Range'], items: [1024, 100000] },
     // FrozenSortedSet is a static B+ tree over sorted distinct ints, benchmarked against the sorted int[] it
     // replaces: span BinarySearch for Contains (half hits, half misses, counted branch-free) and ContainsBranching
     // (the same batch behind an if, whose mispredicts cost the tree its overlap past the caches), for LowerBound (~index on a miss),
