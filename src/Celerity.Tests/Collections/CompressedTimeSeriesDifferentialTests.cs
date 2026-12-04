@@ -116,7 +116,7 @@ public class CompressedTimeSeriesDifferentialTests
                 long step = interval + (jitter == 0 ? 0 : rand.NextInt64(-jitter, jitter + 1));
                 if (step < 0)
                     step = 0;
-                timestamp = long.MaxValue - timestamp < step ? long.MaxValue : timestamp + step;
+                timestamp = timestamp > long.MaxValue - step ? long.MaxValue : timestamp + step; // step >= 0, so no overflow
             }
 
             int shape = spec.ValueShape == 3 ? rand.Next(3) : spec.ValueShape;

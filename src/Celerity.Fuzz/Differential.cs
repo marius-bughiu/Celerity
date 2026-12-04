@@ -4763,7 +4763,7 @@ internal static class Differential
                         };
                         if (step < 0)
                             step = 0;
-                        timestamp = long.MaxValue - timestamp < step ? long.MaxValue : timestamp + step;
+                        timestamp = timestamp > long.MaxValue - step ? long.MaxValue : timestamp + step; // step >= 0, so no overflow
                     }
 
                     double value = rng.Next(0, 10) switch
