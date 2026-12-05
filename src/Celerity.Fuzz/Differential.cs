@@ -85,6 +85,7 @@ internal static class Differential
         ("SpatialGrid", SpatialGridCase),
         ("TimerWheel", TimerWheelCase),
         ("RTree", RTreeCase),
+        ("HnswIndex", HnswIndexCase),
         ("IntervalTree", IntervalTreeCase),
         ("RangeMap", RangeMapCase),
         ("MinMaxHeap", MinMaxHeapCase),
@@ -3383,6 +3384,82 @@ internal static class Differential
             for (int i = 0; i < actual.Length; i++)
                 Check(KdDistance(actual[i], x, y) == expected[i], "KdTree GetNearest disagreed on distance or order");
         }
+    }
+
+    // HnswIndex against the exact scan it approximates. The shape of every answer is exact: the right count,
+    // distinct ids, the metric's own distance, nearest first. With EfSearch as wide as the index a search keeps
+    // every node it reaches, so a missed neighbour means the graph has cut nodes off — the defect a
+    // neighbour-selection bug produces, and one that throws nothing. HNSW does not guarantee connectivity, and
+    // at the narrowest builds (M = 4, EfConstruction near 2M) about one index in 60,000 splits a few nodes off,
+    // so the floor is 90% rather than 100%: high enough to fail a broken selection, which loses far more.
+    // Values come off a coarse grid so duplicate vectors and tied distances are common; M and EfConstruction
+    // vary so row re-selection runs at several widths. The metric alternates between squared Euclidean and
+    // cosine, the two whose answers do not need normalised input.
+    private static void HnswIndexCase(Random rng)
+    {
+        int count = rng.Next(0, 300);
+        int dimension = rng.Next(1, 24);
+        int m = rng.Next(HnswIndex<int, SquaredEuclideanDistance>.MinM, 13);
+        int efConstruction = rng.Next(2 * m, 100);
+        int grid = rng.Next(2, 500);
+        ulong seed = (ulong)rng.NextInt64();
+
+        var vectors = new float[count][];
+        for (int i = 0; i < count; i++)
+            vectors[i] = HnswVector(rng, dimension, grid);
+
+        // Cosine only from three dimensions: below that, a coarse grid makes most vectors scaled copies of a
+        // handful of directions — cosine duplicates of each other — which is the documented case to deduplicate
+        // before indexing, not one the graph promises to stay connected through.
+        if (dimension < 3 || rng.Next(2) == 0)
+            HnswIndexAgainstScan<SquaredEuclideanDistance>(rng, vectors, dimension, m, efConstruction, seed, grid);
+        else
+            HnswIndexAgainstScan<CosineDistance>(rng, vectors, dimension, m, efConstruction, seed, grid);
+    }
+
+    private static void HnswIndexAgainstScan<TDistance>(
+        Random rng, float[][] vectors, int dimension, int m, int efConstruction, ulong seed, int grid)
+        where TDistance : struct, IVectorDistance
+    {
+        var sut = new HnswIndex<int, TDistance>(dimension, rng.Next(0, 3) * vectors.Length / 2, m, efConstruction, seed);
+        for (int i = 0; i < vectors.Length; i++)
+            Check(sut.Add(vectors[i], i) == i, "HnswIndex Add returned a non-dense id");
+        Check(sut.Count == vectors.Length, "HnswIndex Count disagreed");
+        sut.EfSearch = Math.Max(1, vectors.Length);
+
+        int asked = 0;
+        int hits = 0;
+        for (int q = 0; q < 10; q++)
+        {
+            float[] query = HnswVector(rng, dimension, grid);
+            int k = 1 + rng.Next(16);
+            HnswMatch<int>[] found = sut.Search(query, k);
+            float[] exact = vectors.Select(v => default(TDistance).Compute(query, v)).OrderBy(d => d).Take(k).ToArray();
+
+            Check(found.Length == exact.Length, "HnswIndex Search returned the wrong count");
+            Check(found.Select(x => x.Id).Distinct().Count() == found.Length, "HnswIndex Search repeated an id");
+            for (int i = 0; i < found.Length; i++)
+            {
+                Check(found[i].Value == found[i].Id, "HnswIndex Search paired an id with the wrong value");
+                Check(found[i].Distance == default(TDistance).Compute(query, sut.GetVector(found[i].Id)),
+                    "HnswIndex Search reported a distance the metric does not give");
+                Check(i == 0 || found[i - 1].Distance <= found[i].Distance, "HnswIndex Search is not nearest first");
+            }
+
+            asked += exact.Length;
+            if (exact.Length > 0)
+                hits += Math.Min(exact.Length, found.Count(x => x.Distance <= exact[^1]));
+        }
+
+        Check(hits >= 0.9 * asked, $"HnswIndex recall {hits}/{asked} with a search as wide as the index [{typeof(TDistance).Name} n={vectors.Length} d={dimension} m={m} efc={efConstruction} grid={grid}]");
+    }
+
+    private static float[] HnswVector(Random rng, int dimension, int grid)
+    {
+        var vector = new float[dimension];
+        for (int j = 0; j < dimension; j++)
+            vector[j] = rng.Next(grid) / (float)grid;
+        return vector;
     }
 
     // RTree against the brute-force scan a caller writes instead. Same failure mode as KdTree's case and the

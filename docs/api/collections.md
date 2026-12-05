@@ -10172,6 +10172,148 @@ features.TryGetBounds(out double minX, out double minY, out double maxX, out dou
 Console.WriteLine($"{minX}, {minY} .. {maxX}, {maxY}");                // -8.6, 49.9 .. 1.8, 60.9
 ```
 
+## HnswIndex&lt;TValue, TDistance&gt;
+
+```csharp
+public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
+    where TDistance : struct, IVectorDistance
+```
+
+An **approximate nearest-neighbour index** over fixed-length `float` vectors: embeddings for retrieval and RAG, recommendation candidates, image or audio fingerprints, near-duplicate rows. Given a query vector it returns the `k` stored vectors nearest to it, after looking at a few hundred of them rather than all `n`.
+
+.NET has no nearest-neighbour index at any dimension. [`KdTree<TValue>`](#kdtreetvalue) and the other spatial types here index only the plane, and a space-partitioning tree stops pruning past a dozen or so dimensions anyway, because every query box then touches nearly every cell. So at 64 to 1,536 dimensions the alternative is the **exact scan**: measure every stored vector, keep the best `k`. That is `O(n · d)` a query, which is about half a millisecond at 100,000 64-dimensional vectors.
+
+### How it works
+
+The index is a **Hierarchical Navigable Small World** graph (Malkov & Yashunin, *IEEE TPAMI* 2018), the structure behind hnswlib, FAISS's `IndexHNSW`, pgvector and Lucene's vector search. Every vector is a node linked to up to `M` near neighbours (`2 · M` on the base layer). Each node also gets a random top layer, drawn so that each layer holds about `1 / M` of the one below it, which makes the upper layers a sparse express network over the dense base.
+
+A query walks greedily down from the top layer, moving to whichever neighbour is nearer, and then runs a best-first search of the base layer that keeps the `EfSearch` nearest nodes it has seen and stops once no unexplored node can beat them. Adding a vector runs the same search with `EfConstruction` as its width, then links the new node to a diverse subset of what it found: a candidate is skipped when it is nearer to an already chosen neighbour than to the new node, so the links point in different directions.
+
+Two refinements over the textbook heuristic keep the graph connected, and both were found by the randomized suites rather than assumed:
+
+- **A full neighbour row loses exactly one link.** When a node already holds its maximum, adding a link re-selects the row, and the heuristic alone would shrink it to its diverse core and drop several links at once. The row is topped back up with the nearest of the candidates the heuristic passed over. On the base layer, a dropped link that was its target's *last* way in is kept instead, in place of a link whose target has another.
+- **A duplicate never costs a node links.** A candidate at distance zero from a neighbour already chosen is the same point again and adds no direction, so the heuristic passes over it. A new node's row is topped up with those duplicates, but not with candidates rejected for pointing the same way, which measurably cost recall.
+
+### The answer is approximate
+
+A search can miss a true neighbour, and nothing reports when it did. The measure is **recall**: the fraction of the true `k` nearest that a search returns. On the benchmark's embedding-shaped data (64 dimensions, 100 Gaussian clusters, 100,000 vectors), recall@10 measured:
+
+| `EfSearch` | Recall@10 | Query time vs. the exact scan |
+| --- | --- | --- |
+| 16 | 0.855 | 54x faster |
+| 32 | 0.955 | 34x faster |
+| **64 (default)** | **0.991** | **20x faster** |
+| 128 | 0.998 | 11x faster |
+
+These are a development machine's Stopwatch figures; the benchmark section below has BDN's. Raise `EfSearch` for recall, lower it for speed; it can be changed between queries and does not change the graph. A higher `M` or `EfConstruction` builds a better graph, more slowly and, for `M`, with more memory.
+
+HNSW does **not guarantee** that every node stays reachable. Even a search as wide as the index can, rarely, miss vectors the graph has cut off. The randomized suites drive that case directly: at `EfConstruction = 4 · M` they found none in 10,000 indexes, and at the narrowest legal builds about one index in 60,000 loses a few nodes. **Data that is mostly exact duplicates** (or, under cosine, mostly scaled copies of a few directions) is the case most likely to split; deduplicate identical vectors before indexing them. When the exact answer matters, scan.
+
+### The metric: `IVectorDistance`
+
+```csharp
+public interface IVectorDistance
+{
+    float Compute(ReadOnlySpan<float> x, ReadOnlySpan<float> y);
+}
+```
+
+The metric is a struct passed as a generic argument, the same rule as the hashers: the JIT specializes the index for it and inlines the distance into the search loop. A smaller result is nearer. Three ship, each computed with `Vector<float>`:
+
+| Metric | Computes | Use it for |
+| --- | --- | --- |
+| `SquaredEuclideanDistance` | `Σ (xᵢ − yᵢ)²` | Raw feature vectors and coordinates. The root is skipped, since it does not change which vector is nearest. |
+| `CosineDistance` | `1 − (x · y) / (‖x‖ ‖y‖)` | Vectors whose length means nothing. A zero vector is at distance `1` from everything, itself included. |
+| `DotProductDistance` | `1 − x · y` | Embeddings already normalised to unit length, where it equals the cosine distance without the two norms. |
+
+`DotProductDistance` on vectors that are *not* unit length still orders by inner product, but the result can be negative and the graph's neighbour selection assumes something close to a metric, so recall suffers; normalise first or use `CosineDistance`. Each metric throws `ArgumentException` when the two spans differ in length.
+
+### The result: `HnswMatch<TValue>`
+
+```csharp
+public readonly struct HnswMatch<TValue>
+{
+    public int Id { get; }         // the id Add returned
+    public float Distance { get; } // under the index's metric
+    public TValue Value { get; }
+}
+```
+
+### Constructor
+
+```csharp
+public HnswIndex(int dimension, int capacity = 0, int m = 16, int efConstruction = 200, ulong seed = DefaultSeed)
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `dimension` | Components per vector, `1` to `MaxDimension` (`2^20`). |
+| `capacity` | Vectors to allocate room for up front. |
+| `m` | Links per node on the upper layers; the base layer keeps `2 · m`. `MinM` (4) to `MaxM` (512); 12–48 is the usual range. Below 4 the base layer splits into islands too often to be useful. |
+| `efConstruction` | The search width used while adding. At least 1; raised to `m` if lower. |
+| `seed` | Seeds the generator that draws each node's top layer, so the graph is deterministic for a given seed and insertion order. |
+
+**Throws** `ArgumentOutOfRangeException` for a `dimension` or `m` out of range, an `efConstruction` below 1, or a `capacity` that is negative or more vectors than an index of this shape can address — checked before anything is allocated.
+
+### Methods and properties
+
+| Member | Description |
+| --- | --- |
+| `Add(vector, value)` | Copies the vector in, links it into the graph, and returns its **id**: `0` for the first vector and one more for each after. Costs a search of width `EfConstruction` per layer the node joins. |
+| `Search(query, destination)` | Writes the `destination.Length` nearest matches, nearest first, and returns how many it wrote. Searches with width `max(EfSearch, k)`. Allocation-free once its buffers have grown. |
+| `Search(query, count)` | The `count` nearest, as a new array. |
+| `GetVector(id)` | The stored components, as a span over the index's own storage, valid until the next `Add` or `Clear`. |
+| `this[id]` | The value stored with that vector. |
+| `EfSearch` | The query's search width (default 64). Settable, at least 1. |
+| `Count`, `Dimension`, `M`, `EfConstruction` | As constructed. |
+| `Clear()` | Removes every vector and reseeds the level generator, so re-adding the same vectors in order rebuilds the same graph. A no-op on an empty index, which leaves enumerators valid. |
+| `GetEnumerator()` | Struct enumerator over the values in id order; fails fast if the index is modified. |
+
+**Throws** `ArgumentException` when a vector or query has the wrong length, or a component that is `NaN`, infinite, or larger than `MaxMagnitude` (`1e15`) in magnitude. That bound keeps every squared distance, dot product and squared norm finite at the largest dimension, so no comparison is ever between two infinities. `ArgumentOutOfRangeException` for an id not handed out or a negative `count`.
+
+### Append-only, and a query is a write
+
+There is no `Remove`. Deleting a node from an HNSW graph without eroding its connectivity has no good answer; the tombstone schemes other libraries ship skip deleted nodes at query time and let recall decay as they accumulate. If vectors must go, rebuild.
+
+The index is not thread-safe, and that includes reads: a search reuses the index's own heaps and visited marks, so **two concurrent searches with no writer still need a lock**. Per vector it holds `4 · Dimension` bytes of components, `4 · (2 · M + 1)` bytes of base-layer links, a few bytes of bookkeeping and the value; about one node in `M` also holds upper-layer links. At 100,000 64-dimensional vectors that came to 1.6x the flat `float[]` the scan needs.
+
+### Choosing it
+
+Reach for `HnswIndex` when you hold **tens of thousands of vectors or more** and query them repeatedly: semantic search and RAG over embedded chunks, "more like this" recommendations, fingerprint and near-duplicate lookup. Pair it with `DotProductDistance` for normalised embeddings, which most embedding models emit.
+
+Do not reach for it when the set is **small** — at 1,000 vectors the exact scan is about twice as fast and exact — when **every answer must be exact**, when vectors are **deleted often**, or when the data is **two-dimensional**, where [`KdTree<TValue>`](#kdtreetvalue) answers exactly. For near-duplicate *sets* rather than vectors, see [`MinHashLshIndex`](#minhashlshindextkey-t-thasher).
+
+### The documented BCL-beating workload
+
+Against the exact scan with the same `Vector<float>` distance kernel and a sorted top-10 buffer (the honest hand-roll), 100 queries for the 10 nearest, on an Apple M4 under BenchmarkDotNet:
+
+| Vectors (64-d) | Exact scan | `HnswIndex` at `EfSearch` 64 | |
+| --- | --- | --- | --- |
+| 100,000 | 52.0 ms | 2.75 ms | **18.9x faster**, recall@10 ≈ 0.99 |
+| 1,000 | 0.62 ms | 1.28 ms | **2.1x slower** |
+
+Neither side allocates per query. Building costs about **64 µs a vector** at 100,000 (6.4 s, against 2.2 ms to copy the vectors into a flat array) and 38 µs a vector at 1,000, so the index pays for itself only across many queries.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// 384-dimensional sentence embeddings, already normalised to unit length.
+var index = new HnswIndex<string, DotProductDistance>(dimension: 384, capacity: chunks.Count);
+foreach (var (text, embedding) in chunks)
+    index.Add(embedding, text);
+
+// The 5 passages nearest a question, nearest first.
+foreach (HnswMatch<string> match in index.Search(Embed(question), 5))
+    Console.WriteLine($"{1 - match.Distance:F3}  {match.Value}"); // cosine similarity, passage
+
+// Allocation-free form for a hot path (reuse the buffer), and a wider search for higher recall.
+index.EfSearch = 128;
+var top = new HnswMatch<string>[10];
+int found = index.Search(Embed(question), top);
+```
+
 ## IntervalTree&lt;TKey, TValue, TComparer&gt;
 
 ```csharp
