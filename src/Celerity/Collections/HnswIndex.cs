@@ -341,7 +341,7 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
             // selection passed it over; Connect then links the parent back.
             if (layer == 0)
             {
-                int parent = ChooseParent(found[0].Id);
+                int parent = ChooseParent(found, id);
                 _parent[id] = parent;
                 _childCount[parent]++;
                 if (!row.Slice(1, linked).Contains(parent))
@@ -550,27 +550,25 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
             KeepTreeLink(pool, row, node);
     }
 
-    // The new node's parent in the base layer's spanning tree: the nearest node found, unless that already has
-    // M children, in which case the first of its children, and so on down. Capping children at M keeps a row's
-    // tree links (one parent, at most M children) to at most M + 1 of its 2 * M slots, so a re-selection always
-    // has a link it may drop instead.
-    private int ChooseParent(int nearest)
+    // The new node's parent in the base layer's spanning tree: the nearest node the search found that has fewer
+    // than M children, so a tree link is usually also a short one. If every node found is full, the node added
+    // just before this one, which cannot have children yet. Either way the choice is O(EfConstruction), with no
+    // walk down a full subtree. Capping children at M keeps a row's tree links (one parent, at most M children)
+    // to at most M + 1 of its 2 * M slots, so a re-selection always has a link it may drop instead.
+    private int ChooseParent(ReadOnlySpan<Candidate> found, int id)
     {
-        int parent = nearest;
-        while (_childCount[parent] >= _m)
+        for (int i = 0; i < found.Length; i++)
         {
-            Span<int> row = Links(parent, 0);
-            int i = 1;
-            while (_parent[row[i]] != parent)
-                i++;
-            parent = row[i];
+            if (_childCount[found[i].Id] < _m)
+                return found[i].Id;
         }
 
-        return parent;
+        return id - 1;
     }
 
     // If the one base-layer link a full-row re-selection dropped is a spanning-tree link, put it back in place
-    // of the farthest kept link that is not one.
+    // of the farthest kept link that is not one. `pool` is the sorted candidate list the selection ran over, so
+    // the farthest is found there rather than in the row, which the top-up leaves out of distance order.
     private void KeepTreeLink(ReadOnlySpan<Candidate> pool, Span<int> row, int node)
     {
         // The selection marks what it keeps; of the limit + 1 candidates, exactly one is left unmarked.
@@ -581,10 +579,11 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
         if (!IsTreeLink(node, dropped))
             return;
 
-        int j = row[0];
-        while (IsTreeLink(node, row[j]))
-            j--;
-        row[j] = dropped;
+        // Tree links take at most M + 1 of the 2 * M kept links, so a kept link that is not one exists.
+        int evict = pool.Length - 1;
+        while (_passedOver[evict] != Kept || IsTreeLink(node, pool[evict].Id))
+            evict--;
+        row[row.Slice(1, row[0]).IndexOf(pool[evict].Id) + 1] = dropped;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

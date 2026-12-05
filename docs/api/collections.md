@@ -10191,7 +10191,7 @@ A query walks greedily down from the top layer, moving to whichever neighbour is
 
 The textbook heuristic can cut nodes off: re-selecting a full row can drop a node's every way in, after which no search, however wide, returns it. The randomized suites found that within minutes, on small `M` and on duplicate-heavy data, so the index adds three things:
 
-- **A spanning tree whose links are never dropped.** Each new node takes a base-layer parent — the nearest node found, or that node's descendant once it has `M` children — and the links between a node and its parent, in both directions, survive every re-selection. Every node can walk up to the root and back down, so the base layer is strongly connected.
+- **A spanning tree whose links are never dropped.** Each new node takes a base-layer parent — the nearest node its search found that has fewer than `M` children, or, if none has, the node added just before it — and the links between a node and its parent, in both directions, survive every re-selection. Every node can walk up to the root and back down, so the base layer is strongly connected.
 - **A full neighbour row loses exactly one link.** Re-selection tops the row back up with the nearest of the candidates the heuristic passed over, rather than shrinking it to its diverse core.
 - **A duplicate never costs a node links.** A candidate at distance zero from a neighbour already chosen is the same point again and adds no direction, so the heuristic passes over it; a new node's row is topped up with those duplicates, but not with candidates rejected for pointing the same way, which measurably cost recall.
 

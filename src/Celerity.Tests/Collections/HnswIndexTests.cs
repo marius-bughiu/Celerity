@@ -521,6 +521,33 @@ public class HnswIndexTests
     }
 
     [Fact]
+    public void EveryVector_ShouldStayReachable_WhenTheSearchFindsOnlyFullParents()
+    {
+        // Every one-hot vector's nearest node is the origin, which fills with M children at once, and a search
+        // of width M finds little else, so many inserts find no node with room for a child. The tree then hangs
+        // the new node from the one added just before it — constant work, rather than a walk down a full
+        // subtree that would make the build quadratic — and every vector must still be reachable.
+        const int Count = 1200;
+        var index = new HnswIndex<int, SquaredEuclideanDistance>(Count, 0, m: 2, efConstruction: 1);
+        index.Add(new float[Count], -1);
+        for (int i = 0; i < Count; i++)
+        {
+            var oneHot = new float[Count];
+            oneHot[i] = 1;
+            index.Add(oneHot, i);
+        }
+
+        index.EfSearch = index.Count;
+        Assert.Equal(index.Count, index.Search(new float[Count], index.Count).Length);
+        for (int i = 0; i < Count; i += 97)
+        {
+            var oneHot = new float[Count];
+            oneHot[i] = 1;
+            Assert.Equal(i, index.Search(oneHot, 1)[0].Value);
+        }
+    }
+
+    [Fact]
     public void VisitStamp_ShouldSurviveWrappingAround()
     {
         // The visited marks are 16-bit stamps; 70,000 searches wrap them, after which stale marks must not be
