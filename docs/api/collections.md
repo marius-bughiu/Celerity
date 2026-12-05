@@ -10223,7 +10223,7 @@ The metric is a struct passed as a generic argument, the same rule as the hasher
 | Metric | Computes | Use it for |
 | --- | --- | --- |
 | `SquaredEuclideanDistance` | `Σ (xᵢ − yᵢ)²` | Raw feature vectors and coordinates. The root is skipped, since it does not change which vector is nearest. |
-| `CosineDistance` | `1 − (x · y) / (‖x‖ ‖y‖)` | Vectors whose length means nothing. A zero vector is at distance `1` from everything, itself included. |
+| `CosineDistance` | `1 − (x · y) / (‖x‖ ‖y‖)` | Vectors whose length means nothing. A zero vector is at distance `1` from everything, itself included; a tiny nonzero one whose squared norm underflows a `float` is recomputed in `double`, so it keeps its direction. |
 | `DotProductDistance` | `1 − x · y` | Embeddings already normalised to unit length, where it equals the cosine distance without the two norms. |
 
 `DotProductDistance` on vectors that are *not* unit length still orders by inner product, but the result can be negative and the graph's neighbour selection assumes something close to a metric, so recall suffers; normalise first or use `CosineDistance`. Each metric throws `ArgumentException` when the two spans differ in length.

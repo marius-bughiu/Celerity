@@ -3448,7 +3448,12 @@ internal static class Differential
 
             asked += exact.Length;
             if (exact.Length > 0)
-                hits += Math.Min(exact.Length, found.Count(x => x.Distance <= exact[^1]));
+            {
+                // Ties at the k-th distance count only up to how many the exact answer holds there.
+                float kth = exact[^1];
+                hits += found.Count(x => x.Distance < kth)
+                    + Math.Min(found.Count(x => x.Distance == kth), exact.Count(d => d == kth));
+            }
         }
 
         Check(hits >= 0.9 * asked, $"HnswIndex recall {hits}/{asked} with a search as wide as the index [{typeof(TDistance).Name} n={vectors.Length} d={dimension} m={m} efc={efConstruction} grid={grid}]");

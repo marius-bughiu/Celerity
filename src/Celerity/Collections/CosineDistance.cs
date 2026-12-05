@@ -57,8 +57,35 @@ public readonly struct CosineDistance : IVectorDistance
             yy += b * b;
         }
 
+        // A squared norm below the smallest normal float has underflowed, wholly or in part: a tiny but nonzero
+        // vector would read as the zero vector, or as a direction rounded off. Redo the sums in double, whose range
+        // squares any float component without loss of exponent.
+        if (xx < MinNormal || yy < MinNormal)
+            return ComputeInDouble(x, y);
+
         // Each norm is rooted before the product so that two large vectors cannot overflow the denominator.
-        float denominator = MathF.Sqrt(xx) * MathF.Sqrt(yy);
-        return denominator == 0f ? 1f : 1f - (dot / denominator);
+        return 1f - (dot / (MathF.Sqrt(xx) * MathF.Sqrt(yy)));
+    }
+
+    // The smallest positive normal float, 2^-126.
+    private const float MinNormal = 1.17549435E-38f;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static float ComputeInDouble(ReadOnlySpan<float> x, ReadOnlySpan<float> y)
+    {
+        double dot = 0;
+        double xx = 0;
+        double yy = 0;
+        for (int i = 0; i < x.Length; i++)
+        {
+            double a = x[i];
+            double b = y[i];
+            dot += a * b;
+            xx += a * a;
+            yy += b * b;
+        }
+
+        double denominator = Math.Sqrt(xx) * Math.Sqrt(yy);
+        return denominator == 0 ? 1f : (float)(1 - (dot / denominator));
     }
 }

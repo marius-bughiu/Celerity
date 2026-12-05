@@ -77,8 +77,9 @@ internal static class HnswTestData
             .ToArray();
 
     /// <summary>
-    /// The recall of an answer: how many of the exact <c>k</c> nearest distances it found, counting a tie at
-    /// the k-th distance as found whichever tied vector was returned.
+    /// The recall of an answer: how many of the exact <c>k</c> nearest distances it found. A match strictly
+    /// nearer than the k-th distance counts; matches tied at the k-th distance count only up to how many of the
+    /// exact answer sit at that distance, so returning two ties in place of a missed nearer vector scores one.
     /// </summary>
     public static int Hits(float[] exactDistances, ReadOnlySpan<HnswMatch<int>> found)
     {
@@ -86,13 +87,16 @@ internal static class HnswTestData
             return 0;
 
         float kth = exactDistances[^1];
-        int hits = 0;
+        int nearer = 0;
+        int tied = 0;
         foreach (var match in found)
         {
-            if (match.Distance <= kth)
-                hits++;
+            if (match.Distance < kth)
+                nearer++;
+            else if (match.Distance == kth)
+                tied++;
         }
 
-        return Math.Min(hits, exactDistances.Length);
+        return nearer + Math.Min(tied, exactDistances.Count(d => d == kth));
     }
 }

@@ -65,6 +65,32 @@ public class VectorDistanceTests
         Assert.Equal(1f, cosine.Compute(zero, zero));
     }
 
+    [Theory]
+    [InlineData(1e-23f)]
+    [InlineData(1e-30f)]
+    [InlineData(1e-44f)]
+    public void Cosine_OfTinyNonzeroVectors_ShouldNotReadAsZeroVectors(float scale)
+    {
+        // Squaring these underflows in float; the metric must still see their directions.
+        var cosine = default(CosineDistance);
+        float[] x = { scale, 0, 0 };
+        float[] negated = { -scale, 0, 0 };
+        float[] orthogonal = { 0, scale, 0 };
+        float[] large = { 1, 0, 0 };
+
+        Assert.Equal(0f, cosine.Compute(x, x), 5);
+        Assert.Equal(2f, cosine.Compute(x, negated), 5);
+        Assert.Equal(1f, cosine.Compute(x, orthogonal), 5);
+        Assert.Equal(0f, cosine.Compute(x, large), 5);
+        Assert.Equal(0f, cosine.Compute(large, x), 5);
+    }
+
+    [Fact]
+    public void Cosine_OfATinyVectorAgainstTheZeroVector_ShouldBeOne()
+    {
+        Assert.Equal(1f, default(CosineDistance).Compute(new[] { 1e-30f, 0f }, new float[2]));
+    }
+
     [Fact]
     public void SquaredEuclidean_ShouldBeZeroForEqualVectors_AndSymmetric()
     {
