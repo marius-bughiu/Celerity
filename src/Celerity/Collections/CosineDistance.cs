@@ -57,10 +57,13 @@ public readonly struct CosineDistance : IVectorDistance
             yy += b * b;
         }
 
-        // A squared norm below the smallest normal float has underflowed, wholly or in part: a tiny but nonzero
-        // vector would read as the zero vector, or as a direction rounded off. Redo the sums in double, whose range
-        // squares any float component without loss of exponent.
-        if (xx < MinNormal || yy < MinNormal)
+        // A product below the smallest normal float is rounded to a multiple of 2^-149, so it is off by at most
+        // 2^-150 and may vanish entirely. Over `length` products that error is at most length * 2^-150, which is
+        // within a float's own rounding of the sums only while each squared norm is at least length * MinNormal.
+        // Below that a tiny vector could read as the zero vector, or a direction carried by underflowed components
+        // could be lost, so the sums are redone in double, whose range squares any float component exactly.
+        float threshold = length * MinNormal;
+        if (xx <= threshold || yy <= threshold)
             return ComputeInDouble(x, y);
 
         // Each norm is rooted before the product so that two large vectors cannot overflow the denominator.

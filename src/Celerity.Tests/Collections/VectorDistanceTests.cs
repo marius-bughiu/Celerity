@@ -86,6 +86,28 @@ public class VectorDistanceTests
     }
 
     [Fact]
+    public void Cosine_ShouldKeepUnderflowedProducts_WhenTheNormsAreNormal()
+    {
+        // Each norm is just above the smallest normal float thanks to the first component, but every other
+        // product (~6.8e-46) underflows to zero in float, and together they carry the difference in direction.
+        const int Length = 1 << 20;
+        var x = new float[Length];
+        var y = new float[Length];
+        x[0] = y[0] = 1.1e-19f;
+        for (int i = 1; i < Length; i++)
+        {
+            x[i] = 2.6e-23f;
+            y[i] = -2.6e-23f;
+        }
+
+        double head = 1.1e-19f * (double)1.1e-19f;
+        double tail = (Length - 1) * (2.6e-23f * (double)2.6e-23f);
+        double expected = 1 - ((head - tail) / (head + tail)); // ≈ 0.11068
+
+        Assert.Equal(expected, default(CosineDistance).Compute(x, y), 4);
+    }
+
+    [Fact]
     public void Cosine_OfATinyVectorAgainstTheZeroVector_ShouldBeOne()
     {
         Assert.Equal(1f, default(CosineDistance).Compute(new[] { 1e-30f, 0f }, new float[2]));
