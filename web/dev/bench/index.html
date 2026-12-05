@@ -614,6 +614,11 @@ function escapeHtml(s) {
     // RTreeShapeBenchmark, in the extended suite, measures the uniform shape too — and refutes the received
     // wisdom that it belongs to a bucketed grid.
     { key: 'RTree',               title: 'RTree<int> (2-D extent index)',            vs: 'SpatialBox[] scan — naive, or minX-sorted on the Sorted cards', ops: ['OverlapQuery', 'OverlapSorted', 'PointQuery', 'PointSorted', 'Build'] },
+    // HnswIndex is approximate nearest-neighbour search over 64-dimensional clustered vectors. The baseline is the
+    // exact scan a caller writes — every vector measured with the same Vector<float> kernel, the best 10 kept in a
+    // sorted buffer — so the arms differ in strategy only. Recall (~99% at the default width) is not something a
+    // benchmark can chart; the docs quote it beside these numbers. Build is the index's price against a flat copy.
+    { key: 'HnswIndex',           title: 'HnswIndex<int, SquaredEuclidean> (vectors)', vs: 'float[] exact scan + top-k buffer', ops: ['KNearest', 'Build'] },
     // IntervalTree answers the interval questions no position-indexed structure can — the baseline is the
     // List<T> scan a caller writes, since the BCL has no interval structure at all. AnyOverlap is the honest
     // arm: both sides stop at the first match there, so it is where the gap is narrowest.
