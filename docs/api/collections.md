@@ -10189,10 +10189,11 @@ The index is a **Hierarchical Navigable Small World** graph (Malkov & Yashunin, 
 
 A query walks greedily down from the top layer, moving to whichever neighbour is nearer, and then runs a best-first search of the base layer that keeps the `EfSearch` nearest nodes it has seen and stops once no unexplored node can beat them. Adding a vector runs the same search with `EfConstruction` as its width, then links the new node to a diverse subset of what it found: a candidate is skipped when it is nearer to an already chosen neighbour than to the new node, so the links point in different directions.
 
-Two refinements over the textbook heuristic keep the graph connected, and both were found by the randomized suites rather than assumed:
+The textbook heuristic can cut nodes off: re-selecting a full row can drop a node's every way in, after which no search, however wide, returns it. The randomized suites found that within minutes, on small `M` and on duplicate-heavy data, so the index adds three things:
 
-- **A full neighbour row loses exactly one link.** When a node already holds its maximum, adding a link re-selects the row, and the heuristic alone would shrink it to its diverse core and drop several links at once. The row is topped back up with the nearest of the candidates the heuristic passed over. On the base layer, a dropped link that was its target's *last* way in is kept instead, in place of a link whose target has another.
-- **A duplicate never costs a node links.** A candidate at distance zero from a neighbour already chosen is the same point again and adds no direction, so the heuristic passes over it. A new node's row is topped up with those duplicates, but not with candidates rejected for pointing the same way, which measurably cost recall.
+- **A spanning tree whose links are never dropped.** Each new node takes a base-layer parent — the nearest node found, or that node's descendant once it has `M` children — and the links between a node and its parent, in both directions, survive every re-selection. Every node can walk up to the root and back down, so the base layer is strongly connected.
+- **A full neighbour row loses exactly one link.** Re-selection tops the row back up with the nearest of the candidates the heuristic passed over, rather than shrinking it to its diverse core.
+- **A duplicate never costs a node links.** A candidate at distance zero from a neighbour already chosen is the same point again and adds no direction, so the heuristic passes over it; a new node's row is topped up with those duplicates, but not with candidates rejected for pointing the same way, which measurably cost recall.
 
 ### The answer is approximate
 
@@ -10207,7 +10208,7 @@ A search can miss a true neighbour, and nothing reports when it did. The measure
 
 These are a development machine's Stopwatch figures; the benchmark section below has BDN's. Raise `EfSearch` for recall, lower it for speed; it can be changed between queries and does not change the graph. A higher `M` or `EfConstruction` builds a better graph, more slowly and, for `M`, with more memory.
 
-HNSW does **not guarantee** that every node stays reachable. Even a search as wide as the index can, rarely, miss vectors the graph has cut off. The randomized suites drive that case directly: at `EfConstruction = 4 · M` they found none in 10,000 indexes, and at the narrowest legal builds about one index in 60,000 loses a few nodes. **Data that is mostly exact duplicates** (or, under cosine, mostly scaled copies of a few directions) is the case most likely to split; deduplicate identical vectors before indexing them. When the exact answer matters, scan.
+Because the spanning tree keeps every node reachable, a search whose width covers the index — `EfSearch` at least `Count` — keeps every node it can reach, which is all of them, and so returns the **exact** answer (with ties broken arbitrarily). That is a scan with extra steps, not a mode to run in; it is what the randomized suites check, over 200,000 generated indexes including duplicate-heavy ones. At practical widths the answer is approximate as described above. When the exact answer matters, scan.
 
 ### The metric: `IVectorDistance`
 
@@ -10249,7 +10250,7 @@ public HnswIndex(int dimension, int capacity = 0, int m = 16, int efConstruction
 | --- | --- |
 | `dimension` | Components per vector, `1` to `MaxDimension` (`2^20`). |
 | `capacity` | Vectors to allocate room for up front. |
-| `m` | Links per node on the upper layers; the base layer keeps `2 · m`. `MinM` (4) to `MaxM` (512); 12–48 is the usual range. Below 4 the base layer splits into islands too often to be useful. |
+| `m` | Links per node on the upper layers; the base layer keeps `2 · m`. `MinM` (2) to `MaxM` (512); 12–48 is the usual range. |
 | `efConstruction` | The search width used while adding. At least 1; raised to `m` if lower. |
 | `seed` | Seeds the generator that draws each node's top layer, so the graph is deterministic for a given seed and insertion order. |
 

@@ -65,10 +65,13 @@ public readonly struct CosineDistance : IVectorDistance
         // within a float's own rounding of the sums only while each squared norm is at least length * MinNormal.
         // Below that a tiny vector could read as the zero vector, or a direction carried by underflowed components
         // could be lost, so the sums are redone in double, whose range squares any float component exactly.
-        // Large vectors take the same path: past about 1.8e19 a squared norm overflows float to infinity, and
-        // dividing by it would give NaN, while in double every finite float vector of any length stays finite.
+        // Large vectors take the same path: past about 1.8e19 a squared norm or the dot product can overflow
+        // float to infinity, and the quotient would be NaN or infinite, while in double every finite float
+        // vector of any length stays finite. The dot product is checked on its own, since it can overflow while
+        // both rounded norms stay just finite.
         float threshold = length * MinNormal;
-        if (xx <= threshold || yy <= threshold || float.IsInfinity(xx) || float.IsInfinity(yy))
+        if (xx <= threshold || yy <= threshold
+            || float.IsInfinity(xx) || float.IsInfinity(yy) || float.IsInfinity(dot))
             return ComputeInDouble(x, y);
 
         // Each norm is rooted before the product so that two large vectors cannot overflow the denominator.

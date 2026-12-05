@@ -3388,10 +3388,9 @@ internal static class Differential
 
     // HnswIndex against the exact scan it approximates. The shape of every answer is exact: the right count,
     // distinct ids, the metric's own distance, nearest first. With EfSearch as wide as the index a search keeps
-    // every node it reaches, so a missed neighbour means the graph has cut nodes off — the defect a
-    // neighbour-selection bug produces, and one that throws nothing. HNSW does not guarantee connectivity, and
-    // at the narrowest builds (M = 4, EfConstruction near 2M) about one index in 60,000 splits a few nodes off,
-    // so the floor is 90% rather than 100%: high enough to fail a broken selection, which loses far more.
+    // every node it reaches, and the index's spanning tree of never-dropped links keeps every node reachable,
+    // so the answer must be exact too: a missed neighbour means the graph has cut nodes off, the defect a
+    // neighbour-selection bug produces, and one that throws nothing.
     // Values come off a coarse grid so duplicate vectors and tied distances are common; M and EfConstruction
     // vary so row re-selection runs at several widths. The metric alternates between squared Euclidean and
     // cosine, the two whose answers do not need normalised input.
@@ -3400,7 +3399,7 @@ internal static class Differential
         int count = rng.Next(0, 300);
         int dimension = rng.Next(1, 24);
         int m = rng.Next(HnswIndex<int, SquaredEuclideanDistance>.MinM, 13);
-        int efConstruction = rng.Next(2 * m, 100);
+        int efConstruction = rng.Next(1, 100);
         int grid = rng.Next(2, 500);
         ulong seed = (ulong)rng.NextInt64();
 
@@ -3408,10 +3407,9 @@ internal static class Differential
         for (int i = 0; i < count; i++)
             vectors[i] = HnswVector(rng, dimension, grid);
 
-        // Cosine only from three dimensions: below that, a coarse grid makes most vectors scaled copies of a
-        // handful of directions — cosine duplicates of each other — which is the documented case to deduplicate
-        // before indexing, not one the graph promises to stay connected through.
-        if (dimension < 3 || rng.Next(2) == 0)
+        // Cosine on a coarse grid in one or two dimensions makes most vectors scaled copies of a few directions,
+        // the duplicate-heavy shape that splits an HNSW graph without the spanning tree; it is kept on purpose.
+        if (rng.Next(2) == 0)
             HnswIndexAgainstScan<SquaredEuclideanDistance>(rng, vectors, dimension, m, efConstruction, seed, grid);
         else
             HnswIndexAgainstScan<CosineDistance>(rng, vectors, dimension, m, efConstruction, seed, grid);
@@ -3456,7 +3454,7 @@ internal static class Differential
             }
         }
 
-        Check(hits >= 0.9 * asked, $"HnswIndex recall {hits}/{asked} with a search as wide as the index [{typeof(TDistance).Name} n={vectors.Length} d={dimension} m={m} efc={efConstruction} grid={grid}]");
+        Check(hits == asked, $"HnswIndex recall {hits}/{asked} with a search as wide as the index [{typeof(TDistance).Name} n={vectors.Length} d={dimension} m={m} efc={efConstruction} grid={grid}]");
     }
 
     private static float[] HnswVector(Random rng, int dimension, int grid)

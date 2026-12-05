@@ -127,6 +127,26 @@ public class VectorDistanceTests
     }
 
     [Fact]
+    public void Cosine_ShouldStayFinite_WhenOnlyTheDotProductOverflows()
+    {
+        // Both squared norms round to just below float.MaxValue, but the dot product overflows to infinity.
+        float[] x = { 1.28691107e19f, 1.03722286e19f, 8.19055678e18f };
+        float[] y = { 1.28695263e19f, 1.03719802e19f, 8.19021759e18f };
+        double dot = 0, xx = 0, yy = 0;
+        for (int i = 0; i < 3; i++)
+        {
+            dot += (double)x[i] * y[i];
+            xx += (double)x[i] * x[i];
+            yy += (double)y[i] * y[i];
+        }
+
+        float actual = default(CosineDistance).Compute(x, y);
+
+        Assert.True(float.IsFinite(actual));
+        Assert.Equal(1 - (dot / Math.Sqrt(xx * yy)), actual, 5);
+    }
+
+    [Fact]
     public void Cosine_OfATinyVectorAgainstTheZeroVector_ShouldBeOne()
     {
         Assert.Equal(1f, default(CosineDistance).Compute(new[] { 1e-30f, 0f }, new float[2]));

@@ -59,7 +59,7 @@ public class HnswIndexTests
     }
 
     [Theory]
-    [InlineData(3)]
+    [InlineData(1)]
     [InlineData(0)]
     [InlineData(513)]
     public void Constructor_ShouldRejectAnOutOfRangeM(int m)
@@ -71,7 +71,7 @@ public class HnswIndexTests
     [Fact]
     public void Constructor_ShouldAcceptTheExtremeMs()
     {
-        Assert.Equal(4, new HnswIndex<int, SquaredEuclideanDistance>(4, m: 4).M);
+        Assert.Equal(2, new HnswIndex<int, SquaredEuclideanDistance>(4, m: 2).M);
         Assert.Equal(512, new HnswIndex<int, SquaredEuclideanDistance>(4, m: 512).M);
     }
 
@@ -474,10 +474,10 @@ public class HnswIndexTests
     [Fact]
     public void ManyLayers_WithASmallM_ShouldStillAnswerAccurately()
     {
-        // The minimum M puts a quarter of the nodes on layer 1 and gives the graph ~5 layers at this size,
-        // exercising the greedy descent and the full-row re-selection on every layer.
+        // The minimum M puts half the nodes on layer 1 and gives the graph ~10 layers at this size, exercising
+        // the greedy descent, the full-row re-selection and the spanning tree's descent on every layer.
         var vectors = HnswTestData.Uniform(1500, 3, seed: 61);
-        var index = HnswTestData.Build<SquaredEuclideanDistance>(vectors, m: 4, efConstruction: 20);
+        var index = HnswTestData.Build<SquaredEuclideanDistance>(vectors, m: 2, efConstruction: 20);
         index.EfSearch = 64;
 
         int hits = 0;
@@ -486,6 +486,38 @@ public class HnswIndexTests
             hits += HnswTestData.Hits(HnswTestData.ExactDistances<SquaredEuclideanDistance>(vectors, query, 5), index.Search(query, 5));
 
         Assert.True(hits >= 0.9 * queries.Length * 5, $"recall {hits / (queries.Length * 5.0)}");
+    }
+
+    [Theory]
+    [InlineData(2, 40)]
+    [InlineData(4, 200)]
+    [InlineData(16, 120)]
+    public void EveryVector_ShouldStayReachable_WhenAFullRowHasNoTargetWithAnotherWayIn(int m, int dimension)
+    {
+        // An origin and then distinct one-hot vectors: each one-hot vector is nearer the origin than any other,
+        // so it links only to the origin, and the origin's row fills with targets whose only way in is that row.
+        // When the row overflows, no kept target has another inbound link to spare — the dropped one must still
+        // stay reachable, so a search as wide as the index must find every vector.
+        var index = new HnswIndex<int, SquaredEuclideanDistance>(dimension, 0, m);
+        index.Add(new float[dimension], -1);
+        for (int i = 0; i < dimension; i++)
+        {
+            var oneHot = new float[dimension];
+            oneHot[i] = 1;
+            index.Add(oneHot, i);
+        }
+
+        index.EfSearch = index.Count;
+        for (int i = 0; i < dimension; i++)
+        {
+            var oneHot = new float[dimension];
+            oneHot[i] = 1;
+            var nearest = index.Search(oneHot, 1)[0];
+            Assert.Equal(i, nearest.Value);
+            Assert.Equal(0f, nearest.Distance);
+        }
+
+        Assert.Equal(index.Count, index.Search(new float[dimension], index.Count).Length);
     }
 
     [Fact]

@@ -33,8 +33,9 @@ namespace Celerity.Collections;
 /// The answer is <strong>approximate</strong>. A search can miss a true neighbour when the greedy walk settles
 /// in the wrong region, and nothing reports when that happened. Raising <see cref="EfSearch"/> raises recall
 /// (the fraction of the true <c>k</c> nearest that are returned) at a roughly proportional cost in time, and a
-/// higher <see cref="M"/> or <see cref="EfConstruction"/> builds a better graph more slowly. When the exact
-/// answer matters, scan.
+/// higher <see cref="M"/> or <see cref="EfConstruction"/> builds a better graph more slowly. The base layer keeps
+/// a spanning tree of links that are never dropped, so no node is ever cut off: a search whose width is at
+/// least <see cref="Count"/> is exact, though no faster than a scan. When the exact answer matters, scan.
 /// </para>
 /// <para>
 /// The distance is a struct passed as <typeparamref name="TDistance"/>, so the JIT specializes the index for
@@ -73,11 +74,7 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     public const ulong DefaultSeed = 0x484E_5357_5345_4544UL;
 
     /// <summary>The smallest <see cref="M"/> the constructor accepts.</summary>
-    /// <remarks>
-    /// Below 4, a base layer of at most 6 links per node splits into islands often enough that even a search
-    /// as wide as the index misses vectors; at 4 and above a randomized suite finds no such case.
-    /// </remarks>
-    public const int MinM = 4;
+    public const int MinM = 2;
 
     /// <summary>The largest <see cref="M"/> the constructor accepts.</summary>
     public const int MaxM = 512;
@@ -91,7 +88,7 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     /// </summary>
     public const float MaxMagnitude = 1e15f;
 
-    // Caps the drawn top layer. With M = 4 a node reaches layer 30 with probability 4^-30 per insert, so the
+    // Caps the drawn top layer. With M = 2 a node reaches layer 30 with probability 2^-30 per insert, so the
     // cap never binds in practice; it only bounds the upper-link arrays against a pathological draw.
     private const int MaxLayer = 30;
 
@@ -125,9 +122,12 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     // Node i's rows for layers 1..top, each _strideUpper long (count, then up to _m ids); null at top 0.
     private int[]?[] _upper;
 
-    // Per node: how many base-layer rows link to it. Kept so that re-selecting a row never drops a node's last
-    // inbound link, which would make it unreachable.
-    private int[] _inDegree;
+    // The base layer's spanning tree. Per node: its parent (-1 for the first node) and how many children it has.
+    // The links between a node and its parent are never dropped, in either direction, so every node can walk up
+    // to the root and back down to any other: the base layer stays strongly connected however rows are
+    // re-selected, and a search as wide as the index reaches every node.
+    private int[] _parent;
+    private int[] _childCount;
 
     // Per node: the stamp of the last search that visited it. A search takes a fresh stamp instead of
     // clearing the array.
@@ -210,7 +210,8 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
         _links0 = Array.Empty<int>();
         _upper = Array.Empty<int[]?>();
         _visited = Array.Empty<ushort>();
-        _inDegree = Array.Empty<int>();
+        _parent = Array.Empty<int>();
+        _childCount = Array.Empty<int>();
         _candidates = new Candidate[InitialScratchLength];
         _results = new Candidate[InitialScratchLength];
         _drain = new Candidate[InitialScratchLength];
@@ -302,7 +303,8 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
         vector.CopyTo(_vectors.AsSpan(id * _dimension, _dimension));
         _values[id] = value;
         _links0[id * _stride0] = 0;
-        _inDegree[id] = 0;
+        _parent[id] = -1;
+        _childCount[id] = 0;
 
         int level = DrawLevel();
         if (level > 0)
@@ -335,13 +337,21 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
             int linked = SelectNeighbors(found, _m, row[1..], topUpAll: false);
             row[0] = linked;
 
+            // On the base layer, hang the new node from the spanning tree, and link to its parent even if the
+            // selection passed it over; Connect then links the parent back.
+            if (layer == 0)
+            {
+                int parent = ChooseParent(found[0].Id);
+                _parent[id] = parent;
+                _childCount[parent]++;
+                if (!row.Slice(1, linked).Contains(parent))
+                    row[++linked] = parent;
+                row[0] = linked;
+            }
+
             int maxLinks = layer == 0 ? _maxM0 : _m;
             for (int i = 1; i <= linked; i++)
-            {
-                if (layer == 0)
-                    _inDegree[row[i]]++;
                 Connect(row[i], id, layer, maxLinks);
-            }
         }
 
         if (level > _topLayer)
@@ -516,14 +526,11 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
 
     // Adds `newId` to `node`'s links on `layer`. A full row is re-selected from its links plus the new one, so a
     // node's links stay diverse as the graph grows. The re-selection tops the row back up, so exactly one of
-    // those links is dropped, and the new node may be the one.
+    // those links is dropped, and the new node may be the one — unless it is a spanning-tree link.
     private void Connect(int node, int newId, int layer, int maxLinks)
     {
         Span<int> row = Links(node, layer);
         int linkCount = row[0];
-        if (layer == 0)
-            _inDegree[newId]++;
-
         if (linkCount < maxLinks)
         {
             row[linkCount + 1] = newId;
@@ -540,36 +547,48 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
 
         row[0] = SelectNeighbors(pool, maxLinks, row[1..], topUpAll: true);
         if (layer == 0)
-            ReleaseDroppedLink(pool, row);
+            KeepTreeLink(pool, row, node);
     }
 
-    // Accounts for the one base-layer link a full-row re-selection dropped. If that link was the dropped node's
-    // last way in, the node would become unreachable — no search could ever return it again — so the link is
-    // kept instead, in place of the farthest kept link whose target has another way in.
-    private void ReleaseDroppedLink(ReadOnlySpan<Candidate> pool, Span<int> row)
+    // The new node's parent in the base layer's spanning tree: the nearest node found, unless that already has
+    // M children, in which case the first of its children, and so on down. Capping children at M keeps a row's
+    // tree links (one parent, at most M children) to at most M + 1 of its 2 * M slots, so a re-selection always
+    // has a link it may drop instead.
+    private int ChooseParent(int nearest)
+    {
+        int parent = nearest;
+        while (_childCount[parent] >= _m)
+        {
+            Span<int> row = Links(parent, 0);
+            int i = 1;
+            while (_parent[row[i]] != parent)
+                i++;
+            parent = row[i];
+        }
+
+        return parent;
+    }
+
+    // If the one base-layer link a full-row re-selection dropped is a spanning-tree link, put it back in place
+    // of the farthest kept link that is not one.
+    private void KeepTreeLink(ReadOnlySpan<Candidate> pool, Span<int> row, int node)
     {
         // The selection marks what it keeps; of the limit + 1 candidates, exactly one is left unmarked.
         int last = pool.Length - 1;
         while (_passedOver[last] == Kept)
             last--;
         int dropped = pool[last].Id;
+        if (!IsTreeLink(node, dropped))
+            return;
 
-        if (_inDegree[dropped] == 1)
-        {
-            for (int j = row[0]; j >= 1; j--)
-            {
-                int other = row[j];
-                if (_inDegree[other] > 1)
-                {
-                    row[j] = dropped;
-                    dropped = other;
-                    break;
-                }
-            }
-        }
-
-        _inDegree[dropped]--;
+        int j = row[0];
+        while (IsTreeLink(node, row[j]))
+            j--;
+        row[j] = dropped;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsTreeLink(int node, int target) => _parent[target] == node || _parent[node] == target;
 
     // The HNSW neighbour-selection heuristic, with a top-up. Walk the candidates nearest first and keep one only
     // if it is nearer to the base node than to every neighbour already kept, which spreads the links in
@@ -579,12 +598,12 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     // duplicates. Writes the ids to `output` and returns how many; `sorted` must be in ascending distance from
     // the base node.
     //
-    // The top-up is what keeps the graph connected. Without it, re-selecting a full row can shrink it to its
-    // diverse core and drop several links at once, and a node whose every inbound link is dropped that way can
-    // never be reached again, however wide the search; with it, an overflowing row loses exactly one link. A new
+    // The top-up keeps rows full: without it, re-selecting a full row can shrink it to its diverse core and drop
+    // several links at once, thinning the graph (the spanning tree, not this, is what guarantees reachability);
+    // with it, an overflowing row loses exactly one link. A new
     // node's own row is topped up only with duplicates: filling it with candidates the heuristic rejected for
     // pointing the same way costs measurable recall, while leaving a run of identical vectors one link each
-    // splits them into islands.
+    // makes them a long chain for a search to walk.
     private int SelectNeighbors(ReadOnlySpan<Candidate> sorted, int limit, Span<int> output, bool topUpAll)
     {
         if (sorted.Length <= limit)
@@ -773,7 +792,8 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
         Array.Resize(ref _links0, capacity * _stride0);
         Array.Resize(ref _upper, capacity);
         Array.Resize(ref _visited, capacity);
-        Array.Resize(ref _inDegree, capacity);
+        Array.Resize(ref _parent, capacity);
+        Array.Resize(ref _childCount, capacity);
         _capacity = capacity;
     }
 
