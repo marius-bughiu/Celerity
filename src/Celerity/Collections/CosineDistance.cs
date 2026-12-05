@@ -17,7 +17,10 @@ namespace Celerity.Collections;
 /// <para>
 /// A zero vector has no direction: its distance to anything, itself included, is defined as <c>1</c>, the
 /// distance of two orthogonal vectors, rather than the <c>NaN</c> that dividing by a zero norm would give.
-/// Rounding can put the result of two nearly parallel vectors a hair outside <c>[0, 2]</c>.
+/// Rounding can put the result of two nearly parallel vectors a hair outside <c>[0, 2]</c>. Because only
+/// direction matters, scale does not: vectors so small that their products underflow a <see cref="float"/>,
+/// or so large that their squared norms overflow one, are recomputed in <see cref="double"/>, so any finite
+/// input gives a finite answer.
 /// </para>
 /// </remarks>
 public readonly struct CosineDistance : IVectorDistance
@@ -62,8 +65,10 @@ public readonly struct CosineDistance : IVectorDistance
         // within a float's own rounding of the sums only while each squared norm is at least length * MinNormal.
         // Below that a tiny vector could read as the zero vector, or a direction carried by underflowed components
         // could be lost, so the sums are redone in double, whose range squares any float component exactly.
+        // Large vectors take the same path: past about 1.8e19 a squared norm overflows float to infinity, and
+        // dividing by it would give NaN, while in double every finite float vector of any length stays finite.
         float threshold = length * MinNormal;
-        if (xx <= threshold || yy <= threshold)
+        if (xx <= threshold || yy <= threshold || float.IsInfinity(xx) || float.IsInfinity(yy))
             return ComputeInDouble(x, y);
 
         // Each norm is rooted before the product so that two large vectors cannot overflow the denominator.

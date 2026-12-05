@@ -107,6 +107,25 @@ public class VectorDistanceTests
         Assert.Equal(expected, default(CosineDistance).Compute(x, y), 4);
     }
 
+    [Theory]
+    [InlineData(1e20f)]
+    [InlineData(3e38f)]
+    public void Cosine_OfHugeVectors_ShouldStayFinite(float scale)
+    {
+        // Squared norms overflow float to infinity here; direction alone decides the answer.
+        var cosine = default(CosineDistance);
+        float[] x = { scale, scale, 0 };
+        float[] same = { scale / 2, scale / 2, 0 };
+        float[] opposite = { -scale, -scale, 0 };
+        float[] orthogonal = { 0, 0, scale };
+        float[] unit = { 1, 0, 0 };
+
+        Assert.Equal(0f, cosine.Compute(x, same), 5);
+        Assert.Equal(2f, cosine.Compute(x, opposite), 5);
+        Assert.Equal(1f, cosine.Compute(x, orthogonal), 5);
+        Assert.Equal(1 - Math.Sqrt(0.5), cosine.Compute(unit, x), 5);
+    }
+
     [Fact]
     public void Cosine_OfATinyVectorAgainstTheZeroVector_ShouldBeOne()
     {

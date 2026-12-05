@@ -12,7 +12,9 @@ namespace Celerity.Collections;
 /// The square root is skipped because it does not change which vector is nearest, so the result orders
 /// neighbours exactly as the Euclidean distance does at lower cost. Take <see cref="Math.Sqrt"/> of a reported
 /// distance if the true length is needed. The sum is computed with <see cref="Vector{T}"/>, so its rounding
-/// can differ in the last bits from a left-to-right scalar loop.
+/// can differ in the last bits from a left-to-right scalar loop. The sum is a <see cref="float"/>, so vectors far
+/// enough apart (components differing by more than about 1e19) overflow it to infinity, and such distances
+/// compare equal; <see cref="HnswIndex{TValue, TDistance}"/> bounds its components so that cannot happen there.
 /// </remarks>
 public readonly struct SquaredEuclideanDistance : IVectorDistance
 {

@@ -20,6 +20,11 @@ namespace Celerity.Collections;
 /// neighbour selection assumes something closer to a metric, so recall on such data is lower than with a
 /// true distance. Prefer <see cref="CosineDistance"/> or <see cref="SquaredEuclideanDistance"/> there.
 /// </para>
+/// <para>
+/// The dot product is summed in <see cref="float"/>, so components large enough for it to overflow (beyond about
+/// 1e19 in magnitude) give an infinite or <c>NaN</c> result; <see cref="HnswIndex{TValue, TDistance}"/> bounds
+/// its components so that cannot happen there, and unit-length vectors are nowhere near it.
+/// </para>
 /// </remarks>
 public readonly struct DotProductDistance : IVectorDistance
 {
