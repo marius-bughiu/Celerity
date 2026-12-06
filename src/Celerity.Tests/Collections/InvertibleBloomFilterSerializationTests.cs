@@ -47,6 +47,36 @@ public class InvertibleBloomFilterSerializationTests
         Assert.True(filter.IsEmpty);
     }
 
+    // The same three keys at four and five hashes, which pins the fourth and fifth partitions' routing:
+    // the three-hash vector above never reaches them.
+    [Theory]
+    [InlineData(4, 8,
+        "49424601040000000800000001000000000000000000000002000000000000002299908AD383CFAA"
+        + "01000000020000000000000076C1498238ECF54D01000000020000000000000076C1498238ECF54D"
+        + "0000000002000000000000002299908AD383CFAA0000000000000000000000000000000000000000"
+        + "0100000000000000000000005458D908EB6F3AE702000000030000000000000069ACBD65ABE72173"
+        + "FFFFFFFF03000000000000003DF4646D40881B94")]
+    [InlineData(5, 10,
+        "49424601050000000A00000001000000000000000000000002000000000000002299908AD383CFAA"
+        + "01000000020000000000000076C1498238ECF54D01000000020000000000000076C1498238ECF54D"
+        + "0000000002000000000000002299908AD383CFAA0000000000000000000000000000000000000000"
+        + "0100000000000000000000005458D908EB6F3AE702000000030000000000000069ACBD65ABE72173"
+        + "FFFFFFFF03000000000000003DF4646D40881B940000000002000000000000002299908AD383CFAA"
+        + "01000000020000000000000076C1498238ECF54D")]
+    public void GoldenVectors_PinEveryPartitionsRouting(int hashCount, int cellCount, string hex)
+    {
+        var built = new InvertibleBloomFilter(cellCount, hashCount, 1);
+        built.Add(1);
+        built.Add(2);
+        built.Remove(3);
+        Assert.Equal(hex, Convert.ToHexString(built.ToArray()));
+
+        // A filter written by an earlier release cancels exactly against one built today.
+        var read = InvertibleBloomFilter.ReadFrom(Convert.FromHexString(hex));
+        read.Subtract(built);
+        Assert.True(read.IsEmpty);
+    }
+
     [Fact]
     public void RoundTrip_PreservesEveryByte()
     {
