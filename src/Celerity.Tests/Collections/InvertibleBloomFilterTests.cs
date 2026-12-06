@@ -277,6 +277,26 @@ public class InvertibleBloomFilterTests
     }
 
     [Fact]
+    public void Subtract_LeavesOnlyTheNetCount_SoADuplicateCanDecodeAsOneSided()
+    {
+        // Documented, not detected: the filter keeps net counts, so a key added twice on one side and
+        // once on the other nets to +1 and is reported as held only by the first side.
+        var a = new InvertibleBloomFilter(64);
+        a.Add(7);
+        a.Add(7);
+        a.Add(8);
+        var b = new InvertibleBloomFilter(64);
+        b.Add(7);
+        a.Subtract(b);
+
+        var onlyA = new List<ulong>();
+        var onlyB = new List<ulong>();
+        Assert.True(a.TryDecode(onlyA, onlyB));
+        Assert.Equal(new ulong[] { 7, 8 }, onlyA.Order());
+        Assert.Empty(onlyB);
+    }
+
+    [Fact]
     public void TryDecode_OfAWholeSet_ListsEveryKey()
     {
         // Without a Subtract the filter decodes its own content, if the table is large enough.

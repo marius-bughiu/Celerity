@@ -5331,7 +5331,8 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
 ### Methods and properties
 
 - `void Add(ulong key)` — adds a key. The filter cannot tell whether it is already present;
-  adding a key twice leaves cells that will not decode.
+  adding a key twice leaves cells that will not decode on their own, and after `Subtract` a key
+  added twice on one side and once on the other decodes as held by the first side only.
 - `void Remove(ulong key)` — removes a key. Removing a key that was never added records it as
   a negative key, which `TryDecode` reports among the keys only the other side holds.
 - `void Subtract(InvertibleBloomFilter other)` — subtracts `other` in place, cell by cell, so
@@ -5399,8 +5400,10 @@ untrusted peer as untrusted input.
 
 ### Keys and seeds
 
-Every key, `0` and `ulong.MaxValue` included, is an ordinary key. The filter models a *set*:
-the same key added twice to one filter leaves a cell that cannot decode. Counts are 32-bit and
+Every key, `0` and `ulong.MaxValue` included, is an ordinary key. The filter models a *set* but
+stores net counts, so deduplicate each side's keys before adding them. A key added twice to one
+filter cannot decode on its own; after `Subtract`, only the difference in counts remains, so a
+key added twice on one side and once on the other decodes as held by the first side only. Counts are 32-bit and
 wrap on overflow, which is harmless, because the subtraction and the `±1` test are both exact
 modulo `2^32`.
 

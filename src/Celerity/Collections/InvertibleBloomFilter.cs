@@ -39,8 +39,10 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// Keys are <see cref="ulong"/> because a cell XORs them together, which only a fixed-width key survives.
-/// Reconcile richer items by their 64-bit IDs or hashes. The filter models a <em>set</em>: adding the same
-/// key twice to one filter (without removing it in between) leaves a cell that cannot decode. Every key,
+/// Reconcile richer items by their 64-bit IDs or hashes. The filter models a <em>set</em> but stores net
+/// counts, so add each key at most once per side. A key added twice to one filter cannot decode on its
+/// own, but after <see cref="Subtract"/> only the difference in counts remains: added twice on one side
+/// and once on the other, it decodes as held only by the first side. Every key,
 /// <c>0</c> included, is an ordinary key. Counts wrap on overflow, which is harmless: the subtraction
 /// and the <c>±1</c> test are both exact modulo <c>2^32</c>.
 /// </para>
@@ -235,8 +237,10 @@ public sealed class InvertibleBloomFilter
     /// <summary>Adds a key to the filter.</summary>
     /// <param name="key">The key to add. It should not already be in the filter.</param>
     /// <remarks>
-    /// The filter cannot tell whether <paramref name="key"/> is already present; adding it a second
-    /// time leaves its cells holding it twice, and they will not decode.
+    /// The filter cannot tell whether <paramref name="key"/> is already present. Adding it a second time
+    /// leaves its cells holding it twice, which does not decode on its own; after <see cref="Subtract"/>
+    /// only the net count is left, so a duplicate can decode as a key the other side lacks. Deduplicate
+    /// each side's keys before adding them.
     /// </remarks>
     public void Add(ulong key) => Apply(key, 1);
 
@@ -298,7 +302,8 @@ public sealed class InvertibleBloomFilter
     /// <c>true</c> if the whole content was listed; <c>false</c> if decoding stalled, in which case
     /// neither collection is modified. A failure usually means the difference is too large for
     /// <see cref="CellCount"/>; it also happens at the recommended size well under 1% of the time,
-    /// and when a key was added twice to one filter or the filter was tampered with.
+    /// and when a key's net count is not -1, 0 or +1 (for example, added twice to one filter and not
+    /// to the other) or the filter was tampered with.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="onlyInThis"/> or <paramref name="onlyInOther"/> is <c>null</c>.
