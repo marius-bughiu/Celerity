@@ -4,6 +4,8 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-06
+
 ### Added
 
 - **`MinHashLshIndex<TKey, T, THasher>`** finds which of many stored `MinHashSketch`es are likely near-duplicates of a query, without comparing against each one. Give it a Jaccard threshold and it chooses the band layout; small sets are densified so they do not all collide. On an Apple M4, 16 queries over 100,000 stored sets took 24.9 µs against 539 ms for an `EstimateJaccard` scan, with no allocation. Results are unverified candidates, and the index uses about as much memory per key as a 2 KB sketch at a 0.5 threshold. Ships with tests, a CsCheck property, a fuzz target, a benchmark, dashboard cards, an AOT check and docs. Closes #662.
@@ -926,7 +928,8 @@ First successful 1.1.x publish. Tags `v1.1.0` and `v1.1.1` exist on the reposito
 
 Initial public versions, including `CelerityDictionary<TKey, TValue, THasher>`, `IntDictionary<TValue>`, the `Int32WangNaiveHasher`, `Int64Murmur3Hasher`, and `StringFnV1AHasher` hash providers, and the BenchmarkDotNet benchmark suite comparing `CelerityDictionary` against the BCL `Dictionary<int, int>`. See the git history under tags `v0.1.*` for specifics.
 
-[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.2.0
 [4.1.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.1.0
 [4.0.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.0.0
 [3.6.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v3.6.0
