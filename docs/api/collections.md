@@ -5376,7 +5376,7 @@ all three cells is likeliest. `RecommendedCellCount` uses:
 
 The failure rates are the worst over 10,000 seeded trials per size (1,000 for `d` of 2,000
 and up), at every `d` in {1, 2, 3, 5, 8, 10, 16, 20, 32, 50, 64, 100, 128, 200, 300, 500,
-1,000, 2,000, 5,000, 10,000}. Four hashes needs the fewest cells, which is why it is the
+1,000, 2,000, 5,000, 10,000}. Four hashes needs the fewest cells for every difference above 1, which is why it is the
 default. When you do not know `d`, the difference in set sizes is a lower bound; past that, a
 failed decode is the signal to retry larger.
 

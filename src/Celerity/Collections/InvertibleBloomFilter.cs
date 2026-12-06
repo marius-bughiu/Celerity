@@ -13,7 +13,7 @@ namespace Celerity.Collections;
 /// <para>
 /// Two replicas holding a million IDs each that differ by a hundred can find those hundred without either
 /// one sending its million. <see cref="HashSet{T}.SymmetricExceptWith"/> computes the same answer only
-/// once both sets are in one place, so one side ships <c>8&#160;·&#160;n</c> bytes; this table ships about
+/// once both sets are in one place, so one side ships <c>8&#160;·&#160;n</c> bytes; this table ships
 /// about <c>30&#160;·&#160;d</c> bytes (20 bytes a cell, about <c>1.5·d</c> cells) for a difference of <c>d</c> keys, whatever <c>n</c> is.
 /// Each side builds a filter with the same <see cref="CellCount"/>, <see cref="HashCount"/> and
 /// <see cref="Seed"/>, one side sends its filter (<see cref="WriteTo"/> / <see cref="ReadFrom"/>), the
@@ -54,8 +54,8 @@ namespace Celerity.Collections;
 public sealed class InvertibleBloomFilter
 {
     /// <summary>
-    /// The default number of cells each key touches: 4, which needs the fewest cells for a given
-    /// difference (see <see cref="RecommendedCellCount"/>).
+    /// The default number of cells each key touches: 4, which needs the fewest cells for any
+    /// difference above 1 (see <see cref="RecommendedCellCount"/>).
     /// </summary>
     public const int DefaultHashCount = 4;
 
@@ -210,7 +210,7 @@ public sealed class InvertibleBloomFilter
     /// Measured over 10,000 seeded trials a size (1,000 for <c>d</c> of 2,000 and up), at every <c>d</c>
     /// in {1, 2, 3, 5, 8, 10, 16, 20, 32, 50, 64, 100, 128, 200, 300, 500, 1,000, 2,000, 5,000, 10,000},
     /// the worst failure rate was 0.65% for 3 hashes, 0.37% for 4 and 0.08% for 5. Four hashes, the
-    /// default, needs the fewest cells: 182 for a difference of 100, against 314 for 3 and 202 for 5.
+    /// default, needs the fewest cells for every difference above 1: 182 for a difference of 100, against 314 for 3 and 202 for 5.
     /// </para>
     /// </remarks>
     public static int RecommendedCellCount(int expectedDifference, int hashCount = DefaultHashCount)
@@ -296,8 +296,9 @@ public sealed class InvertibleBloomFilter
     /// </param>
     /// <returns>
     /// <c>true</c> if the whole content was listed; <c>false</c> if decoding stalled, in which case
-    /// neither collection is modified. A failure means the difference is too large for
-    /// <see cref="CellCount"/>, or a key was added twice to one filter.
+    /// neither collection is modified. A failure usually means the difference is too large for
+    /// <see cref="CellCount"/>; it also happens at the recommended size well under 1% of the time,
+    /// and when a key was added twice to one filter or the filter was tampered with.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="onlyInThis"/> or <paramref name="onlyInOther"/> is <c>null</c>.

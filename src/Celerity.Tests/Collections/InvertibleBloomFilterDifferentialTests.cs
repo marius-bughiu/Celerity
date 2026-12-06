@@ -88,6 +88,8 @@ public class InvertibleBloomFilterDifferentialTests
     [Fact]
     public void AddAndRemoveSequences_DecodeToTheNetMembership()
     {
+        int runs = 0;
+        int failures = 0;
         // Interleaved adds and removes of keys that are each touched at most once net: the decode lists
         // the keys left at +1 and -1, exactly as a signed-count oracle does.
         Gen.Select(Gen.ULong[0, 200].Array[0, 120], Gen.Bool.Array[120], Gen.ULong).Sample(input =>
@@ -106,11 +108,17 @@ public class InvertibleBloomFilterDifferentialTests
 
             var plus = new List<ulong>();
             var minus = new List<ulong>();
+            Interlocked.Increment(ref runs);
             if (!filter.TryDecode(plus, minus))
-                return;   // rare at twice the recommended size; counted by the test above
+            {
+                Interlocked.Increment(ref failures);   // rare at twice the recommended size; bounded below
+                return;
+            }
 
             Assert.Equal(net.Where(p => p.Value == 1).Select(p => p.Key).Order(), plus.Order());
             Assert.Equal(net.Where(p => p.Value == -1).Select(p => p.Key).Order(), minus.Order());
         }, iter: 300);
+
+        Assert.True(failures * 20 <= runs, $"{failures} of {runs} decodes failed");
     }
 }
