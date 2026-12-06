@@ -3450,6 +3450,39 @@ void Check(bool condition, string message)
     Check(longA.EstimateJaccard(longB) == 0d, "MinHashSketch with a 64-bit hasher");
 }
 
+// InvertibleBloomFilter — set reconciliation over ulong keys. Exercise both constructors, Add / Remove /
+// Subtract / TryDecode (success and failure), IsEmpty, Clear, RecommendedCellCount and the
+// WriteTo / ToArray / ReadFrom wire format, so the AOT publish compiles the pooled peel and the
+// little-endian reader and writer.
+{
+    ulong[] server = Enumerable.Range(0, 5_000).Select(i => (ulong)i).ToArray();
+    ulong[] client = server.Where(k => k % 500 != 0).Append(99_999UL).ToArray();
+    int cells = InvertibleBloomFilter.RecommendedCellCount(20);
+    Check(cells == 62, "InvertibleBloomFilter RecommendedCellCount");
+
+    var a = new InvertibleBloomFilter(server, cells);
+    var b = InvertibleBloomFilter.ReadFrom(new InvertibleBloomFilter(client, cells).ToArray());
+    Check(b.CellCount == a.CellCount && b.HashCount == 4 && b.Seed == InvertibleBloomFilter.DefaultSeed,
+        "InvertibleBloomFilter wire round trip shape");
+    a.Subtract(b);
+
+    var missing = new List<ulong>();
+    var extra = new List<ulong>();
+    Check(a.TryDecode(missing, extra) && missing.Count == 10 && extra.Count == 1 && extra[0] == 99_999UL,
+        "InvertibleBloomFilter reconcile");
+
+    var overfull = new InvertibleBloomFilter(9, 3);
+    for (ulong k = 0; k < 100; k++) overfull.Add(k);
+    Check(!overfull.TryDecode(missing, extra) && missing.Count == 10, "InvertibleBloomFilter decode failure");
+
+    byte[] buffer = new byte[overfull.SerializedSize];
+    Check(overfull.WriteTo(buffer) == buffer.Length, "InvertibleBloomFilter WriteTo");
+    overfull.Clear();
+    overfull.Add(7);
+    overfull.Remove(7);
+    Check(overfull.IsEmpty, "InvertibleBloomFilter Clear / Add / Remove");
+}
+
 // MinHashLshIndex — banded LSH over MinHashSketch. Exercise both constructors (the threshold one
 // runs the parameter search), Add / TryAdd / Remove / ContainsKey / Clear, both Query overloads,
 // densification of a sparse sketch, and the struct enumerator, over int and string keys so the AOT

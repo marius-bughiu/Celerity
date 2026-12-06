@@ -108,6 +108,8 @@ internal static class Differential
         ("HyperLogLogMerge", HyperLogLogMergeCase),
         ("SlidingHyperLogLog", SlidingHyperLogLogCase),
         ("MinHashSketchMerge", MinHashSketchMergeCase),
+        ("InvertibleBloomFilter", InvertibleBloomFilterCase),
+        ("InvertibleBloomFilterWire", InvertibleBloomFilterWireCase),
         ("CountMinSketchMerge", CountMinSketchMergeCase),
         ("BloomFilterHash64", BloomFilterHash64Case),
         ("CuckooFilterHash64", CuckooFilterHash64Case),
@@ -6127,6 +6129,92 @@ internal static class Differential
     // MinHash: merge takes the per-register minimum, which is exactly the register state the
     // combined stream would have produced, so the merged sketch must compare as identical to one
     // built directly from the union.
+    // InvertibleBloomFilter: two overlapping sets over a domain wide enough that their difference ranges
+    // from empty to hundreds of keys, a random hash count and seed, and a table sized anywhere from far too
+    // small to generous. Subtraction must equal the filter of the two one-sided differences byte for byte
+    // at every size; a decode must either list exactly the oracle's difference or fail and leave both
+    // outputs alone, and an empty difference must always decode.
+    private static void InvertibleBloomFilterCase(Random rng)
+    {
+        int domain = rng.Next(1, 2_000);
+        var inA = new HashSet<ulong>();
+        var inB = new HashSet<ulong>();
+        int ops = OrderedOpCount(rng);
+        for (int i = 0; i < ops; i++)
+        {
+            ulong k = (ulong)rng.Next(domain);
+            switch (rng.Next(3))
+            {
+                case 0: inA.Add(k); break;
+                case 1: inB.Add(k); break;
+                default: inA.Add(k); inB.Add(k); break;
+            }
+        }
+
+        var onlyInA = inA.Except(inB).ToList();
+        var onlyInB = inB.Except(inA).ToList();
+        int hashCount = rng.Next(InvertibleBloomFilter.MinHashCount, InvertibleBloomFilter.MaxHashCount + 1);
+        ulong seed = (ulong)rng.NextInt64();
+        int recommended = InvertibleBloomFilter.RecommendedCellCount(onlyInA.Count + onlyInB.Count, hashCount);
+        bool generous = rng.Next(2) == 0;
+        int cells = generous ? recommended * 2 : rng.Next(hashCount, recommended * 2);
+
+        var a = new InvertibleBloomFilter(inA, cells, hashCount, seed);
+        a.Subtract(new InvertibleBloomFilter(inB, cells, hashCount, seed));
+
+        var direct = new InvertibleBloomFilter(onlyInA, cells, hashCount, seed);
+        foreach (ulong k in onlyInB)
+            direct.Remove(k);
+        Check(a.ToArray().AsSpan().SequenceEqual(direct.ToArray()), "subtracted filter differs from the filter of the difference");
+        Check(a.IsEmpty == (onlyInA.Count + onlyInB.Count == 0), "IsEmpty disagrees with the oracle's difference");
+
+        var plus = new List<ulong> { ulong.MaxValue };
+        var minus = new List<ulong> { ulong.MaxValue };
+        if (!a.TryDecode(plus, minus))
+        {
+            Check(plus.Count == 1 && minus.Count == 1, "a failed decode modified its outputs");
+            Check(onlyInA.Count + onlyInB.Count > 0, "an empty difference failed to decode");
+            return;
+        }
+
+        Check(plus.Skip(1).Order().SequenceEqual(onlyInA.Order()), "decoded keys only in A differ from the oracle");
+        Check(minus.Skip(1).Order().SequenceEqual(onlyInB.Order()), "decoded keys only in B differ from the oracle");
+    }
+
+    // InvertibleBloomFilter's wire format: a round trip preserves every byte, and a body with random bytes
+    // flipped still reads (the reader validates the shape, not the cells) and decodes to an answer or a
+    // failure in bounded time. A tampered table can hold a cycle no honest filter produces, so this is
+    // the case that would hang if the peel bound regressed.
+    private static void InvertibleBloomFilterWireCase(Random rng)
+    {
+        int hashCount = rng.Next(InvertibleBloomFilter.MinHashCount, InvertibleBloomFilter.MaxHashCount + 1);
+        var filter = new InvertibleBloomFilter(rng.Next(hashCount, 64), hashCount, (ulong)rng.Next(4));
+        int ops = OpCount(rng);
+        for (int i = 0; i < ops; i++)
+        {
+            ulong k = (ulong)(Key(rng) - MinKey);
+            if (rng.Next(2) == 0) filter.Add(k); else filter.Remove(k);
+        }
+
+        byte[] bytes = filter.ToArray();
+        Check(InvertibleBloomFilter.ReadFrom(bytes).ToArray().AsSpan().SequenceEqual(bytes), "round trip changed the bytes");
+
+        int flips = rng.Next(0, 6);
+        for (int i = 0; i < flips; i++)
+        {
+            int at = rng.Next(InvertibleBloomFilter.HeaderSize, bytes.Length);
+            bytes[at] = rng.Next(3) == 0 ? (byte)0 : (byte)rng.Next(256);
+        }
+
+        var tampered = InvertibleBloomFilter.ReadFrom(bytes);
+        var plus = new List<ulong>();
+        var minus = new List<ulong>();
+        if (!tampered.TryDecode(plus, minus))
+            Check(plus.Count == 0 && minus.Count == 0, "a failed decode of a tampered filter modified its outputs");
+        else
+            Check(plus.Count + minus.Count <= tampered.CellCount, "a decode listed more keys than the table has cells");
+    }
+
     private static void MinHashSketchMergeCase(Random rng)
     {
         var a = new MinHashSketch<int, Int32Murmur3Hasher>(6);

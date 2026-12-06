@@ -54,6 +54,7 @@ internal class Program
         typeof(HyperLogLogBenchmark),
         typeof(SlidingHyperLogLogBenchmark),
         typeof(MinHashSketchBenchmark),
+        typeof(InvertibleBloomFilterBenchmark),
         typeof(MinHashLshIndexBenchmark),
         typeof(CountMinSketchBenchmark),
         typeof(TopKSketchBenchmark),

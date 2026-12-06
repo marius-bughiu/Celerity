@@ -206,4 +206,39 @@ public class SketchMergeDifferentialTests
             Assert.Equal(totalA + totalB, a.TotalCount);
         }
     }
+
+    // Invertible Bloom filter: its merge is a Subtract, cell-wise and linear, so the result is exactly the
+    // filter of the two one-sided differences, and with the table sized for that difference it decodes to
+    // them. The narrow key domain makes the two sets overlap heavily, so most keys must cancel.
+    [Fact]
+    public void InvertibleBloomFilter_Subtract_LeavesExactlyTheSymmetricDifference()
+    {
+        for (int seed = 0; seed < Seeds; seed++)
+        {
+            var rng = new Random(seed);
+            var inA = new HashSet<ulong>();
+            var inB = new HashSet<ulong>();
+            int opsA = OpCount(rng);
+            for (int i = 0; i < opsA; i++) inA.Add((ulong)(Key(rng) - MinKey));
+            int opsB = OpCount(rng);
+            for (int i = 0; i < opsB; i++) inB.Add((ulong)(Key(rng) - MinKey));
+
+            const int Cells = 120;   // >= RecommendedCellCount(33): the domain holds 33 keys
+            var a = new InvertibleBloomFilter(inA, Cells);
+            var b = new InvertibleBloomFilter(inB, Cells);
+            a.Subtract(b);
+
+            var direct = new InvertibleBloomFilter(inA.Except(inB), Cells);
+            foreach (ulong k in inB.Except(inA))
+                direct.Remove(k);
+            Assert.True(a.ToArray().AsSpan().SequenceEqual(direct.ToArray()),
+                $"seed {seed}: the subtracted filter differs from the filter of the difference");
+
+            var onlyA = new List<ulong>();
+            var onlyB = new List<ulong>();
+            Assert.True(a.TryDecode(onlyA, onlyB), $"seed {seed}: decode failed");
+            Assert.True(inA.Except(inB).Order().SequenceEqual(onlyA.Order()), $"seed {seed}: wrong keys only in A");
+            Assert.True(inB.Except(inA).Order().SequenceEqual(onlyB.Order()), $"seed {seed}: wrong keys only in B");
+        }
+    }
 }
