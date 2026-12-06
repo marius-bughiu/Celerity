@@ -5436,7 +5436,9 @@ offline or mobile sync, block or mempool sync, deduplicated backup.
 
 Use something else when:
 
-- both sets are already in one process: `HashSet<T>.SymmetricExceptWith` is simpler and faster;
+- both sets are already in one process: `HashSet<T>.SymmetricExceptWith` is exact, needs no
+  sizing and cannot fail (the filter's reconcile measured faster at 100,000 keys above, but only
+  with a difference it was sized for);
 - the sets differ in most of their keys: the filter is then as large as the key list, and the
   key list is simpler;
 - you need only *how much* two sets overlap, not which keys differ:
