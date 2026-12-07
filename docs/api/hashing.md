@@ -53,7 +53,7 @@ The 64-bit sibling of `IHashProvider<T>`, for consumers whose accuracy depends o
 
 A hash table masks the code down to a bucket index and resolves the rest by comparing keys, so a collision costs a probe, not a wrong answer. 32 bits is plenty.
 
-The probabilistic sketches — `HyperLogLog`, `SlidingHyperLogLog`, `MinHashSketch`, `BloomFilter`, `CuckooFilter`, `XorFilter`, `CountMinSketch` — never store the element. Two elements that hash alike are indistinguishable *forever*, and their error budgets assume the hash space is large enough for that to be negligible.
+The probabilistic sketches — `HyperLogLog`, `SlidingHyperLogLog`, `MinHashSketch`, `ThetaSketch`, `BloomFilter`, `CuckooFilter`, `XorFilter`, `BinaryFuseFilter`, `CountMinSketch` — never store the element. Two elements that hash alike are indistinguishable *forever*, and their error budgets assume the hash space is large enough for that to be negligible.
 
 A 32-bit hash gives only 2^32 ≈ 4.3 billion values. Widening it into 64 bits with a bijective finalizer such as SplitMix64 spreads those values over the full range but **creates no entropy that was not there** — the reachable set is still 2^32. For `n` distinct elements the expected number of distinct codes is `2^32 · (1 − e^(−n / 2^32))`, a systematic shortfall of about `n / 2^33`:
 
@@ -65,7 +65,7 @@ A 32-bit hash gives only 2^32 ≈ 4.3 billion values. Widening it into 64 bits w
 
 `HyperLogLog` at the default precision has a 0.81% standard error, so from roughly 10^8 distinct elements the entropy floor dominates the estimator's own noise. `IHashProvider64<T>` is how you get past it.
 
-The membership filters — `BloomFilter`, `CuckooFilter`, `XorFilter` — cross over far sooner, because their budget is a false-positive rate, not an estimate's spread. An absent element whose 32-bit code matches a stored one always tests present, which adds about `n / 2^32` to the filter's own rate: 0.02% at a million elements and 0.23% at ten million, against `XorFilter`'s fixed 0.39%. From about a million elements, give a filter a 64-bit hasher.
+The membership filters — `BloomFilter`, `CuckooFilter`, `XorFilter`, `BinaryFuseFilter` — cross over far sooner, because their budget is a false-positive rate, not an estimate's spread. An absent element whose 32-bit code matches a stored one always tests present, which adds about `n / 2^32` to the filter's own rate: 0.02% at a million elements and 0.23% at ten million, against `XorFilter`'s fixed 0.39%. From about a million elements, give a filter a 64-bit hasher.
 
 ### The contract
 
