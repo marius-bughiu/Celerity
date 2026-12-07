@@ -14,7 +14,8 @@ namespace Celerity.Collections;
 /// <remarks>
 /// <para>
 /// The point filters (<see cref="BloomFilter{T, THasher}"/>, <see cref="CuckooFilter{T, THasher}"/>,
-/// <see cref="XorFilter{T, THasher}"/>) answer whether one key may be present. The question a sorted run, a
+/// <see cref="XorFilter{T, THasher}"/>, <see cref="BinaryFuseFilter{T, THasher}"/>) answer whether one key may
+/// be present. The question a sorted run, a
 /// file segment or a time-partitioned shard asks before paying for a range scan is whether any key in a
 /// <i>range</i> may be: "does this segment hold a key between 1,000 and 1,063?", "did this sensor report in
 /// this minute?". Probing a point filter once per value costs <c>ℓ</c> lookups for a range of <c>ℓ</c> values

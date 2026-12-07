@@ -1,6 +1,6 @@
 # Celerity.Ring
 
-Deterministic **consistent-hashing**, **rendezvous (HRW)** and **Maglev** routing for sharding and request routing — generic over your key type and a zero-cost, JIT-inlined [Celerity](https://github.com/marius-bughiu/Celerity) hasher.
+Deterministic **consistent-hashing**, **rendezvous (HRW)**, **Maglev** and **AnchorHash** routing for sharding and request routing — generic over your key type and a zero-cost, JIT-inlined [Celerity](https://github.com/marius-bughiu/Celerity) hasher.
 
 ```bash
 dotnet add package Celerity.Ring
@@ -68,6 +68,30 @@ What it costs, so you can decide:
 - **Disruption is near-minimal, not minimal.** A departing node's keys move, as on any consistent hash, and a small share of everyone else's move too because the refill lands differently: removing one of 100 nodes from a 65,537-slot table moved about 0.6% of the other nodes' keys, against the ring's 0%. If a moved key is expensive (a cold cache, a migrated shard), use the ring or rendezvous.
 - **Only the owner carries Maglev's guarantees.** `GetReplicas` walks forward through the table from the key's slot, so backups are well spread, but a backup set can change when an unrelated node joins.
 
+## AnchorHash
+
+The scheme for a fleet that churns but must not move a key it does not have to (Mendelson et&#160;al., *AnchorHash: A Scalable Consistent Hash*, IEEE/ACM ToN 2021). The instance owns a fixed **capacity** of buckets, and a node of weight `w` holds `w` of them. A key hashes to a bucket; if that bucket has been removed, the key rehashes into the buckets that were working when it left, until it lands on one that still works:
+
+```csharp
+var shards = new StringAnchorHash<string>(capacity: 256);   // the largest total weight the fleet can reach
+shards.Add("shard-a", "10.0.0.1");
+shards.Add("shard-b", "10.0.0.2");
+shards.Add("shard-c", "10.0.0.3", weight: 2);               // two buckets -> 2x the keys, exactly in expectation
+
+string owner = shards.GetNode("order:9001");
+shards.Remove("shard-b");                                   // only shard-b's keys move, spread over a and c
+shards.Add("shard-b", "10.0.0.2");                          // the same buckets come back: every key returns
+```
+
+Like rendezvous, but without scoring every node per lookup, it gives all three at once: **exact balance in expectation** (every working bucket is equally likely, so there is no virtual-node variance), **strictly minimal movement** (a removal moves only the departing node's keys, an addition moves keys only onto the new node), and a **cheap membership change**. Against the same hand-rolled ring of 160 virtual nodes per node, `GetNode` is **1.98x faster at 100 nodes and 2.9x at 1,000**, and one node leaving and rejoining takes **4.9 µs at 100 nodes and 56 µs at 1,000 — 13x and 177x cheaper than the ring's cached merge, and 385x and 60x cheaper than Maglev's table refill**.
+
+What it costs, so you can decide:
+
+- **Placement depends on the order of changes, not just the node set.** `Add` takes the most recently removed buckets first; that is how it keeps movement minimal. Two instances agree on every key only when they apply the same `Add` / `Remove` calls, with the same weights, in the same order, to the same capacity. Node identities never enter the placement. Drive every member from one ordered source, such as a configuration list read in a fixed order or a membership log. The ring, rendezvous and Maglev only need the same set.
+- **The capacity is fixed, and an oversized one slows lookups.** A lookup takes about `1 + ln(capacity / totalWeight)` steps. At 10 nodes on the default 1,024 buckets `GetNode` is **1.09x slower** than the ring. Size the capacity a few times the largest fleet you expect, not far beyond it; `Add` throws once the total weight would exceed it.
+- **Maglev's lookup is still faster**: one table load against a few bucket steps, about 2.2–4x at 10–1,000 nodes. Choose AnchorHash when the churn cost or the extra key movement of a Maglev refill matters more than that.
+- **Only the owner carries the balance guarantee.** `GetReplicas` returns the owner, then the owners of the key rehashed with salts 1, 2, …, skipping duplicates. Each salted draw is its own route, so removing a node outside a key's replica set leaves that set unchanged; removing a member or adding a node can also replace surviving backups. With very uneven weights, the walk stops after `4·count + 16` draws and fills the rest in ordinal order of identity.
+
 ### Which one?
 
 | You need | Use |
@@ -75,10 +99,11 @@ What it costs, so you can decide:
 | The fastest lookup and the tightest balance, with membership that changes rarely (load balancing, connection routing, a cache tier behind a hot path) | `MaglevHash` |
 | Strictly minimal key movement on every change, or a stable replica chain per key | `ConsistentHashRing` |
 | A small, churning pool where a rebuild must be cheap and every key's ranked node list must be stable | `RendezvousHash` |
+| Exact balance and strictly minimal key movement in a fleet that churns, with every member applying the same membership changes in the same order | `AnchorHash` |
 
 ## Replica sets without allocating
 
-`GetReplicas(key, count)` returns a fresh array. A replicated store asks for a replica set on every write and every quorum read, so all three types also take a caller-owned buffer — its length is the replica count, and the return value is how many nodes were written (fewer when the cluster is smaller):
+`GetReplicas(key, count)` returns a fresh array. A replicated store asks for a replica set on every write and every quorum read, so all four types also take a caller-owned buffer — its length is the replica count, and the return value is how many nodes were written (fewer when the cluster is smaller):
 
 ```csharp
 var replicaSet = new string[3];                      // owned by the caller, reused across requests
@@ -87,11 +112,11 @@ foreach (string node in replicaSet.AsSpan(0, written))
     Send(node);
 ```
 
-Both overloads return the same nodes in the same order. The span form allocates nothing up to 1,024 physical nodes on the ring and on Maglev, and up to 32 replicas on the rendezvous hash, where its scratch lives on the stack; past either it rents from `ArrayPool<T>.Shared`, which allocates only when the pool has no buffer to lend. Rendezvous scores every node once but ranks only the replicas asked for, so a short preference list from a large pool costs little more than `GetNode`.
+Both overloads return the same nodes in the same order. The span form allocates nothing up to 1,024 physical nodes on the ring, Maglev and AnchorHash, and up to 32 replicas on the rendezvous hash, where its scratch lives on the stack; past either it rents from `ArrayPool<T>.Shared`, which allocates only when the pool has no buffer to lend. Rendezvous scores every node once but ranks only the replicas asked for, so a short preference list from a large pool costs little more than `GetNode`.
 
 ## Generic over your key type
 
-All three types are generic over `TKey` and a struct `IHashProvider<TKey>` the JIT inlines on the routing hot path:
+All four types are generic over `TKey` and a struct `IHashProvider<TKey>` the JIT inlines on the routing hot path:
 
 ```csharp
 using Celerity.Hashing;
@@ -99,6 +124,7 @@ using Celerity.Hashing;
 var byId  = new ConsistentHashRing<Endpoint, long, Int64WangNaiveHasher>();
 var byGuid = new RendezvousHash<Endpoint, Guid, GuidHasher>();
 var byFlow = new MaglevHash<Endpoint, ulong, UInt64WangHasher>(tableSize: 655_373);
+var byShard = new AnchorHash<Endpoint, int, Int32WangNaiveHasher>(capacity: 4_096);
 ```
 
 For cross-process agreement, use a **specified deterministic** hasher (`StringXxHash3Hasher`, `GuidHasher`, an integer hasher) — **not** `DefaultHasher<string>`, which delegates to the per-run-randomized BCL string hash.
