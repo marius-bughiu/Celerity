@@ -506,6 +506,9 @@ function escapeHtml(s) {
     // MinHashLshIndex finds the near-duplicates of a set among ItemCount stored sketches. The baseline is the
     // scan MinHashSketch already offers: one EstimateJaccard per stored sketch. Items are stored sets here.
     { key: 'MinHashLshIndex',     title: 'MinHashLshIndex<TKey, T, ...>',            vs: 'List<MinHashSketch> scan', ops: ['Query'] },
+    // ThetaSketch counts distinct elements and, from two compact snapshots, the size of an intersection.
+    // Intersect is |A ∩ B| of two built sets: HashSet probes vs one merge pass over the sketches' sorted samples.
+    { key: 'ThetaSketch',         title: 'ThetaSketch<T, ...>',                      vs: 'HashSet<int>',          ops: ['Add', 'Intersect'] },
     { key: 'CountMinSketch',      title: 'CountMinSketch<T, ...>',                   vs: 'Dictionary<int, int>',  ops: ['Add', 'Estimate'] },
     { key: 'TopKSketch',          title: 'TopKSketch<T, ...>',                       vs: 'Dictionary<int, int>',  ops: ['Add', 'TopK'] },
     { key: 'LruCache',            title: 'LruCache<int, int, ...>',                  vs: 'Dictionary + LinkedList LRU', ops: ['Put', 'Get', 'GetMissing'] },
@@ -768,6 +771,7 @@ function escapeHtml(s) {
     // Welford against the LINQ two-pass. Expect a factor near one on Moments: the reason to prefer this
     // type is that the faster one-pass shortcut is numerically wrong, which a chart cannot show.
     { key: 'RunningStatistics',   title: 'RunningStatistics (Welford moments)',      vs: 'LINQ two-pass mean / variance', ops: ['Moments', 'Accumulate'] },
+    { key: 'RunningCovariance',   title: 'RunningCovariance (two-variable fit)',     vs: 'LINQ two-pass covariance / slope', ops: ['Fit', 'Accumulate'] },
     // Celerity.Ring. ItemCount is the node count. The baseline is the hand-rolled ring (a sorted uint[] of 160
     // virtual nodes per node and Array.BinarySearch) with the same key hash, so GetNode isolates the structure.
     // Churn (one node leaves and rejoins) is the cost Maglev pays for its one-load lookup, and it loses there:
