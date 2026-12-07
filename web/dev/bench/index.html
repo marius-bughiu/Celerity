@@ -734,10 +734,10 @@ function escapeHtml(s) {
     // carry their own op names so they do not displace the HashSet series on the charted ops.
     { key: 'SortedSpan',          title: 'SortedSpan (sorted-span set algebra)',     vs: 'HashSet<int> set algebra', ops: ['Intersect', 'Union', 'Except', 'IntersectCount', 'Overlaps', 'IntersectAsymmetric'] },
     // StreamVByte is a bulk integer codec (Celerity.Primitives), against the BCL's only varint: BinaryReader /
-    // BinaryWriter 7-bit (LEB128) over a MemoryStream. Encode / Decode use values of random byte width, and
-    // DecodeDelta a sorted sequence with small gaps. The span VarInt arms carry their own op names (EncodeVarInt,
+    // BinaryWriter 7-bit (LEB128) over a MemoryStream. Encode / Decode use values of random byte width, DecodeSmall
+    // plain values below 200, and DecodeDelta a sorted sequence with small gaps. The span VarInt arms carry their own op names (EncodeVarInt,
     // DecodeVarInt, DecodeDeltaVarInt) so they stay in the report without displacing the BCL series.
-    { key: 'StreamVByte',         title: 'StreamVByte (SIMD bulk integer codec)',    vs: 'BinaryReader / BinaryWriter 7-bit varint', ops: ['Decode', 'DecodeDelta', 'Encode'] },
+    { key: 'StreamVByte',         title: 'StreamVByte (SIMD bulk integer codec)',    vs: 'BinaryReader / BinaryWriter 7-bit varint', ops: ['Decode', 'DecodeSmall', 'DecodeDelta', 'Encode'] },
     // The three Celerity.Statistics cards summarize a stream in bounded memory, and none of them has a
     // BCL counterpart — the baselines are the idioms that fill the gap, so the reference series are
     // List / Array / Linq rather than a type name.

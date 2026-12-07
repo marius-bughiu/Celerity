@@ -25,7 +25,7 @@ using Celerity.Primitives;
 /// </list>
 /// <para>
 /// <b>Inputs.</b> <c>Encode</c> / <c>Decode</c> use values whose byte width (1 to 4) is drawn uniformly per value,
-/// so a byte-at-a-time decoder's branches cannot be predicted. <c>DecodeDelta</c> uses a sorted sequence with
+/// so a byte-at-a-time decoder's branches cannot be predicted. <c>DecodeSmall</c> uses plain values below 200, which LEB128 stores in one byte below 128 and two above. <c>DecodeDelta</c> uses a sorted sequence with
 /// gaps below 300, the shape delta coding is for, and the LEB128 arms decode the same differences and add them
 /// up. Each invocation works on the next block of a pool of at least 2^19 values in total, so neither the branch
 /// predictor nor the cache sees the same block again soon: a replayed 1,000-value block is learned by the
@@ -41,11 +41,14 @@ public class StreamVByteBenchmark
 
     private uint[][] mixed = null!;
     private uint[][] sorted = null!;
+    private uint[][] small = null!;
 
     private byte[][] svbMixed = null!;
     private byte[][] svbSorted = null!;
+    private byte[][] svbSmall = null!;
     private byte[][] lebMixed = null!;
     private byte[][] lebSorted = null!;
+    private byte[][] lebSmall = null!;
 
     private byte[] encodeBuffer = null!;
     private uint[] decodeBuffer = null!;
@@ -54,6 +57,7 @@ public class StreamVByteBenchmark
     private BinaryWriter writer = null!;
     private BinaryReader[] mixedReaders = null!;
     private BinaryReader[] sortedReaders = null!;
+    private BinaryReader[] smallReaders = null!;
 
     private int next;
 
@@ -68,17 +72,22 @@ public class StreamVByteBenchmark
 
         mixed = new uint[blocks][];
         sorted = new uint[blocks][];
+        small = new uint[blocks][];
         svbMixed = new byte[blocks][];
         svbSorted = new byte[blocks][];
+        svbSmall = new byte[blocks][];
         lebMixed = new byte[blocks][];
         lebSorted = new byte[blocks][];
+        lebSmall = new byte[blocks][];
         mixedReaders = new BinaryReader[blocks];
         sortedReaders = new BinaryReader[blocks];
+        smallReaders = new BinaryReader[blocks];
 
         for (int b = 0; b < blocks; b++)
         {
             uint[] m = new uint[ItemCount];
             uint[] s = new uint[ItemCount];
+            uint[] sm = new uint[ItemCount];
             uint current = (uint)rng.Next();
             for (int i = 0; i < ItemCount; i++)
             {
@@ -87,20 +96,26 @@ public class StreamVByteBenchmark
                 ulong high = 1UL << (8 * bytes);
                 m[i] = (uint)(low + (ulong)(rng.NextDouble() * (high - low)));
                 s[i] = current += (uint)rng.Next(0, 300);
+                sm[i] = (uint)rng.Next(0, 200);
             }
 
             mixed[b] = m;
             sorted[b] = s;
+            small[b] = sm;
 
             svbMixed[b] = new byte[StreamVByte.GetEncodedLength(m)];
             StreamVByte.Encode(m, svbMixed[b]);
             svbSorted[b] = new byte[StreamVByte.GetEncodedLengthDelta(s, s[0])];
             StreamVByte.EncodeDelta(s, svbSorted[b], s[0]);
+            svbSmall[b] = new byte[StreamVByte.GetEncodedLength(sm)];
+            StreamVByte.Encode(sm, svbSmall[b]);
 
             lebMixed[b] = Leb128(m, 0, delta: false);
             lebSorted[b] = Leb128(s, s[0], delta: true);
+            lebSmall[b] = Leb128(sm, 0, delta: false);
             mixedReaders[b] = new BinaryReader(new MemoryStream(lebMixed[b], writable: false));
             sortedReaders[b] = new BinaryReader(new MemoryStream(lebSorted[b], writable: false));
+            smallReaders[b] = new BinaryReader(new MemoryStream(lebSmall[b], writable: false));
         }
 
         encodeBuffer = new byte[ItemCount * VarInt.MaxVarIntLength32];
@@ -180,6 +195,42 @@ public class StreamVByteBenchmark
     public uint StreamVByte_Decode()
     {
         StreamVByte.Decode(svbMixed[NextBlock()], decodeBuffer);
+        return decodeBuffer[^1];
+    }
+
+    // ── DecodeSmall: plain values below 200 ──────────────────────────────────────
+
+    [Benchmark(Baseline = true), BenchmarkCategory("DecodeSmall")]
+    public uint BinaryReader_DecodeSmall()
+    {
+        BinaryReader reader = smallReaders[NextBlock()];
+        reader.BaseStream.Position = 0;
+        uint[] destination = decodeBuffer;
+        for (int i = 0; i < destination.Length; i++)
+            destination[i] = (uint)reader.Read7BitEncodedInt();
+        return destination[^1];
+    }
+
+    [Benchmark, BenchmarkCategory("DecodeSmall")]
+    public uint VarInt_DecodeSmallVarInt()
+    {
+        ReadOnlySpan<byte> source = lebSmall[NextBlock()];
+        uint[] destination = decodeBuffer;
+        int offset = 0;
+        for (int i = 0; i < destination.Length; i++)
+        {
+            VarInt.TryReadVarInt(source.Slice(offset), out uint value, out int read);
+            destination[i] = value;
+            offset += read;
+        }
+
+        return destination[^1];
+    }
+
+    [Benchmark, BenchmarkCategory("DecodeSmall")]
+    public uint StreamVByte_DecodeSmall()
+    {
+        StreamVByte.Decode(svbSmall[NextBlock()], decodeBuffer);
         return decodeBuffer[^1];
     }
 

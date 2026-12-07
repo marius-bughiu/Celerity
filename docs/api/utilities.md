@@ -321,18 +321,20 @@ All methods are allocation-free (the two lookup tables, 4 KiB and 256 bytes, are
 
 ### The measured payoff
 
-Blocks of 32-bit values, measured with BenchmarkDotNet on an Apple M4 (.NET 10, `StreamVByteBenchmark`). `Decode` / `Encode` use values whose byte width (1 to 4) is drawn uniformly per value, so no branch predictor can learn them; `DecodeDelta` uses a sorted sequence with gaps below 300. Each invocation takes the next block from a pool of at least 2^19 values, so neither the predictor nor the cache replays a block. `VarInt` is the same LEB128 data through the span API; `BinaryReader` / `BinaryWriter` is the BCL's `7BitEncodedInt` over a `MemoryStream`.
+Blocks of 32-bit values, measured with BenchmarkDotNet on an Apple M4 (.NET 10, `StreamVByteBenchmark`). `Decode` / `Encode` use values whose byte width (1 to 4) is drawn uniformly per value, so no branch predictor can learn them; `DecodeSmall` uses plain values below 200, and `DecodeDelta` a sorted sequence with gaps below 300. Each invocation takes the next block from a pool of at least 2^19 values, so neither the predictor nor the cache replays a block. `VarInt` is the same LEB128 data through the span API; `BinaryReader` / `BinaryWriter` is the BCL's `7BitEncodedInt` over a `MemoryStream`.
 
 | Operation | Values | `BinaryReader`/`Writer` | `VarInt` | `StreamVByte` | vs `VarInt` |
 |---|---:|---:|---:|---:|---:|
 | Decode | 1,000 | 11.0 µs | 4.85 µs | **0.18 µs** | **26x** |
 | Decode | 100,000 | 1,121 µs | 507 µs | **14.3 µs** | **36x** |
+| DecodeSmall | 1,000 | 5.38 µs | 2.48 µs | **0.16 µs** | **16x** |
+| DecodeSmall | 100,000 | 541 µs | 263 µs | **14.1 µs** | **19x** |
 | DecodeDelta | 1,000 | 6.43 µs | 3.07 µs | **0.28 µs** | **11x** |
 | DecodeDelta | 100,000 | 625 µs | 324 µs | **27.1 µs** | **12x** |
 | Encode | 1,000 | 5.98 µs | 3.97 µs | **0.51 µs** | **7.8x** |
 | Encode | 100,000 | 606 µs | 421 µs | **51.4 µs** | **8.2x** |
 
-No arm allocates. On these inputs the encoding is also **smaller** than LEB128: about 2.75 bytes a value against 3.27 for the uniform widths (a value just past a byte boundary needs an extra LEB128 byte for its continuation bits), and 1.40 against 1.57 for the delta-coded gaps. On values that all sit below 128, LEB128 is one byte each and Stream VByte pays its quarter-byte of control on top, 25% more. The numbers are from one machine; x64 decodes through `PSHUFB` and is measured by the CI dashboard.
+No arm allocates. On these inputs the encoding is also **smaller** than LEB128: about 2.75 bytes a value against 3.27 for the uniform widths (a value just past a byte boundary needs an extra LEB128 byte for its continuation bits), 1.25 against 1.36 for the values below 200, and 1.40 against 1.57 for the delta-coded gaps. On values that all sit below 128, LEB128 is one byte each and Stream VByte pays its quarter-byte of control on top, 25% more. The numbers are from one machine; x64 decodes through `PSHUFB` and is measured by the CI dashboard.
 
 ## CountDigits / Log10 (base-10 digit count)
 
