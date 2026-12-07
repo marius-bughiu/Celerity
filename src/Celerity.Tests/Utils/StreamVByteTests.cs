@@ -349,6 +349,48 @@ public class StreamVByteTests
         Assert.Equal(written, StreamVByte.GetStreamLength(buffer.AsSpan(0, written), count));
     }
 
+    [Fact]
+    public void Decode_ShouldRejectADestinationThatOverlapsTheSource()
+    {
+        // [0, 255, 2] decoded into two uints over the same storage would overwrite the control byte after it
+        // had been validated (#693 review). Every decode and encode entry point must refuse aliasing buffers.
+        byte[] storage = new byte[64];
+        storage[0] = 0b00_00_00_00;
+        storage[1] = 255;
+        storage[2] = 2;
+        Span<uint> aliased = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(storage.AsSpan()).Slice(0, 2);
+
+        var ex = Assert.Throws<ArgumentException>(() => StreamVByte.Decode(storage, System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(storage.AsSpan()).Slice(0, 2)));
+        Assert.Equal("destination", ex.ParamName);
+        Assert.Throws<ArgumentException>(() => StreamVByte.DecodeDelta(storage.AsSpan(4), System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(storage.AsSpan()).Slice(1, 2)));
+        Assert.Equal(new byte[] { 0, 255, 2 }, storage.AsSpan(0, 3).ToArray());
+        Assert.Equal(2, aliased.Length);
+
+        // Adjacent but disjoint ranges are fine.
+        uint[] values = [5, 6];
+        byte[] encoded = new byte[StreamVByte.GetMaxEncodedLength(2)];
+        int written = StreamVByte.Encode(values, encoded);
+        byte[] both = new byte[16];
+        encoded.AsSpan(0, written).CopyTo(both);
+        Span<uint> after = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(both.AsSpan(8, 8));
+        Assert.Equal(written, StreamVByte.Decode(both.AsSpan(0, 8), after));
+        Assert.Equal(values, after.ToArray());
+    }
+
+    [Fact]
+    public void Encode_ShouldRejectADestinationThatOverlapsTheValues()
+    {
+        uint[] values = MixedWidths(16, seed: 5);
+        uint[] snapshot = (uint[])values.Clone();
+        Span<byte> aliased = System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan());
+
+        var ex = Assert.Throws<ArgumentException>(() => StreamVByte.Encode(values, System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan())));
+        Assert.Equal("destination", ex.ParamName);
+        Assert.Throws<ArgumentException>(() => StreamVByte.EncodeDelta(values.AsSpan(8), System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan()).Slice(0, 40)));
+        Assert.Equal(snapshot, values);
+        Assert.Equal(64, aliased.Length);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────
 
     internal static void AssertRoundTrip(uint[] values)

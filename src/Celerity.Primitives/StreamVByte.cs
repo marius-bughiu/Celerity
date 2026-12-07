@@ -52,7 +52,8 @@ namespace Celerity.Primitives;
 /// the last few values of every block, take a scalar loop that produces the same output.
 /// </para>
 /// <para>
-/// <b>Safety.</b> No method reads or writes outside the spans it is given. A destination that is too short for
+/// <b>Safety.</b> No method reads or writes outside the spans it is given. The input and output spans of a call
+/// must not overlap (in-place coding is rejected with <see cref="ArgumentException"/>). A destination that is too short for
 /// <see cref="Encode"/>, and a source too short for the values requested from <see cref="Decode"/>, throw
 /// <see cref="ArgumentException"/> before anything is written. A source that is long enough always decodes to
 /// <em>some</em> values: the format has no checksum, so corrupted bytes are not detected.
@@ -138,7 +139,8 @@ public static class StreamVByte
     /// </param>
     /// <returns>The number of bytes written, from the start of <paramref name="destination"/>.</returns>
     /// <exception cref="ArgumentException">
-    /// <paramref name="destination"/> is shorter than the encoding. Nothing is written.
+    /// <paramref name="destination"/> is shorter than the encoding, or overlaps <paramref name="values"/>. Nothing is
+    /// written.
     /// </exception>
     public static int Encode(ReadOnlySpan<uint> values, Span<byte> destination) =>
         EncodeCore(values, destination, 0, 0);
@@ -162,7 +164,8 @@ public static class StreamVByte
     /// </param>
     /// <returns>The number of bytes written, from the start of <paramref name="destination"/>.</returns>
     /// <exception cref="ArgumentException">
-    /// <paramref name="destination"/> is shorter than the encoding. Nothing is written.
+    /// <paramref name="destination"/> is shorter than the encoding, or overlaps <paramref name="values"/>. Nothing is
+    /// written.
     /// </exception>
     public static int EncodeDelta(ReadOnlySpan<uint> values, Span<byte> destination, uint initial = 0) =>
         EncodeCore(values, destination, initial, uint.MaxValue);
@@ -178,7 +181,8 @@ public static class StreamVByte
     /// <param name="destination">The buffer to fill. Its length is the number of values to decode.</param>
     /// <returns>The number of bytes the block occupies in <paramref name="source"/>.</returns>
     /// <exception cref="ArgumentException">
-    /// <paramref name="source"/> is too short to hold <c>destination.Length</c> values. Nothing is written.
+    /// <paramref name="source"/> is too short to hold <c>destination.Length</c> values, or
+    /// <paramref name="destination"/> overlaps it. Nothing is written.
     /// </exception>
     public static int Decode(ReadOnlySpan<byte> source, Span<uint> destination) =>
         DecodeCore(source, destination, 0, delta: false);
@@ -196,7 +200,8 @@ public static class StreamVByte
     /// <param name="initial">The value <see cref="EncodeDelta"/> was given.</param>
     /// <returns>The number of bytes the block occupies in <paramref name="source"/>.</returns>
     /// <exception cref="ArgumentException">
-    /// <paramref name="source"/> is too short to hold <c>destination.Length</c> values. Nothing is written.
+    /// <paramref name="source"/> is too short to hold <c>destination.Length</c> values, or
+    /// <paramref name="destination"/> overlaps it. Nothing is written.
     /// </exception>
     public static int DecodeDelta(ReadOnlySpan<byte> source, Span<uint> destination, uint initial = 0) =>
         DecodeCore(source, destination, initial, delta: true);
@@ -250,6 +255,11 @@ public static class StreamVByte
 
     private static int EncodeCore(ReadOnlySpan<uint> values, Span<byte> destination, uint prev, uint keep)
     {
+        // The sizing check below reads every value before the first write, and the loop then reads them again
+        // with unchecked loads: a destination that aliases the values could rewrite them in between.
+        if (MemoryMarshal.AsBytes(values).Overlaps(destination))
+            throw new ArgumentException("Destination must not overlap the values being encoded.", nameof(destination));
+
         int n = values.Length;
         int controlLength = ControlLength(n);
 
@@ -392,6 +402,12 @@ public static class StreamVByte
 
     private static int DecodeCore(ReadOnlySpan<byte> source, Span<uint> destination, uint prev, bool delta)
     {
+        // The length check reads the control bytes before the first write, and the decoders then index the source
+        // without bounds checks on the strength of it: a destination that aliases the source could rewrite a
+        // control byte in between and send a later read past the end.
+        if (source.Overlaps(MemoryMarshal.AsBytes(destination)))
+            throw new ArgumentException("Destination must not overlap the source being decoded.", nameof(destination));
+
         int n = destination.Length;
         int total = StreamLength(source, n, nameof(source));
 
