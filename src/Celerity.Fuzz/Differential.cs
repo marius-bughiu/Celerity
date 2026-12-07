@@ -69,6 +69,7 @@ internal static class Differential
         ("BloomFilter", BloomFilterCase),
         ("CuckooFilter", CuckooFilterCase),
         ("XorFilter", XorFilterCase),
+        ("BinaryFuseFilter", BinaryFuseFilterCase),
         ("MinimalPerfectHash", MinimalPerfectHashCase),
         ("BitSet", BitSetCase),
         ("BitPackedArray", BitPackedArrayCase),
@@ -90,6 +91,7 @@ internal static class Differential
         ("MinMaxHeap", MinMaxHeapCase),
         ("RadixHeap", RadixHeapCase),
         ("CompressedGraph", CompressedGraphCase),
+        ("AncestryIndex", AncestryIndexCase),
         ("SuffixArray", SuffixArrayCase),
         ("AhoCorasick", AhoCorasickCase),
         ("EditDistanceIndex", EditDistanceIndexCase),
@@ -102,16 +104,19 @@ internal static class Differential
         ("HyperLogLog", HyperLogLogCase),
         ("MinHashSketch", MinHashSketchCase),
         ("MinHashLshIndex", MinHashLshIndexCase),
+        ("ThetaSketch", ThetaSketchCase),
         ("CountMinSketch", CountMinSketchCase),
         ("BloomFilterMerge", BloomFilterMergeCase),
         ("CuckooFilterMerge", CuckooFilterMergeCase),
         ("HyperLogLogMerge", HyperLogLogMergeCase),
         ("SlidingHyperLogLog", SlidingHyperLogLogCase),
         ("MinHashSketchMerge", MinHashSketchMergeCase),
+        ("ThetaSketchMerge", ThetaSketchMergeCase),
         ("CountMinSketchMerge", CountMinSketchMergeCase),
         ("BloomFilterHash64", BloomFilterHash64Case),
         ("CuckooFilterHash64", CuckooFilterHash64Case),
         ("XorFilterHash64", XorFilterHash64Case),
+        ("BinaryFuseFilterHash64", BinaryFuseFilterHash64Case),
         ("HyperLogLogHash64", HyperLogLogHash64Case),
         ("CountMinSketchHash64", CountMinSketchHash64Case),
         ("PersistentVector", PersistentVectorCase),
@@ -128,6 +133,7 @@ internal static class Differential
         ("SpaceFillingCurve", SpaceFillingCurveCase),
         ("DDSketch", DDSketchCase),
         ("RunningStatistics", RunningStatisticsCase),
+        ("RunningCovariance", RunningCovarianceCase),
         ("ReservoirSampler", ReservoirSamplerCase),
         ("WeightedReservoirSampler", WeightedReservoirSamplerCase),
         ("RollingQuantile", RollingQuantileCase),
@@ -2385,6 +2391,43 @@ internal static class Differential
                 Check(!sut.Contains(k), $"empty xor filter reported {k} present");
     }
 
+    // ---- binary fuse filter (probabilistic, build-once, one-directional) ----
+
+    // The same one-directional check as the xor filter. The fuse store's shape steps with the set size (the
+    // segment length doubles roughly every 3.3x, and the slot factor shrinks toward 1.125), so half the
+    // trials draw a set up to 5,000 wide from a domain a few times that, reaching sizes the tiny shared key
+    // domain cannot; the other half use the shared domain, where duplicates are dense.
+    private static void BinaryFuseFilterCase(Random rng)
+    {
+        var oracle = new HashSet<int>();
+        if (rng.Next(0, 2) == 0)
+        {
+            int size = OpCount(rng);
+            for (int i = 0; i < size; i++)
+                oracle.Add(Key(rng));
+        }
+        else
+        {
+            int size = rng.Next(0, 5_000);
+            int domain = Math.Max(1, size * rng.Next(1, 4));
+            for (int i = 0; i < size; i++)
+                oracle.Add(rng.Next(-domain, domain));
+        }
+
+        var sut = new BinaryFuseFilter<int, Int32WangNaiveHasher>(oracle);
+
+        // The weak naive hasher can fold two distinct ints onto one key, so Count is a lower bound.
+        Check(sut.Count <= oracle.Count, $"distinct count {sut.Count} exceeds oracle {oracle.Count}");
+        Check(sut.SlotCount >= sut.Count, $"slot count {sut.SlotCount} below count {sut.Count}");
+
+        foreach (int k in oracle)
+            Check(sut.Contains(k), $"false negative for {k}");
+
+        if (oracle.Count == 0)
+            for (int k = MinKey; k <= MaxKey; k++)
+                Check(!sut.Contains(k), $"empty binary fuse filter reported {k} present");
+    }
+
     // ---- minimal perfect hash (build-once, exact on members) ----------------
 
     // The function must be a bijection from the distinct keys onto [0, Count), with Count equal to the
@@ -3747,6 +3790,109 @@ internal static class Differential
 
 
     // ---- compressed graph ----------------------------------------------------
+
+    // ---- ancestry index ------------------------------------------------------
+
+    // AncestryIndex is immutable, so the randomization is in the forest: a random node count that spans
+    // several 64-position blocks of the range-minimum structure, a shape knob that runs from a near-path
+    // (every pair blocks apart in preorder) to a bushy recursive tree, a few extra roots so the "different
+    // trees" answers are reached, and ids shuffled so a parent's id is unrelated to its children's. Every
+    // query is reconciled against the parent walk it exists to replace.
+    private static void AncestryIndexCase(Random rng)
+    {
+        int count = rng.Next(0, 700);
+        int reach = rng.Next(1, 12) == 1 ? int.MaxValue : rng.Next(1, 6);
+        int[] topological = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            topological[i] = i == 0 || rng.Next(40) == 0
+                ? -1
+                : i - 1 - rng.Next(Math.Min(i, reach));
+        }
+
+        int[] label = Enumerable.Range(0, count).ToArray();
+        rng.Shuffle(label);
+        int[] parents = new int[count];
+        for (int i = 0; i < count; i++)
+            parents[label[i]] = topological[i] < 0 ? -1 : label[topological[i]];
+
+        var sut = new AncestryIndex(parents);
+
+        int[] depth = new int[count];
+        for (int v = 0; v < count; v++)
+        {
+            for (int u = parents[v]; u >= 0; u = parents[u])
+                depth[v]++;
+        }
+
+        Check(sut.Count == count, "AncestryIndex Count disagreed");
+        Check(sut.Height == (count == 0 ? 0 : depth.Max() + 1), "AncestryIndex Height disagreed");
+
+        for (int v = 0; v < count; v++)
+        {
+            Check(sut.GetDepth(v) == depth[v], $"AncestryIndex GetDepth({v}) disagreed");
+            Check(sut.GetParent(v) == parents[v], $"AncestryIndex GetParent({v}) disagreed");
+            Check(sut.Preorder[sut.GetPreorderIndex(v)] == v, $"AncestryIndex preorder position of {v} disagreed");
+        }
+
+        for (int trial = 0; trial < 300 && count > 0; trial++)
+        {
+            int a = rng.Next(count);
+            int b = rng.Next(count);
+
+            var above = new HashSet<int>();
+            for (int v = a; v >= 0; v = parents[v])
+                above.Add(v);
+
+            int lca = -1;
+            for (int v = b; v >= 0; v = parents[v])
+            {
+                if (above.Contains(v))
+                {
+                    lca = v;
+                    break;
+                }
+            }
+
+            Check(sut.LowestCommonAncestor(a, b) == lca, $"AncestryIndex LowestCommonAncestor({a}, {b}) disagreed");
+            Check(sut.IsAncestor(a, b) == (lca == a) && sut.IsAncestor(b, a) == above.Contains(b),
+                $"AncestryIndex IsAncestor({a}, {b}) disagreed");
+            Check(sut.Distance(a, b) == (lca < 0 ? -1 : depth[a] + depth[b] - 2 * depth[lca]),
+                $"AncestryIndex Distance({a}, {b}) disagreed");
+
+            int levels = rng.Next(depth[a] + 2);
+            int climbed = a;
+            for (int k = 0; k < levels && climbed >= 0; k++)
+                climbed = parents[climbed];
+
+            Check(sut.GetAncestor(a, levels) == climbed, $"AncestryIndex GetAncestor({a}, {levels}) disagreed");
+
+            int size = 0;
+            foreach (int u in sut.GetSubtree(a))
+            {
+                size++;
+                int w = u;
+                while (w >= 0 && w != a)
+                    w = parents[w];
+
+                Check(w == a, $"AncestryIndex GetSubtree({a}) held a non-descendant");
+            }
+
+            int expectedSize = 0;
+            for (int u = 0; u < count; u++)
+            {
+                int w = u;
+                while (w >= 0 && w != a)
+                    w = parents[w];
+
+                if (w == a)
+                    expectedSize++;
+            }
+
+            Check(size == expectedSize && sut.GetSubtreeSize(a) == expectedSize,
+                $"AncestryIndex subtree size of {a} disagreed");
+        }
+    }
 
     // The oracle is the adjacency map the type replaces. What is on trial is the compressed layout: every
     // answer is a slice of one shared array, so a build that misplaces an offset — by a duplicate collapsed,
@@ -6044,6 +6190,54 @@ internal static class Differential
             Check(estimate == 0d, $"disjoint sets estimated {estimate}, not 0");
     }
 
+    // ThetaSketch keeps the smallest hash values of a set, and with a bijective hasher (Murmur3's
+    // fmix32, then the bijective SplitMix64 widening) every retained value is exactly one real
+    // element, so several relations are exact: a sketch that is not sampling counts its oracle
+    // exactly, an empty oracle is an empty sketch, and every set expression keeps no more values
+    // than the exact expression has elements (and exactly that many when both operands are
+    // exact). Precision 4 (k = 16) over a 64-value domain crosses into sampling routinely.
+    private static void ThetaSketchCase(Random rng)
+    {
+        var a = new ThetaSketch<int, Int32Murmur3Hasher>(4);
+        var b = new ThetaSketch<int, Int32Murmur3Hasher>(4);
+        var setA = new HashSet<int>();
+        var setB = new HashSet<int>();
+        int ops = OpCount(rng);
+
+        for (int i = 0; i < ops; i++)
+        {
+            int item = rng.Next(-32, 32);
+            switch (rng.Next(0, 20))
+            {
+                case < 9: a.Add(item); setA.Add(item); break;
+                case < 18: b.Add(item); setB.Add(item); break;
+                case 18: a.Clear(); setA.Clear(); break;
+                default: b.Clear(); setB.Clear(); break;
+            }
+        }
+
+        foreach (var (sketch, set) in new[] { (a, setA), (b, setB) })
+        {
+            Check(sketch.IsEmpty == (set.Count == 0), "IsEmpty disagrees with the oracle");
+            Check(sketch.RetainedCount <= Math.Min(set.Count, 24), $"retained {sketch.RetainedCount} of {set.Count}");
+            if (!sketch.IsEstimationMode)
+                Check(sketch.EstimateCardinality() == set.Count, $"exact sketch estimated {sketch.EstimateCardinality()}, not {set.Count}");
+        }
+
+        CompactThetaSketch<int, Int32Murmur3Hasher> ca = a.Compact(), cb = b.Compact();
+        bool exact = !a.IsEstimationMode && !b.IsEstimationMode;
+        void Expect(CompactThetaSketch<int, Int32Murmur3Hasher> result, int truth, string op)
+        {
+            Check(result.RetainedCount <= truth, $"{op} kept {result.RetainedCount} values of {truth}");
+            if (exact)
+                Check(result.EstimateCardinality() == truth, $"exact {op} estimated {result.EstimateCardinality()}, not {truth}");
+        }
+
+        Expect(CompactThetaSketch<int, Int32Murmur3Hasher>.Union(ca, cb), setA.Union(setB).Count(), "union");
+        Expect(CompactThetaSketch<int, Int32Murmur3Hasher>.Intersect(ca, cb), setA.Intersect(setB).Count(), "intersection");
+        Expect(CompactThetaSketch<int, Int32Murmur3Hasher>.Except(ca, cb), setA.Except(setB).Count(), "difference");
+    }
+
     // MinHashLshIndex returns candidates, which are approximate in general, but with a bijective
     // hasher three relations are exact: a stored set equal to the query (its sketch estimates 1)
     // shares every band and must be returned; a non-empty stored set disjoint from a non-empty
@@ -6142,6 +6336,31 @@ internal static class Differential
 
         Check(a.EstimateJaccard(new MinHashSketch<int, Int32Murmur3Hasher>(union, 6)) == 1d,
             "merged sketch differs from the sketch of the union");
+    }
+
+    // ThetaSketch: a merge lowers the threshold to the smaller of the two and keeps every value of
+    // either operand at or below it (trimmed to k with a rebuild), so the merged sketch holds
+    // exactly the values the union of the two compact snapshots holds below its threshold, and
+    // counts the union exactly while it is not sampling.
+    private static void ThetaSketchMergeCase(Random rng)
+    {
+        var a = new ThetaSketch<int, Int32Murmur3Hasher>(4);
+        var b = new ThetaSketch<int, Int32Murmur3Hasher>(rng.Next(4, 6));
+        var union = new HashSet<int>();
+
+        int opsA = OpCount(rng);
+        for (int i = 0; i < opsA; i++) { int k = rng.Next(-32, 32); a.Add(k); union.Add(k); }
+        int opsB = OpCount(rng);
+        for (int i = 0; i < opsB; i++) { int k = rng.Next(-32, 32); b.Add(k); union.Add(k); }
+
+        CompactThetaSketch<int, Int32Murmur3Hasher> expected = CompactThetaSketch<int, Int32Murmur3Hasher>.Union(a.Compact(), b.Compact());
+        a.UnionWith(b);
+        CompactThetaSketch<int, Int32Murmur3Hasher> merged = a.Compact();
+
+        Check(CompactThetaSketch<int, Int32Murmur3Hasher>.Except(merged, expected).RetainedCount == 0, "merged sketch holds a value neither operand did");
+        Check(CompactThetaSketch<int, Int32Murmur3Hasher>.Except(expected, merged).RetainedCount == 0, "merged sketch dropped a value below its threshold");
+        if (!a.IsEstimationMode)
+            Check(a.EstimateCardinality() == union.Count, $"exact merge estimated {a.EstimateCardinality()}, not {union.Count}");
     }
 
     // HyperLogLog: merge takes the per-register maximum, which is exactly the register state the
@@ -6542,6 +6761,26 @@ internal static class Differential
         if (oracle.Count == 0)
             for (long k = MinKey64; k <= MaxKey64; k++)
                 Check(!sut.Contains(k), $"empty xor filter reported {k} present");
+    }
+
+    private static void BinaryFuseFilterHash64Case(Random rng)
+    {
+        var oracle = new HashSet<long>();
+        int size = OpCount(rng);
+        for (int i = 0; i < size; i++)
+            oracle.Add(Key64(rng));
+
+        var sut = new BinaryFuseFilter<long, Int64WangHasher>(oracle);
+
+        // A bijective 64-bit hasher: no two distinct longs share a key, so the count is exact.
+        Check(sut.Count == oracle.Count, $"distinct count {sut.Count} != oracle {oracle.Count}");
+
+        foreach (long k in oracle)
+            Check(sut.Contains(k), $"false negative for {k}");
+
+        if (oracle.Count == 0)
+            for (long k = MinKey64; k <= MaxKey64; k++)
+                Check(!sut.Contains(k), $"empty binary fuse filter reported {k} present");
     }
 
     private static void HyperLogLogHash64Case(Random rng)
@@ -7154,6 +7393,103 @@ internal static class Differential
         Check(Close(merged.Mean, stats.Mean, 1e-9), "RunningStatistics merge diverged on the mean");
         Check(Close(merged.PopulationVariance, stats.PopulationVariance, 1e-7),
             "RunningStatistics merge diverged on the variance");
+    }
+
+    /// <summary>
+    /// Reconciles <see cref="RunningCovariance"/> against a shifted two-pass computation of the
+    /// same co-moments, its blocked span overload against per-pair adds, and its merge against a
+    /// single pass over the whole stream.
+    /// </summary>
+    private static void RunningCovarianceCase(Random rng)
+    {
+        int length = rng.Next(2, 1_100);
+        double offset = rng.Next(4) switch
+        {
+            0 => 0d,
+            1 => 1e6,
+            2 => -1e5,
+            _ => 1e9,
+        };
+
+        // Sometimes one coordinate is constant, sometimes a repeated value with no exact mean,
+        // so the zero-spread contract is fuzzed alongside the ordinary case.
+        int shape = rng.Next(4);
+        double slope = (rng.NextDouble() * 6) - 3;
+        double[] xs = new double[length];
+        double[] ys = new double[length];
+        for (int i = 0; i < length; i++)
+        {
+            xs[i] = shape == 0 ? offset + 0.1 : offset + ((rng.NextDouble() * 200) - 100);
+            ys[i] = shape == 1 ? 0.3 : (slope * (xs[i] - offset)) + ((rng.NextDouble() * 50) - 25);
+        }
+
+        var span = new RunningCovariance(xs, ys);
+        var perPair = new RunningCovariance();
+        for (int i = 0; i < length; i++)
+            perPair.Add(xs[i], ys[i]);
+
+        // The reference works in a frame shifted by the first pair, which keeps the reference
+        // itself out of the cancellation the accumulator is being checked for.
+        double shiftX = xs[0];
+        double shiftY = ys[0];
+        double meanDX = 0;
+        double meanDY = 0;
+        for (int i = 0; i < length; i++)
+        {
+            meanDX += xs[i] - shiftX;
+            meanDY += ys[i] - shiftY;
+        }
+
+        meanDX /= length;
+        meanDY /= length;
+
+        double sxx = 0;
+        double syy = 0;
+        double sxy = 0;
+        for (int i = 0; i < length; i++)
+        {
+            double dx = (xs[i] - shiftX) - meanDX;
+            double dy = (ys[i] - shiftY) - meanDY;
+            sxx += dx * dx;
+            syy += dy * dy;
+            sxy += dx * dy;
+        }
+
+        double spread = Math.Sqrt(sxx * syy) / length;
+
+        foreach (RunningCovariance fit in new[] { span, perPair })
+        {
+            Check(fit.Count == length, "RunningCovariance lost pairs");
+            Check(Close(fit.MeanX, shiftX + meanDX, 1e-9), "RunningCovariance diverged on the x mean");
+            Check(Close(fit.MeanY, shiftY + meanDY, 1e-9), "RunningCovariance diverged on the y mean");
+            Check(Close(fit.PopulationVarianceX, sxx / length, 1e-7), "RunningCovariance diverged on the x variance");
+            Check(Close(fit.PopulationVarianceY, syy / length, 1e-7), "RunningCovariance diverged on the y variance");
+            Check(
+                Math.Abs(fit.PopulationCovariance - (sxy / length)) <= 1e-7 * (spread + 1),
+                "RunningCovariance diverged on the covariance");
+            Check((shape == 0) == (fit.PopulationVarianceX == 0), "RunningCovariance misreported a constant x");
+            Check((shape == 1) == (fit.PopulationVarianceY == 0), "RunningCovariance misreported a constant y");
+            Check(double.IsNaN(fit.Slope) == (shape == 0), "RunningCovariance slope contract");
+
+            double r = fit.Correlation;
+            Check(shape <= 1 ? double.IsNaN(r) : r >= -1 && r <= 1, "RunningCovariance correlation out of range");
+        }
+
+        // An uneven split, mixing the two entry points across the cut.
+        int cut = rng.Next(1, length);
+        var merged = new RunningCovariance(xs.AsSpan(0, cut), ys.AsSpan(0, cut));
+        var tail = new RunningCovariance();
+        for (int i = cut; i < length; i++)
+            tail.Add(xs[i], ys[i]);
+        merged.Merge(tail);
+
+        Check(merged.Count == length, "RunningCovariance merge lost pairs");
+        Check(Close(merged.MeanX, span.MeanX, 1e-9), "RunningCovariance merge diverged on the x mean");
+        Check(Close(merged.PopulationVarianceY, span.PopulationVarianceY, 1e-7),
+            "RunningCovariance merge diverged on the y variance");
+        Check(
+            Math.Abs(merged.PopulationCovariance - span.PopulationCovariance) <= 1e-7 * (spread + 1),
+            "RunningCovariance merge diverged on the covariance");
     }
 
     /// <summary>
