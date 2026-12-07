@@ -75,9 +75,11 @@ public class BinaryFuseFilter<T, THasher> where THasher : struct, IHashProvider<
     // The three slots of an element sit in three consecutive segments.
     private const int Arity = 3;
 
-    // The paper's cap on the segment length. Past it a longer segment buys no locality, since the window of
-    // three segments has already outgrown the caches.
-    private const int MaxSegmentLength = 1 << 18;
+    // The paper's cap on the segment length, as a power of two. Past 2^18 a longer segment buys no locality,
+    // since the window of three segments has already outgrown the caches. It is also the shift that moves h1
+    // within its segment: h2 takes the hash's low bits and h1 the bits from here up, so while no segment is
+    // longer than 2^18 the two offsets never share a bit.
+    private const int MaxSegmentLengthLog2 = 18;
 
     // Upper bound on peel-retry attempts before construction gives up. A fresh seed peels with high
     // probability at the paper's sizing, so this only guards against a future change to it.
@@ -184,7 +186,7 @@ public class BinaryFuseFilter<T, THasher> where THasher : struct, IHashProvider<
 
         ulong h = Mix(KeyHash(item) + _seed);
         uint h0 = (uint)Math.BigMul(h, _segmentCountLength, out _);
-        uint h1 = (h0 + _segmentLength) ^ ((uint)(h >> 18) & _segmentLengthMask);
+        uint h1 = (h0 + _segmentLength) ^ ((uint)(h >> MaxSegmentLengthLog2) & _segmentLengthMask);
         uint h2 = (h0 + 2 * _segmentLength) ^ ((uint)h & _segmentLengthMask);
 
         // h0 < segmentCount · segmentLength, and h1 and h2 stay inside the aligned segment one and two further
@@ -204,7 +206,7 @@ public class BinaryFuseFilter<T, THasher> where THasher : struct, IHashProvider<
             return 4;
 
         int exponent = (int)Math.Floor(Math.Log(size) / Math.Log(3.33) + 2.25);
-        return 1 << Math.Min(exponent, 18);
+        return 1 << Math.Min(exponent, MaxSegmentLengthLog2);
     }
 
     // The number of segments the first slot ranges over. The store holds two more, for the second and third
@@ -424,7 +426,7 @@ public class BinaryFuseFilter<T, THasher> where THasher : struct, IHashProvider<
     private static void Positions(ulong h, ulong countLength, uint length, uint mask, Span<int> slots)
     {
         uint h0 = (uint)Math.BigMul(h, countLength, out _);
-        uint h1 = (h0 + length) ^ ((uint)(h >> 18) & mask);
+        uint h1 = (h0 + length) ^ ((uint)(h >> MaxSegmentLengthLog2) & mask);
         uint h2 = (h0 + 2 * length) ^ ((uint)h & mask);
         slots[0] = (int)h0;
         slots[1] = (int)h1;
