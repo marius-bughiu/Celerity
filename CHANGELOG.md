@@ -11,6 +11,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 - **`ThetaSketch<T, THasher>`** counts distinct elements like `HyperLogLog`, and also estimates the size of an **intersection or difference** of two sets (`|A ∩ B|`, `|A \ B|`) without keeping them: `Compact()` snapshots combine with `Intersect`, `Except` and `Union`, each with confidence bounds. It is exact up to 6,144 distinct elements at the default precision, then uses at most 64 KB. On an Apple M4 it estimated the overlap of two 100,000-element sets 81x faster than a `HashSet<int>` pass. Closes #671.
 - **`RunningCovariance`** (in `Celerity.Statistics`) gives the covariance, Pearson correlation and least-squares slope, intercept and R² of two streams in one pass, with no allocation, and merges shards. It stays correct where the four-running-sums shortcut reports a wrong-signed slope. On an Apple M4 its span overload fitted 6.0–6.6x faster than a LINQ `Average` + `Zip` two-pass; one pair at a time it is about even with a `List` append. Closes #664.
 
+### Fixed
+
+- `XorFilter`'s docs called its `InvalidOperationException` unreachable. Its seed schedule is fixed, so a source built to plant one fully colliding pair per seed exhausts the retries and throws; the docs now say so, and a regression test pins it. The filter docs also now recommend a 64-bit hasher from about a million elements, where 32-bit collisions start to add measurably to the 0.39% false-positive rate, instead of from 10^8. Closes #677.
+
 ## [4.2.0] - 2026-12-06
 
 ### Added

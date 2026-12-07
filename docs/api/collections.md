@@ -3951,8 +3951,11 @@ XORs**, with no probe loop and no data-dependent branch.
 > its 32-bit code with `fmix64`. Widening spreads the code over the 64-bit range but creates
 > no entropy: the reachable space stays 2<sup>32</sup>, which puts a floor of roughly
 > `n / 2^32` under the realized false-positive rate — and, because the construction
-> deduplicates on the key, elements that share one are silently merged. Past ~10<sup>8</sup>
-> elements, use a 64-bit hasher.
+> deduplicates on the key, elements that share one are silently merged. An absent element whose
+> 32-bit code matches a stored one always tests present, which adds about `n / 2^32` to the
+> 0.39% fingerprint rate: 0.02% at a million elements, 0.23% at ten million (≈ 0.62% in all).
+> From about a million elements, use a 64-bit hasher such as `StringXxHash3Hasher` or
+> `Int64WangHasher`.
 
 ### Xor vs. Bloom vs. Cuckoo
 
@@ -3993,8 +3996,14 @@ collapse to one entry (harmless — both still test present), so `Count` is the 
 **Throws:**
 
 - `ArgumentNullException` if `source` is `null`.
-- `InvalidOperationException` if the peeling construction fails to converge after many reseeds
-  — only possible with a pathologically degenerate hasher, and effectively never in practice.
+- `InvalidOperationException` if the peel fails under every seed in its retry budget. An
+  ordinary input fails a seed only occasionally, so this takes a source built to do it: the seed
+  schedule is fixed, and a caller who controls the element hashes can plant one fully colliding
+  pair per seed. That needs no inversion when the hasher's output can be computed offline, as it
+  can for every Celerity hasher except `DefaultHasher<T>` over a type whose hash code is
+  randomized per process, such as `string` (the keyed string hashers carry fixed, built-in keys):
+  a pair can then be found by brute force. Treat a source an adversary controls as able to raise
+  this exception.
 
 ### Methods and properties
 
@@ -4120,8 +4129,11 @@ and the store is sized for that count, not for the source length.
 - `InvalidOperationException` if the peel fails under every seed in its retry budget. An
   ordinary input fails a seed only occasionally, so this takes a source built to do it: the seed
   schedule is fixed, and a caller who controls the element hashes can plant one fully colliding
-  pair per seed. That needs no inversion: the hashers are unkeyed, so a pair can be found by
-  brute force. Treat a source an adversary controls as able to raise this exception.
+  pair per seed. That needs no inversion when the hasher's output can be computed offline, as it
+  can for every Celerity hasher except `DefaultHasher<T>` over a type whose hash code is
+  randomized per process, such as `string` (the keyed string hashers carry fixed, built-in keys):
+  a pair can then be found by brute force. Treat a source an adversary controls as able to raise
+  this exception.
 
 ### Methods and properties
 
