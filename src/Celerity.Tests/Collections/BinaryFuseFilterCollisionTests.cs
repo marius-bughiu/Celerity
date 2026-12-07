@@ -4,7 +4,7 @@ using Celerity.Hashing;
 namespace Celerity.Tests.Collections;
 
 /// <summary>
-/// Worst-case hashing tests for <see cref="BinaryFuseFilter{T,THasher}"/>. Unlike the open-addressed collections an
+/// Worst-case hashing tests for <see cref="BinaryFuseFilter{T,THasher}"/>. Unlike the open-addressed collections a
 /// binary fuse filter has no probe chain, so a degenerate hasher does not stress a collision run — instead it
 /// collapses distinct elements onto the same 64-bit key, which the constructor's set-dedupe folds into a
 /// single represented entry. The no-false-negatives guarantee must survive that folding, and construction
