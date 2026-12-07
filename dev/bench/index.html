@@ -503,6 +503,9 @@ function escapeHtml(s) {
     { key: 'HyperLogLog',         title: 'HyperLogLog<T, ...>',                      vs: 'HashSet<int>',          ops: ['Add', 'Estimate'] },
     { key: 'SlidingHyperLogLog',  title: 'SlidingHyperLogLog<T, ...>',               vs: 'Dictionary<int, long>', ops: ['Add', 'CountWindow'], items: [1000, 100000, 1000000] },
     { key: 'MinHashSketch',       title: 'MinHashSketch<T, ...>',                    vs: 'HashSet<int>',          ops: ['Add', 'Jaccard'] },
+    // MinHashLshIndex finds the near-duplicates of a set among ItemCount stored sketches. The baseline is the
+    // scan MinHashSketch already offers: one EstimateJaccard per stored sketch. Items are stored sets here.
+    { key: 'MinHashLshIndex',     title: 'MinHashLshIndex<TKey, T, ...>',            vs: 'List<MinHashSketch> scan', ops: ['Query'] },
     { key: 'CountMinSketch',      title: 'CountMinSketch<T, ...>',                   vs: 'Dictionary<int, int>',  ops: ['Add', 'Estimate'] },
     { key: 'TopKSketch',          title: 'TopKSketch<T, ...>',                       vs: 'Dictionary<int, int>',  ops: ['Add', 'TopK'] },
     { key: 'LruCache',            title: 'LruCache<int, int, ...>',                  vs: 'Dictionary + LinkedList LRU', ops: ['Put', 'Get', 'GetMissing'] },
@@ -760,6 +763,7 @@ function escapeHtml(s) {
     // Welford against the LINQ two-pass. Expect a factor near one on Moments: the reason to prefer this
     // type is that the faster one-pass shortcut is numerically wrong, which a chart cannot show.
     { key: 'RunningStatistics',   title: 'RunningStatistics (Welford moments)',      vs: 'LINQ two-pass mean / variance', ops: ['Moments', 'Accumulate'] },
+    { key: 'RunningCovariance',   title: 'RunningCovariance (two-variable fit)',     vs: 'LINQ two-pass covariance / slope', ops: ['Fit', 'Accumulate'] },
     // Celerity.Ring. ItemCount is the node count. The baseline is the hand-rolled ring (a sorted uint[] of 160
     // virtual nodes per node and Array.BinarySearch) with the same key hash, so GetNode isolates the structure.
     // Churn (one node leaves and rejoins) is the cost Maglev pays for its one-load lookup, and it loses there:
