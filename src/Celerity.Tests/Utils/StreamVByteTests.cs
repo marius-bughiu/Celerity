@@ -391,6 +391,47 @@ public class StreamVByteTests
         Assert.Equal(64, aliased.Length);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(100)]
+    public void Encode_ShouldNotTouchBytesPastTheReturnedLength(int count)
+    {
+        // A final 4-byte store used to clobber up to three bytes after the block (#693 review), which corrupts a
+        // following frame when a block is rewritten in a shared buffer. Small values make that slack the largest.
+        uint[] values = Enumerable.Range(1, count).Select(i => (uint)(i % 7)).ToArray();
+        foreach (bool delta in new[] { false, true })
+        {
+            byte[] buffer = Enumerable.Repeat((byte)0xCC, StreamVByte.GetMaxEncodedLength(count) + 8).ToArray();
+            int written = delta ? StreamVByte.EncodeDelta(values, buffer) : StreamVByte.Encode(values, buffer);
+            Assert.All(buffer.AsSpan(written).ToArray(), b => Assert.Equal(0xCC, b));
+        }
+    }
+
+    [Fact]
+    public void Decode_ShouldAcceptADisjointDestinationPastTwoGibibytes()
+    {
+        // 2^29 uints is 2 GiB, which MemoryMarshal.AsBytes cannot represent; the overlap check must not convert.
+        // The span is never touched: the one-byte source is rejected as truncated before any write.
+        // Both come from one array, the source first, so they are disjoint by construction (a separate array could
+        // sit inside the fake 2 GiB range on the heap).
+        byte[] block = new byte[64];
+        Span<byte> source = block.AsSpan(0, 1);
+        Span<uint> huge = System.Runtime.InteropServices.MemoryMarshal.CreateSpan(
+            ref System.Runtime.CompilerServices.Unsafe.As<byte, uint>(ref block[8]), 1 << 29);
+
+        string? param = null;
+        try { StreamVByte.Decode(source, huge); }
+        catch (ArgumentException ex) { param = ex.ParamName; }
+        Assert.Equal("source", param);
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────
 
     internal static void AssertRoundTrip(uint[] values)

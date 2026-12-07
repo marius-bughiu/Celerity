@@ -137,7 +137,9 @@ public static class StreamVByte
     /// The buffer to write to. A length of <see cref="GetMaxEncodedLength"/> always suffices; a shorter one is
     /// accepted when it holds the exact <see cref="GetEncodedLength"/>.
     /// </param>
-    /// <returns>The number of bytes written, from the start of <paramref name="destination"/>.</returns>
+    /// <returns>
+    /// The number of bytes written, from the start of <paramref name="destination"/>. No byte past it is touched.
+    /// </returns>
     /// <exception cref="ArgumentException">
     /// <paramref name="destination"/> is shorter than the encoding, or overlaps <paramref name="values"/>. Nothing is
     /// written.
@@ -162,7 +164,9 @@ public static class StreamVByte
     /// The value the first difference is taken from. Pass the same value to <see cref="DecodeDelta"/>. Chaining
     /// blocks with the previous block's last value keeps the first difference of each block small.
     /// </param>
-    /// <returns>The number of bytes written, from the start of <paramref name="destination"/>.</returns>
+    /// <returns>
+    /// The number of bytes written, from the start of <paramref name="destination"/>. No byte past it is touched.
+    /// </returns>
     /// <exception cref="ArgumentException">
     /// <paramref name="destination"/> is shorter than the encoding, or overlaps <paramref name="values"/>. Nothing is
     /// written.
@@ -257,7 +261,8 @@ public static class StreamVByte
     {
         // The sizing check below reads every value before the first write, and the loop then reads them again
         // with unchecked loads: a destination that aliases the values could rewrite them in between.
-        if (MemoryMarshal.AsBytes(values).Overlaps(destination))
+        if (Overlap(ref Unsafe.As<uint, byte>(ref MemoryMarshal.GetReference(values)), (nuint)values.Length * sizeof(uint),
+                ref MemoryMarshal.GetReference(destination), (nuint)destination.Length))
             throw new ArgumentException("Destination must not overlap the values being encoded.", nameof(destination));
 
         int n = values.Length;
@@ -276,15 +281,16 @@ public static class StreamVByte
         ref byte dst = ref MemoryMarshal.GetReference(destination);
         ref uint src = ref MemoryMarshal.GetReference(values);
 
-        // Every value is written as a full 4-byte store and the cursor advances by its real length, as long as
-        // the store stays inside the destination. Only the last few values of a tightly sized buffer take the
-        // byte-at-a-time path.
+        // A value is written as a full 4-byte store and the cursor advances by its real length, which leaves up to
+        // three bytes of garbage past it. That is safe only while at least three more values follow, since each
+        // writes at least one byte over the garbage; the last three values are written byte by byte, so nothing past
+        // the returned length is touched. The wide store must also fit inside the destination.
         int lastWide = destination.Length - sizeof(uint);
         int d = controlLength;
         int i = 0;
-        int fullGroups = n >> 2;
+        int wideGroups = Math.Max(0, (n - 3) >> 2);
 
-        for (int g = 0; g < fullGroups; g++)
+        for (int g = 0; g < wideGroups; g++)
         {
             uint v0 = Unsafe.Add(ref src, i);
             uint v1 = Unsafe.Add(ref src, i + 1);
@@ -305,20 +311,21 @@ public static class StreamVByte
             i += 4;
         }
 
-        if (i < n)
+        // The remaining 0 to 6 values, the last three of them byte by byte.
+        int control = 0;
+        for (; i < n; i++)
         {
-            int control = 0;
-            for (int shift = 0; i < n; i++, shift += 2)
+            uint value = Unsafe.Add(ref src, i);
+            uint x = value - prev;
+            prev = value & keep;
+            int code = Code(x);
+            Put(ref dst, ref d, i < n - 3 ? lastWide : -1, x, code);
+            control |= code << (2 * (i & 3));
+            if ((i & 3) == 3 || i == n - 1)
             {
-                uint value = Unsafe.Add(ref src, i);
-                uint x = value - prev;
-                prev = value & keep;
-                int code = Code(x);
-                Put(ref dst, ref d, lastWide, x, code);
-                control |= code << shift;
+                Unsafe.Add(ref dst, i >> 2) = (byte)control;
+                control = 0;
             }
-
-            Unsafe.Add(ref dst, fullGroups) = (byte)control;
         }
 
         return d;
@@ -338,6 +345,15 @@ public static class StreamVByte
         }
 
         d += code + 1;
+    }
+
+    // Whether two byte ranges share an address: MemoryExtensions.Overlaps's arithmetic, on lengths in bytes that
+    // need not fit an int (a span of 2^29 or more uints is past what MemoryMarshal.AsBytes can return).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool Overlap(ref byte first, nuint firstLength, ref byte second, nuint secondLength)
+    {
+        nint offset = Unsafe.ByteOffset(ref first, ref second);
+        return (nuint)offset < firstLength || (nuint)(-offset) < secondLength;
     }
 
     [ExcludeFromCodeCoverage(Justification = EndiannessJustification)]
@@ -405,7 +421,8 @@ public static class StreamVByte
         // The length check reads the control bytes before the first write, and the decoders then index the source
         // without bounds checks on the strength of it: a destination that aliases the source could rewrite a
         // control byte in between and send a later read past the end.
-        if (source.Overlaps(MemoryMarshal.AsBytes(destination)))
+        if (Overlap(ref MemoryMarshal.GetReference(source), (nuint)source.Length,
+                ref Unsafe.As<uint, byte>(ref MemoryMarshal.GetReference(destination)), (nuint)destination.Length * sizeof(uint)))
             throw new ArgumentException("Destination must not overlap the source being decoded.", nameof(destination));
 
         int n = destination.Length;
