@@ -3999,8 +3999,11 @@ collapse to one entry (harmless — both still test present), so `Count` is the 
 - `InvalidOperationException` if the peel fails under every seed in its retry budget. An
   ordinary input fails a seed only occasionally, so this takes a source built to do it: the seed
   schedule is fixed, and a caller who controls the element hashes can plant one fully colliding
-  pair per seed. That needs no inversion: the hashers are unkeyed, so a pair can be found by
-  brute force. Treat a source an adversary controls as able to raise this exception.
+  pair per seed. That needs no inversion when the hasher's output can be computed offline, as it
+  can for every Celerity hasher except `DefaultHasher<T>` over a type whose hash code is
+  randomized per process, such as `string` (the keyed string hashers carry fixed, built-in keys):
+  a pair can then be found by brute force. Treat a source an adversary controls as able to raise
+  this exception.
 
 ### Methods and properties
 
@@ -4126,8 +4129,11 @@ and the store is sized for that count, not for the source length.
 - `InvalidOperationException` if the peel fails under every seed in its retry budget. An
   ordinary input fails a seed only occasionally, so this takes a source built to do it: the seed
   schedule is fixed, and a caller who controls the element hashes can plant one fully colliding
-  pair per seed. That needs no inversion: the hashers are unkeyed, so a pair can be found by
-  brute force. Treat a source an adversary controls as able to raise this exception.
+  pair per seed. That needs no inversion when the hasher's output can be computed offline, as it
+  can for every Celerity hasher except `DefaultHasher<T>` over a type whose hash code is
+  randomized per process, such as `string` (the keyed string hashers carry fixed, built-in keys):
+  a pair can then be found by brute force. Treat a source an adversary controls as able to raise
+  this exception.
 
 ### Methods and properties
 
