@@ -83,7 +83,7 @@ shards.Remove("shard-b");                                   // only shard-b's ke
 shards.Add("shard-b", "10.0.0.2");                          // the same buckets come back: every key returns
 ```
 
-It is the only type here that gives all three at once: **exact balance in expectation** (every working bucket is equally likely, so there is no virtual-node variance), **strictly minimal movement** (a removal moves only the departing node's keys, an addition moves keys only onto the new node), and a **cheap membership change**. Against the same hand-rolled ring of 160 virtual nodes per node, `GetNode` is **1.98x faster at 100 nodes and 2.9x at 1,000**, and one node leaving and rejoining takes **4.9 µs at 100 nodes and 56 µs at 1,000 — 13x and 177x cheaper than the ring's cached merge, and 385x and 60x cheaper than Maglev's table refill**.
+Like rendezvous, but without scoring every node per lookup, it gives all three at once: **exact balance in expectation** (every working bucket is equally likely, so there is no virtual-node variance), **strictly minimal movement** (a removal moves only the departing node's keys, an addition moves keys only onto the new node), and a **cheap membership change**. Against the same hand-rolled ring of 160 virtual nodes per node, `GetNode` is **1.98x faster at 100 nodes and 2.9x at 1,000**, and one node leaving and rejoining takes **4.9 µs at 100 nodes and 56 µs at 1,000 — 13x and 177x cheaper than the ring's cached merge, and 385x and 60x cheaper than Maglev's table refill**.
 
 What it costs, so you can decide:
 
