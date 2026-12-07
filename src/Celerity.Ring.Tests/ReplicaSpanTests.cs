@@ -426,4 +426,114 @@ public class ReplicaSpanTests
         Assert.Equal(replicaCount * keys.Length, written);
         Assert.Equal(0, allocated);
     }
+
+    // ---------------------------------------------------------------------------------------------------
+    // AnchorHash
+    // ---------------------------------------------------------------------------------------------------
+
+    private static StringAnchorHash<string> WeightedAnchor(int nodeCount = 10)
+    {
+        var anchor = new StringAnchorHash<string>();
+        for (int i = 0; i < nodeCount; i++)
+            anchor.Add($"n{i}", $"n{i}", i == 3 ? 3 : 1);
+        return anchor;
+    }
+
+    /// <summary>AnchorHash's replica sets match the pinned ones, through both overloads.</summary>
+    [Theory]
+    [InlineData("user:42", "n7", "n2", "n0", "n1")]
+    [InlineData("tenant:7", "n9", "n0", "n3", "n2")]
+    [InlineData("session:0", "n0", "n3", "n1", "n5")]
+    [InlineData("a", "n2", "n8", "n4", "n0")]
+    [InlineData("", "n1", "n3", "n5", "n8")]
+    [InlineData("user:42", "n7", "n2", "n0", "n1", "n9", "n8", "n4", "n3", "n6", "n5")]
+    public void Anchor_ShouldReturnTheGoldenReplicaSet_ThroughBothOverloads(string key, params string[] expected)
+    {
+        var anchor = WeightedAnchor();
+
+        Assert.Equal(expected, anchor.GetReplicas(key, expected.Length));
+        Assert.Equal(expected, SpanReplicas(buffer => anchor.GetReplicas(key, buffer), expected.Length));
+    }
+
+    /// <summary>AnchorHash's span overload writes the list overload's nodes, in order, for every count.</summary>
+    [Fact]
+    public void Anchor_SpanOverload_ShouldWriteTheListOverloadsNodes_ForEveryCount()
+    {
+        var anchor = WeightedAnchor();
+        for (int i = 0; i < 200; i++)
+        {
+            string key = $"key-{i}";
+            for (int count = 1; count <= 10; count++)
+                Assert.Equal(anchor.GetReplicas(key, count), SpanReplicas(buffer => anchor.GetReplicas(key, buffer), count));
+        }
+    }
+
+    /// <summary>
+    /// Past 1,024 nodes the walk's seen-set is rented rather than stack-allocated; the replicas must still be
+    /// distinct, owner first, identical through both overloads, and a full walk must name every node once.
+    /// </summary>
+    [Fact]
+    public void Anchor_Replicas_ShouldStayDistinct_WhenTheNodeCountOutgrowsTheStackSeenSet()
+    {
+        const int Nodes = 1_025;
+        var anchor = new StringAnchorHash<string>(capacity: 2_048);
+        for (int i = 0; i < Nodes; i++)
+            anchor.Add($"n{i}", $"n{i}");
+
+        foreach (string key in new[] { "a", "user:42", "tenant:7" })
+        {
+            IReadOnlyList<string> replicas = anchor.GetReplicas(key, 5);
+            Assert.Equal(5, replicas.Distinct().Count());
+            Assert.Equal(anchor.GetNode(key), replicas[0]);
+            Assert.Equal(replicas, SpanReplicas(buffer => anchor.GetReplicas(key, buffer), 5));
+        }
+
+        IReadOnlyList<string> all = anchor.GetReplicas("user:42", Nodes);
+        Assert.Equal(Nodes, all.Distinct().Count());
+    }
+
+    /// <summary>AnchorHash's span overload writes only what exists and leaves the tail of the buffer untouched.</summary>
+    [Fact]
+    public void Anchor_SpanOverload_ShouldWriteOnlyWhatExists_WhenTheBufferOrFleetIsShort()
+    {
+        var anchor = WeightedAnchor(nodeCount: 3);
+        var buffer = Enumerable.Repeat(Sentinel, 5).ToArray();
+
+        Assert.Equal(3, anchor.GetReplicas("user:42", buffer));
+        Assert.Equal(anchor.GetReplicas("user:42", 3), buffer.Take(3));
+        Assert.Equal(new[] { Sentinel, Sentinel }, buffer.Skip(3));
+
+        var empty = new StringAnchorHash<string>();
+        Assert.Equal(0, empty.GetReplicas("user:42", buffer));
+        Assert.Equal(0, anchor.GetReplicas("user:42", Span<string>.Empty));
+    }
+
+    /// <summary>
+    /// AnchorHash's span overload and <c>GetNode</c> allocate nothing. The quietest of three windows is taken, so a
+    /// one-off runtime allocation on the test thread cannot fail it, while an allocation per call still would.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(50)]
+    public void Anchor_SpanOverload_ShouldNotAllocate(int replicaCount)
+    {
+        var anchor = WeightedAnchor(50);
+        string[] keys = Enumerable.Range(0, 1000).Select(i => $"key-{i}").ToArray();
+        var buffer = new string[replicaCount];
+
+        foreach (string key in keys)
+            Assert.Equal(replicaCount, anchor.GetReplicas(key, buffer));
+
+        int written = 0;
+        long allocated = QuietestAllocation(() =>
+        {
+            written = 0;
+            foreach (string key in keys)
+                written += anchor.GetReplicas(key, buffer) + (anchor.GetNode(key) is null ? 1 : 0);
+        });
+
+        Assert.Equal(replicaCount * keys.Length, written);
+        Assert.Equal(0, allocated);
+    }
 }

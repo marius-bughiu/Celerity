@@ -4463,7 +4463,7 @@ void Check(bool condition, string message)
     Check(fruit.Count == 4 && fruit.Min == "apple" && fruit.GetRank("fig") == 0.5d, "KllSketch over a reference type, merged");
 }
 
-// Celerity.Ring — ConsistentHashRing / RendezvousHash / MaglevHash.
+// Celerity.Ring — ConsistentHashRing / RendezvousHash / MaglevHash / AnchorHash.
 //
 // The first of the three showcase-tier packages. They set IsAotCompatible like the rest of the family,
 // so the analyzers already covered them, but until they were referenced here no native binary closed
@@ -4570,6 +4570,42 @@ void Check(bool condition, string message)
     var stringMaglev = new StringMaglevHash<int>(tableSize: 7);
     stringMaglev.Add("only", 7);
     Check(stringMaglev.GetNode("anything") == 7, "StringMaglevHash single node owns every key");
+
+    // AnchorHash: a fixed-capacity anchor of buckets, closed over a value-typed key and its identity hasher. A
+    // removal moves only the departing node's keys, and re-adding it restores every assignment.
+    var anchor = new AnchorHash<string, uint, UInt32IdentityHasher>(capacity: 16);
+    anchor.Add("a", "a");
+    anchor.Add("b", "b", weight: 2);
+    anchor.Add("c", "c");
+    Check(anchor.NodeCount == 3 && anchor.Capacity == 16 && anchor.Contains("b"), "AnchorHash registry");
+    var anchorBefore = new string[512];
+    for (uint key = 0; key < 512; key++)
+        anchorBefore[key] = anchor.GetNode(key);
+    Check(anchor.Remove("b") && anchor.NodeCount == 2, "AnchorHash.Remove");
+    bool anchorMinimal = true;
+    for (uint key = 0; key < 512; key++)
+    {
+        string anchorOwner = anchor.GetNode(key);
+        if (anchorOwner == "b" || (anchorBefore[key] != "b" && anchorOwner != anchorBefore[key]))
+            anchorMinimal = false;
+    }
+
+    Check(anchorMinimal, "AnchorHash moves only the departing node's keys");
+    anchor.Add("b", "b", weight: 2);
+    bool anchorRestored = true;
+    for (uint key = 0; key < 512; key++)
+        anchorRestored &= anchor.GetNode(key) == anchorBefore[key];
+    Check(anchorRestored, "AnchorHash re-add restores every assignment");
+    IReadOnlyList<string> anchorReplicas = anchor.GetReplicas(5u, 3);
+    var anchorBuffer = new string[4];
+    Check(anchorReplicas.Count == 3 && anchorReplicas[0] == anchor.GetNode(5u)
+        && anchor.GetReplicas(5u, anchorBuffer) == 3 && anchorBuffer[2] == anchorReplicas[2] && anchorBuffer[3] is null,
+        "AnchorHash span replica walk matches the list");
+
+    var stringAnchor = new StringAnchorHash<int>(capacity: 4);
+    stringAnchor.Add("only", 7);
+    Check(stringAnchor.GetNode("anything") == 7 && stringAnchor.TryGetNode("x", out int anchorOnly) && anchorOnly == 7,
+        "StringAnchorHash single node owns every key");
 }
 
 // Celerity.Sentinel — AbuseTracker / StripedAbuseTracker.

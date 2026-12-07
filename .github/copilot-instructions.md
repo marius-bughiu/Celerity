@@ -22,7 +22,7 @@ src/
 ├── Celerity.Primitives/         # FastUtils, struct PRNGs, VarInt, SpanBits, BitWriter/BitReader, FastGuid, SimdReductions, Branchless, SortedSpan, Morton/Hilbert curves
 ├── Celerity.Sorting/            # RadixSort, CountingSort, PartialSort, StringSort, KWayMerge, StableSort
 ├── Celerity.Statistics/         # DDSketch, KllSketch, ReservoirSampler, WeightedReservoirSampler, RunningStatistics, RunningCovariance, RollingQuantile, AliasTable
-├── Celerity.Ring/               # Showcase: consistent-hash, rendezvous and Maglev routing
+├── Celerity.Ring/               # Showcase: consistent-hash, rendezvous, Maglev and AnchorHash routing
 ├── Celerity.Sentinel/           # Showcase: streaming abuse / heavy-hitter detection
 ├── Celerity.Cardinality/        # Showcase: mergeable approximate COUNT(DISTINCT) and windowed dedup
 ├── Celerity.Tests/              # xUnit tests for the core packages (Collections/, Hashing/, Primitives/, Sorting/, Statistics/, …)

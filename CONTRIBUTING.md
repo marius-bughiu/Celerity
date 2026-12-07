@@ -27,7 +27,7 @@ src/
 ├── Celerity.Primitives/      The Celerity.Primitives package. FastUtils, struct PRNGs, VarInt, FastGuid.
 ├── Celerity.Sorting/         The Celerity.Sorting package. RadixSort, CountingSort, PartialSort, StringSort, KWayMerge, StableSort.
 ├── Celerity.Statistics/      The Celerity.Statistics package. DDSketch, KllSketch, ReservoirSampler, WeightedReservoirSampler, RunningStatistics, RunningCovariance, RollingQuantile, AliasTable.
-├── Celerity.Ring/            The Celerity.Ring package. Consistent-hash, rendezvous and Maglev routing.
+├── Celerity.Ring/            The Celerity.Ring package. Consistent-hash, rendezvous, Maglev and AnchorHash routing.
 ├── Celerity.Sentinel/        The Celerity.Sentinel package. Streaming abuse / heavy-hitter detection.
 ├── Celerity.Cardinality/     The Celerity.Cardinality package. Approximate COUNT(DISTINCT) and windowed dedup.
 ├── Celerity.Tests/           xUnit tests (behavioural, edge-case, and property-based). Mirrors the main project's layout.

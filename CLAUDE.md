@@ -20,7 +20,7 @@ The core family:
 
 The showcase packages — standalone libraries built *on top of* the core family, each with its own test project:
 
-- `Celerity.Ring/` — consistent-hash, rendezvous and Maglev routing.
+- `Celerity.Ring/` — consistent-hash, rendezvous, Maglev and AnchorHash routing.
 - `Celerity.Sentinel/` — streaming abuse / heavy-hitter detection.
 - `Celerity.Cardinality/` — mergeable approximate `COUNT(DISTINCT)` and windowed dedup.
 
