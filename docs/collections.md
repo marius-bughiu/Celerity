@@ -1081,6 +1081,8 @@ A write that changes nothing — assigning a value a single range already holds,
 
 - `CompressedGraph` — a build-once **graph**, stored compressed sparse row (CSR): two flat `int[]`, so a vertex's neighbours are a `ReadOnlySpan<int>` slice of one contiguous array rather than a heap object of their own. .NET ships no graph, no adjacency list and no traversal of any kind, so the idiom is `Dictionary<int, List<int>>` — or `List<int>[]` once you notice the ids are dense — and both are benchmarked. Dependency and build ordering, package and module resolution, link and follower graphs, reachability and impact analysis. Neighbour iteration, breadth-first traversal, `Reverse()` (the transpose, `O(V + E)`, which the adjacency map has to rebuild list by list) and a topological order, with the destination buffer doubling as the traversal queue so a repeated walk allocates nothing once the `ArrayPool` it borrows its visited set from is warm. **Not a speed win over a hand-roll you write carefully**, and the benchmark says so: against an `int[][]` sized exactly and filled in vertex order, the traversal and the build are both within about 1.2x at 100k vertices — a wash — and both *lose* at 1k. What survives is the **transpose (2.5–3.0x)**, a **1.8x smaller footprint**, and not writing or maintaining the traversal, Kahn's algorithm, the transpose and the sorted-target invariant. Against the idiomatic `Dictionary<int, List<int>>` the same arms are 2.5–2.6x, 3.1–3.8x and 3.6x less memory.
 
+- `AncestryIndex` — a build-once index over a **rooted forest** given as a parent array: an org chart, a category taxonomy, a folder tree, a first-parent commit chain. .NET ships no tree type, so the idiom is an `int[]` of parents and a loop that climbs it, paying the tree's depth in dependent loads per query. This answers *is `a` above `b`?*, the lowest common ancestor and the distance between two nodes in `O(1)`, the ancestor `k` levels up in `O(log n)`, and returns a subtree as a `ReadOnlySpan<int>` slice. Against the parent walk given a precomputed depth array, `IsAncestor` measured 4.3–4.6x and the common ancestor on a deep tree 12.6x at 1,000 nodes and about 2,700x at 100,000 (Apple M4). **On a shallow tree the LCA gain is small** — a tie at 1,000 nodes, 1.75x at 100,000 — and the build costs 5.7–7.4x the depth array, so it pays off on a hierarchy that is queried far more often than it changes. About 41–45 bytes per node; immutable.
+
 ### Examples
 
 #### Walk a graph, or resolve a dependency order — CompressedGraph
@@ -1117,6 +1119,32 @@ int count = builds.CopyBreadthFirstOrder(0, reached);   // 0 1 3 4
 ```
 
 Vertices are dense ids in `[0, VertexCount)`, so per-vertex payload goes in an array of your own indexed the same way. Duplicate edges collapse, self-loops are kept, and an undirected graph is built by supplying each edge in both directions. The graph is immutable, so adding an edge means building a new one.
+
+#### Ask who is above whom in a hierarchy — AncestryIndex
+
+`AncestryIndex` takes the parent array a hierarchy already is — `parents[i]` is node `i`'s parent, `-1` for a root — and answers ancestry questions without climbing it. Ids are dense; map string or GUID keys to `[0, n)` once, alongside the array.
+
+```csharp
+// An org chart: 0 is the CEO; 1 and 2 report to 0; 3 and 4 to 1; 5 to 2.
+var org = new AncestryIndex(new[] { -1, 0, 0, 1, 1, 2 });
+
+org.IsAncestor(1, 4);              // true  — 1 manages 4, directly or not
+org.LowestCommonAncestor(3, 5);    // 0     — the first manager both report up to
+org.Distance(3, 5);                // 4     — edges on the path between them
+org.GetAncestor(4, 2);             // 0     — two levels up
+org.GetSubtree(1).ToArray();       // [1, 3, 4] — everyone under 1, no traversal
+
+// Subtree totals: lay a per-node value out in preorder once, then any subtree is a range.
+int[] cost = { 10, 20, 30, 40, 50, 60 };
+long[] prefix = new long[org.Count + 1];
+for (int i = 0; i < org.Count; i++)
+    prefix[i + 1] = prefix[i] + cost[org.Preorder[i]];
+
+int start = org.GetPreorderIndex(1);
+long underOne = prefix[start + org.GetSubtreeSize(1)] - prefix[start];   // 110
+```
+
+Ancestry is inclusive (a node is its own ancestor), nodes in different trees of a forest have no common ancestor (`-1`), and the index is immutable — a reorganized hierarchy means building a new one.
 
 ## Text
 
@@ -1270,6 +1298,7 @@ Timers thread through one flat entry array as intrusive lists, so there is no ob
 - `SlidingHyperLogLog<T, THasher>` — **probabilistic** distinct count over a **time window** ("unique users in the last 5 minutes"): `Add(item, timestamp)`, then `EstimateCardinality(since)` for any window chosen at query time, from a fixed ~1.7&#160;MB (~1.6% error). Out-of-order adds, exact merges, and bit-for-bit HyperLogLog's answer over the in-window elements.
 - `MinHashSketch<T, THasher>` — **probabilistic** similarity sketch: estimates the *Jaccard similarity* of two sets from a fixed 2&#160;KB per set (standard error up to ~0.031 for large sets; not a hard bound), comparing in `O(registers)` however large the sets are. Mergeable.
 - `MinHashLshIndex<TKey, T, THasher>` — **probabilistic near-duplicate search** over stored `MinHashSketch`es: banded locality-sensitive hashing returns the keys whose sets are *likely* similar to a query, with query work driven by matching band hits and their sorting. In the planted near-duplicate benchmark it was thousands of times faster than scanning 100,000 sketches with `EstimateJaccard`; larger matching buckets increase work. Candidates are approximate in both directions, so measure recall on your data and verify the ones you act on.
+- `ThetaSketch<T, THasher>` — **probabilistic distinct count with set expressions**: counts distinct elements exactly up to 6,144 at the default precision, then samples them in at most 64&#160;KB (~1.6% error), and — unlike `HyperLogLog` — estimates **intersections and differences** of two sets (`|A ∩ B|`, `|A \ B|`) from compact snapshots, with confidence bounds. Mergeable.
 - `CountMinSketch<T, THasher>` — **probabilistic** frequency estimator: estimates per-element counts from a fixed grid, **never underestimating** (overestimate bounded by `epsilon · TotalCount`). Mergeable.
 - `TopKSketch<T, THasher>` — **probabilistic** top-k / heavy-hitters sketch (Space-Saving): reports a stream's most frequent elements from a fixed `k` monitors in `O(k)` memory, **never underestimating** and never missing a hitter above `TotalCount / k`.
 
@@ -1356,6 +1385,16 @@ foreach (var (url, shingles) in crawledPages)
 var page = new MinHashSketch<string, StringXxHash64Hasher>(shinglesOfNewPage);
 foreach (string url in index.Query(page))
     Console.WriteLine(url); // likely ≥ 0.8 similar; check with EstimateJaccard before acting
+```
+
+`ThetaSketch` counts distinct elements like `HyperLogLog` does, but keeps a *sample* of the hash values rather than register maxima, so two sketches can be **intersected and differenced**: freeze each with `Compact()` and combine them with `CompactThetaSketch.Intersect`, `Except` and `Union`. Each result reports an estimate and a confidence interval; an intersection that is a small share of the union is estimated from few sampled values, so read the bounds. Below about 6,000 distinct elements (at the default precision) every answer is exact.
+
+```csharp
+var sawPricing = new ThetaSketch<long, Int64Murmur3Hasher>(pricingVisitorIds).Compact();
+var signedUp = new ThetaSketch<long, Int64Murmur3Hasher>(signupUserIds).Compact();
+var both = CompactThetaSketch<long, Int64Murmur3Hasher>.Intersect(sawPricing, signedUp);
+// Users in both sets; the sketches keep no order, so this is not "signed up after pricing".
+Console.WriteLine($"{both.EstimateCardinality():F0} ({both.GetLowerBound(2):F0}–{both.GetUpperBound(2):F0})");
 ```
 
 `CountMinSketch` estimates **per-element frequencies** from a fixed grid of counters that never grows with the distinct-key count, and **never underestimates** (overestimate bounded by `epsilon · TotalCount`). Add-and-estimate only; `epsilon` / `delta` set the trade-off; merge equally-sized sketches with `UnionWith`.
