@@ -256,6 +256,84 @@ foreach (int delta in deltas)
 
 All methods are allocation-free and AOT-safe (no reflection); the transforms and length helpers are `[MethodImpl(AggressiveInlining)]`.
 
+For a whole *array* of integers rather than one field, use [`StreamVByte`](#streamvbyte-simd-bulk-integer-codec), which decodes the same data many times faster.
+
+## StreamVByte (SIMD bulk integer codec)
+
+```csharp
+public static class StreamVByte
+{
+    // Sizing
+    public static int GetMaxEncodedLength(int count);                        // (count + 3) / 4 + 4 * count
+    public static int GetEncodedLength(ReadOnlySpan<uint> values);           // exact, for Encode
+    public static int GetEncodedLengthDelta(ReadOnlySpan<uint> values, uint initial = 0);  // exact, for EncodeDelta
+    public static int GetStreamLength(ReadOnlySpan<byte> source, int count); // a block's length, from its control bytes
+
+    // Plain coding
+    public static int Encode(ReadOnlySpan<uint> values, Span<byte> destination);   // returns bytes written
+    public static int Decode(ReadOnlySpan<byte> source, Span<uint> destination);   // decodes destination.Length values; returns bytes read
+
+    // Delta coding: each value stored as its wrapping difference from the one before (the first from initial)
+    public static int EncodeDelta(ReadOnlySpan<uint> values, Span<byte> destination, uint initial = 0);
+    public static int DecodeDelta(ReadOnlySpan<byte> source, Span<uint> destination, uint initial = 0);
+}
+```
+
+A **bulk codec for spans of `uint`** in the Stream VByte format (Lemire, Kurz & Rupp, 2017). Each value takes one to four bytes, and the four 2-bit length codes of every group of four values sit together in a separate control byte, so the decoder never has to look at the data to find where a value ends. One control byte selects a 16-byte shuffle mask, and one `Vector128` byte shuffle puts four values in place, with no branch on the data.
+
+[`VarInt`](#varint-span-varint-codec) (LEB128) is the right tool for one length prefix or field tag. Its decoder cannot know where the next value starts until it has read every continuation bit of this one: a chain of dependent loads and a branch per byte that mispredicts whenever widths vary. For a *batch* of integers that chain is the whole cost, and the BCL has nothing better: `BinaryPrimitives` writes every value at full width, and `BinaryReader.Read7BitEncodedInt` is LEB128 over a stream.
+
+**Workloads:** posting lists and other sorted ID lists, batches of row or entity IDs, timestamp and offset columns, the integer payload of a cache entry or an RPC message, anything you write once and read many times.
+
+**Usage** — record the count yourself (the format does not store it), size the buffer, then encode and decode whole spans:
+
+```csharp
+using Celerity.Primitives;
+
+uint[] ids = { 3, 7, 7, 120, 4_000, 4_001, 70_000 };
+byte[] buffer = new byte[StreamVByte.GetMaxEncodedLength(ids.Length)];
+int written = StreamVByte.EncodeDelta(ids, buffer);     // 12 bytes, against 28 raw
+
+uint[] decoded = new uint[ids.Length];
+int read = StreamVByte.DecodeDelta(buffer.AsSpan(0, written), decoded);
+// decoded equals ids, read == written
+
+// A block on the wire: a VarInt count, then the block. Blocks can be concatenated and walked.
+byte[] frame = new byte[VarInt.MaxVarIntLength32 + StreamVByte.GetMaxEncodedLength(ids.Length)];
+VarInt.TryWriteVarInt(frame, (uint)ids.Length, out int prefix);
+int body = StreamVByte.EncodeDelta(ids, frame.AsSpan(prefix));
+```
+
+**Format.** For `count` values: `(count + 3) / 4` control bytes, then the data. Each value is stored little-endian in the fewest bytes that hold it (1 below 2^8, 2 below 2^16, 3 below 2^24, otherwise 4), and `length − 1` is its 2-bit code. Control byte `k` holds the codes of values `4k` to `4k + 3`, the first in its two lowest bits; unused codes in a final partial group are zero (and ignored on decode). The worst case, every value at four bytes, is 6.25% larger than the raw `uint[]`.
+
+**Delta coding.** `EncodeDelta` stores each value's difference from the one before, and `DecodeDelta` rebuilds the values with an in-register prefix sum. A sorted or slowly changing sequence turns into small differences that mostly take one byte. The arithmetic wraps, so any sequence round-trips; a step downwards costs four bytes rather than corrupting anything. To split one sequence into several blocks, pass each block's last value as the next block's `initial`.
+
+**Contract and special cases:**
+
+- **The count is the caller's.** `Decode` decodes exactly `destination.Length` values and returns how many bytes they occupied; bytes after the block are ignored, so a buffer of concatenated blocks can be passed whole. `GetStreamLength` returns a block's length from its control bytes alone, to skip it without decoding.
+- **Sizing.** A destination of `GetMaxEncodedLength(count)` always suffices. A shorter one is accepted when it holds the exact `GetEncodedLength` (or `GetEncodedLengthDelta`); anything shorter throws `ArgumentException` **before writing a byte**.
+- **Truncated input throws, nothing is half-written.** `Decode` and `DecodeDelta` validate that the source holds the control bytes and every data byte they describe before they write anything, and throw `ArgumentException` otherwise. No method reads or writes outside its spans. There is no checksum: a corrupted but long-enough block decodes to *some* values.
+- **Hardware.** On hosts with `Vector128` acceleration (x64 with SSSE3, Arm64 with AdvSimd) the decoders shuffle four values per step with `Vector128.ShuffleNative`; other hosts, and the last few values of every block, take a scalar loop that produces the same output. Encoding is scalar and branch-free: the length code is `Log2(x | 1) / 8`.
+- **`0` takes one byte;** `uint.MaxValue` takes four. The empty span encodes to zero bytes.
+- **Only `uint`.** Signed values can be mapped first with `VarInt.ZigZagEncode`; 64-bit values are out of scope.
+
+All methods are allocation-free (the two lookup tables, 4 KiB and 256 bytes, are built once per process) and AOT-safe.
+
+### The measured payoff
+
+Blocks of 32-bit values, measured with BenchmarkDotNet on an Apple M4 (.NET 10, `StreamVByteBenchmark`). `Decode` / `Encode` use values whose byte width (1 to 4) is drawn uniformly per value, so no branch predictor can learn them; `DecodeDelta` uses a sorted sequence with gaps below 300. Each invocation takes the next block from a pool of at least 2^19 values, so neither the predictor nor the cache replays a block. `VarInt` is the same LEB128 data through the span API; `BinaryReader` / `BinaryWriter` is the BCL's `7BitEncodedInt` over a `MemoryStream`.
+
+| Operation | Values | `BinaryReader`/`Writer` | `VarInt` | `StreamVByte` | vs `VarInt` |
+|---|---:|---:|---:|---:|---:|
+| Decode | 1,000 | 11.0 µs | 4.85 µs | **0.18 µs** | **26x** |
+| Decode | 100,000 | 1,121 µs | 507 µs | **14.3 µs** | **36x** |
+| DecodeDelta | 1,000 | 6.43 µs | 3.07 µs | **0.28 µs** | **11x** |
+| DecodeDelta | 100,000 | 625 µs | 324 µs | **27.1 µs** | **12x** |
+| Encode | 1,000 | 5.98 µs | 3.97 µs | **0.51 µs** | **7.8x** |
+| Encode | 100,000 | 606 µs | 421 µs | **51.4 µs** | **8.2x** |
+
+No arm allocates. On these inputs the encoding is also **smaller** than LEB128: about 2.75 bytes a value against 3.27 for the uniform widths (a value just past a byte boundary needs an extra LEB128 byte for its continuation bits), and 1.40 against 1.57 for the delta-coded gaps. On values that all sit below 128, LEB128 is one byte each and Stream VByte pays its quarter-byte of control on top, 25% more. The numbers are from one machine; x64 decodes through `PSHUFB` and is measured by the CI dashboard.
+
 ## CountDigits / Log10 (base-10 digit count)
 
 ```csharp

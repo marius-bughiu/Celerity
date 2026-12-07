@@ -4,6 +4,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **`StreamVByte`** (in `Celerity.Primitives`), a SIMD bulk codec for spans of `uint` in the Stream VByte format, with delta coding for sorted data. The BCL has no bulk integer codec; on an Apple M4 it decoded mixed-width values 26–36x faster than a `VarInt` (LEB128) loop and encoded them 8x faster, at a smaller size on those inputs. Truncated input throws before anything is written. Ships with tests, a CsCheck property, a fuzz target, a benchmark, dashboard cards, an AOT check and docs. Closes #692.
+
 ## [4.2.0] - 2026-12-06
 
 ### Added

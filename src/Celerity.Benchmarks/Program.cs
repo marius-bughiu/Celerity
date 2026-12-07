@@ -111,6 +111,7 @@ internal class Program
         typeof(StableSortBenchmark),
         typeof(StringKeyProbeBenchmark),
         typeof(SortedSpanBenchmark),
+        typeof(StreamVByteBenchmark),
         typeof(DDSketchBenchmark),
         typeof(ReservoirSamplerBenchmark),
         typeof(WeightedReservoirSamplerBenchmark),

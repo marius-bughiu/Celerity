@@ -53,6 +53,13 @@ jobs:
           DOTNET_EnableHWIntrinsic: 0
         run: dotnet test Celerity.Tests --no-build --configuration Release --filter "FullyQualifiedName~StringXxHash3HasherTests"
 
+      # StreamVByte decodes on Vector128 and keeps a scalar loop for hosts without SIMD acceleration; that
+      # loop also finishes every block, but only this run sends whole blocks down it.
+      - name: Test the StreamVByte scalar fallback
+        env:
+          DOTNET_EnableHWIntrinsic: 0
+        run: dotnet test Celerity.Tests --no-build --configuration Release --filter "FullyQualifiedName~StreamVByte"
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
