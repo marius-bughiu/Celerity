@@ -432,6 +432,23 @@ public class StreamVByteTests
         Assert.Equal("source", param);
     }
 
+    [Fact]
+    public void EmptySlices_ShouldNotCountAsOverlapping()
+    {
+        // An empty slice whose reference points inside the other buffer overlaps nothing (#693 review).
+        uint[] storage = MixedWidths(8, seed: 9);
+        Span<byte> bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(storage.AsSpan());
+
+        Assert.Equal(0, StreamVByte.Encode(storage.AsSpan(0, 0), System.Runtime.InteropServices.MemoryMarshal.AsBytes(storage.AsSpan())));
+        Assert.Equal(0, StreamVByte.EncodeDelta(storage.AsSpan(2, 0), System.Runtime.InteropServices.MemoryMarshal.AsBytes(storage.AsSpan())));
+        Assert.Equal(0, StreamVByte.Decode(System.Runtime.InteropServices.MemoryMarshal.AsBytes(storage.AsSpan()), storage.AsSpan(0, 0)));
+        Assert.Equal(0, StreamVByte.DecodeDelta(System.Runtime.InteropServices.MemoryMarshal.AsBytes(storage.AsSpan()), storage.AsSpan(3, 0)));
+
+        // And the other way round: an empty byte span inside the uints.
+        Assert.Equal(0, StreamVByte.Decode(bytes.Slice(4, 0), Span<uint>.Empty));
+        Assert.Throws<ArgumentException>(() => StreamVByte.Encode(storage.AsSpan(0, 1), System.Runtime.InteropServices.MemoryMarshal.AsBytes(storage.AsSpan()).Slice(2, 0)));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────
 
     internal static void AssertRoundTrip(uint[] values)

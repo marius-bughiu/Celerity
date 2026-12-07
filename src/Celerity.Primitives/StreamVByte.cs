@@ -352,6 +352,10 @@ public static class StreamVByte
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool Overlap(ref byte first, nuint firstLength, ref byte second, nuint secondLength)
     {
+        // An empty range overlaps nothing, wherever its reference points (MemoryExtensions.Overlaps checks this first).
+        if (firstLength == 0 || secondLength == 0)
+            return false;
+
         nint offset = Unsafe.ByteOffset(ref first, ref second);
         return (nuint)offset < firstLength || (nuint)(-offset) < secondLength;
     }
