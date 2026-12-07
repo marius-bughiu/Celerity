@@ -1287,7 +1287,7 @@ Timers thread through one flat entry array as intrusive lists, so there is no ob
 
 - `BloomFilter<T, THasher>` — **probabilistic** membership: bit-array storage, **no false negatives**, tunable false-positive rate, a fraction of a `HashSet<T>`'s memory. Add-and-test only.
 - `CuckooFilter<T, THasher>` — **probabilistic** membership that **supports deletion**: fingerprint buckets, **no false negatives**, tunable false-positive rate, ≤2 cache lines per lookup. The Bloom filter you can `Remove` from.
-- `XorFilter<T, THasher>` — **probabilistic** membership that is **build-once & immutable**: ~9.84 bits/element (smaller than a Bloom filter at the same rate), three probes + two XORs per lookup (branch-free). The smallest, fastest-to-query filter for a fixed element set.
+- `XorFilter<T, THasher>` — **probabilistic** membership that is **build-once & immutable**: ~9.84 bits/element (smaller than a Bloom filter at the same rate), three probes + two XORs per lookup (branch-free). The smallest filter for a fixed set of fewer than about twenty thousand elements.
 - `BinaryFuseFilter<T, THasher>` — `XorFilter`'s **build-once successor**: the same 8-bit fingerprint and three-read lookup, with each element's slots in three consecutive segments, so a large set costs **~9.0 bits/element instead of ~9.84** (8% less at a million), and lookups ran about 1.34x faster than `XorFilter`'s. Below about twenty thousand elements it is the *larger* of the two, so pick `XorFilter` there.
 - `MinimalPerfectHash<T, THasher>` — a **build-once key → slot index that stores no keys**: each key of a fixed set gets its own index in `[0, n)` for about **3.7 bits per key**, against roughly 60 bytes per key for a `FrozenDictionary<TKey, int>` (130x less retained memory at a million string keys). It does not answer membership: a key outside the set gets `-1` or another key's index, so store the keys alongside when that matters. The trade is lookup time: 1.43x the frozen dictionary's at a million keys, 2.4x at 100,000 and 5.3x at 1,000. It builds 4–12x faster.
 - `BitSet` — dense, **exact** bit vector in 64-bit words: `O(n/64)` hardware popcount (`Count`) and SIMD bulk `And`/`Or`/`Xor`/`Not`. A faster, count-aware `BitArray`.
@@ -1323,7 +1323,7 @@ recent.Remove(42);                      // Bloom cannot do this
 Console.WriteLine(recent.Contains(42)); // False
 ```
 
-`XorFilter` is the **build-once, immutable** membership filter — the smallest and fastest to query. You hand the whole element set to the constructor (there is no `Add`/`Remove`); in return it packs to ~9.84 bits/element (smaller than a Bloom filter at the same ~0.4% rate) and every `Contains` is exactly three probes and two XORs, with no probe loop or data-dependent branch. Use it for a *fixed* set — static allow/deny lists, a precomputed membership gate in front of an expensive exact lookup.
+`XorFilter` is a **build-once, immutable** membership filter, and the smallest one for a set of fewer than about twenty thousand elements. You hand the whole element set to the constructor (there is no `Add`/`Remove`); in return it packs to ~9.84 bits/element (smaller than a Bloom filter at the same ~0.4% rate) and every `Contains` is exactly three probes and two XORs, with no probe loop or data-dependent branch. Use it for a *fixed* set — static allow/deny lists, a precomputed membership gate in front of an expensive exact lookup.
 
 ```csharp
 var known = new XorFilter<string, StringXxHash3Hasher>(issuedApiKeys); // built once, then read-only
