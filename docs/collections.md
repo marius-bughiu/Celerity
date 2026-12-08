@@ -347,7 +347,7 @@ free.TryGetLowerBound(1_000, out int near);         // the first free slot at or
 free.Add(slot);                                     // give it back
 ```
 
-`CompressedIntSet` is the **exact, compressed** integer set — the huge-and-sparse shape none of the above serves. It splits the 32-bit value space into 65,536-value chunks and stores each chunk as a sorted `ushort[]` or a 1024-word bitmap by density, with a third run-length form for clustered data that `Optimize()` and `AddRange` produce. Set algebra then works *inside* a chunk (a sorted merge, or one ANDed word per 64 values) instead of one hash probe per element, and a chunk neither side populates is skipped with a **single comparison** — so intersecting two posting lists costs the number of populated chunks, not the number of elements. Memory lands ~10x below `HashSet<int>` for sparse data and far lower for dense or clustered data, and enumeration is **in ascending signed order**, which `HashSet<int>` does not offer. Two honest caveats: point lookups are still faster in a hash table, and there is **no portable Roaring format** — Celerity ships no serializers, so this is an in-process structure, not Lucene / Druid / Spark interop. Compression is explicit: `Optimize()` is what produces the run form, after the data has settled.
+`CompressedIntSet` is the **exact, compressed** integer set — the huge-and-sparse shape none of the above serves. It splits the 32-bit value space into 65,536-value chunks and stores each chunk as a sorted `ushort[]` or a 1024-word bitmap by density, with a third run-length form for clustered data that `Optimize()` and `AddRange` produce. Set algebra then works *inside* a chunk (a sorted merge, or one ANDed word per 64 values) instead of one hash probe per element, and a chunk neither side populates is skipped with a **single comparison** — so intersecting two posting lists costs the number of populated chunks, not the number of elements. Memory lands ~10x below `HashSet<int>` for sparse data and far lower for dense or clustered data, and enumeration is **in ascending signed order**, which `HashSet<int>` does not offer. Two honest caveats: point lookups are still faster in a hash table, and there is **no portable Roaring format** — Celerity ships no serializer for `CompressedIntSet`, so this is an in-process structure, not Lucene / Druid / Spark interop. Compression is explicit: `Optimize()` is what produces the run form, after the data has settled.
 
 ```csharp
 var termA = new CompressedIntSet(PostingsFor("celerity"));      // ~1M ids over ~100M docs
@@ -943,6 +943,7 @@ The values are coordinate-compressed, so the cost follows the number of *distinc
 - `KdTree<TValue>` — a build-once **2-D spatial index**: *which point is nearest to this one*, *which lie within this radius*, *which lie inside this box*, without measuring every point. .NET ships **no spatial index of any kind** — no k-d tree, no quadtree, no R-tree — so the alternative is an array and a loop over all of it. The nearest, predicate, count and copy tiers allocate nothing (the k-nearest search heaps inside your own buffer), and the whole structure is one interleaved coordinate array plus the payloads, with no per-point node. Nearest store or driver, viewport culling, collision broadphase, k-means / DBSCAN neighbour queries. The ratio tracks **selectivity**, and a hand-rolled sorted scan is a much closer baseline than the naive one — see [Spatial index](benchmarks.md#spatial-index).
 - `SpatialGrid<TValue>` — the **mutable** counterpart: constant-time **`Move`** and `Remove` (and amortized-constant `Add`) addressed by a handle, plus radius, rectangle and nearest queries that touch only the cells they cover. `KdTree` is build-once and its own docs say rebuilding it per frame costs more than the queries save, which leaves the commonest spatial workload unanswered — entities, couriers, cursors, particles and agents all move every tick and all ask *what is near me* every tick. The baseline is not a strawman (a `Dictionary<(int, int), List<T>>` bucketed grid is what a competent developer writes), and a populated grid here is three flat arrays — cell heads, entry records, payloads — with no per-cell or per-entry object. **5.0x** that hand-roll on a frame of 100,000 entities, measured on .NET 8 — but everything gained is *per cell*, not per point, so the margin shrinks as cells fill and **reverses on clustered data**. One CI run on .NET 10 reads 2.3x at that density and already has the hand-roll ahead at ten points per cell; see [Moving points](benchmarks.md#moving-points).
 - `RTree<TValue>` — a build-once **2-D extent index**: *which of these boxes overlap this box*, *which contain this point*, without testing every box. `KdTree` cannot stand in — a box can overlap the query while its centre sits far outside it — and .NET ships nothing for extents either: `System.Drawing` has a `Rectangle` with an `IntersectsWith` and no index over a *collection* of them. The boxes are permuted by **STR (Sort-Tile-Recursive) packing** with a fixed-fanout tree laid over them implicitly, so there are no per-node objects and no child pointers; the predicate, count and copy tiers allocate nothing. Collision broadphase for bodies with a size, map label placement, canvas hit-testing, viewport culling, spatial joins. The standard advice that it only earns its keep when extents vary by orders of magnitude, and that uniform ones belong to a bucketed grid, is measured against a grid arm rather than repeated — and does not survive: the margin is *widest* on uniform extents, and mutability rather than shape is the reason to prefer a grid. See [Extent index](benchmarks.md#extent-index).
+- `HnswIndex<TValue, TDistance>` — **approximate nearest-neighbour search over high-dimensional vectors** (embeddings, feature vectors, fingerprints): *which stored vectors are nearest to this one*, after visiting several hundred of them instead of all. It is a Hierarchical Navigable Small World graph, the index behind most vector databases; .NET has none at any dimension, and a k-d tree stops pruning past a dozen or so, so the alternative is the exact scan. At 100,000 64-dimensional vectors a 10-nearest query is **15.5x** faster than that scan and returns about **99%** of the true neighbours at the default width. The metric is a struct (`SquaredEuclideanDistance`, `CosineDistance`, or `DotProductDistance` for unit embeddings). Approximate, append-only, and slower than the scan below a few thousand vectors.
 - `IntervalTree<TKey, TValue>` — a **build-once index over half-open `[start, end)` ranges** answering *which ranges cover this point* and *which overlap this window* in time that tracks the matches found rather than the intervals stored (`O(log n + k)` when they cluster, `O(min(n, (k + 1) log n))` when scattered, `O(n)` worst case once zero-length intervals are stored). The BCL has no interval structure at all, so the alternative is a `List<T>` scanned per query; sorting it by start lets the scan stop at the upper bound but not skip the front, since a range beginning far to the left can still cover the point, so it stays linear (both baselines are benchmarked). Booking- and scheduling-conflict checks, IP-range lookup, effective-dated pricing, "which trace spans were live at *t*". The whole structure is four flat arrays with no per-interval node, every query shape shares one traversal specialized per `struct` visitor, and the predicate / count / copy tiers allocate nothing.
 - `RangeMap<TKey, TValue>` — a **mutable map from disjoint half-open ranges** of keys to values: the coalescing interval map `IntervalTree` is not. Assigning a value to `[start, end)` overwrites whatever was there, splitting any range that straddles either edge, and ranges left adjacent with equal values merge, so the map always holds the maximal runs. The BCL has nothing for it; the alternative is a `List<T>` kept sorted by start, which binary-searches a lookup well but memmoves its tail on every assignment. Keyspace and IP-range ownership edited as shards move, an allocator's used-versus-free map, effective-dated configuration edited in place, style runs. A B-tree keyed by each range's end, so a lookup is one descent and an assignment `O((k + 1) log n)` for the `k` ranges it overwrites.
 
@@ -1026,6 +1027,26 @@ Console.WriteLine(features.ContainsAtPoint(-3.19, 55.95));             // True
 
 Edges are closed, so boxes meeting at an edge or a corner do overlap and a point on an edge is inside — which is also what makes a point query an overlap query against a degenerate box.
 
+#### The nearest vectors to this one — HnswIndex
+
+`HnswIndex<TValue, TDistance>` answers *which stored vectors are nearest to this query* in high dimensions, where a k-d tree no longer prunes. It is approximate: raise `EfSearch` for recall, lower it for speed. `Add` returns a dense id, and a match carries the id, the distance and the value.
+
+```csharp
+// 384-dimensional sentence embeddings, normalised to unit length, so DotProductDistance is the cosine distance.
+var index = new HnswIndex<string, DotProductDistance>(dimension: 384);
+foreach (var (passage, embedding) in corpus)
+    index.Add(embedding, passage);
+
+foreach (HnswMatch<string> match in index.Search(Embed("how do I rotate a log file?"), 3))
+    Console.WriteLine($"{1 - match.Distance:F2}  {match.Value}"); // similarity, passage — nearest first
+
+// On a hot path, search into a reused buffer: no result array per query.
+var buffer = new HnswMatch<string>[10];
+int found = index.Search(Embed("disk full"), buffer);
+```
+
+Below a few thousand vectors the exact scan is faster and exact, so measure before reaching for it there; for two-dimensional points, `KdTree` answers exactly.
+
 #### Which ranges cover this point / overlap this window — IntervalTree
 
 `IntervalTree<TKey, TValue>` is a build-once index over half-open `[start, end)` ranges. .NET ships nothing for this — no interval tree, no interval map, no range-overlap query anywhere in `System.Collections` — so the alternative is a `List<T>` filtered per query. Sorting that list by start lets the scan stop once a start passes the query, but it cannot skip the front (a range beginning far to the left can still cover the point), so it stays linear; both baselines are benchmarked.
@@ -1081,6 +1102,8 @@ A write that changes nothing — assigning a value a single range already holds,
 
 - `CompressedGraph` — a build-once **graph**, stored compressed sparse row (CSR): two flat `int[]`, so a vertex's neighbours are a `ReadOnlySpan<int>` slice of one contiguous array rather than a heap object of their own. .NET ships no graph, no adjacency list and no traversal of any kind, so the idiom is `Dictionary<int, List<int>>` — or `List<int>[]` once you notice the ids are dense — and both are benchmarked. Dependency and build ordering, package and module resolution, link and follower graphs, reachability and impact analysis. Neighbour iteration, breadth-first traversal, `Reverse()` (the transpose, `O(V + E)`, which the adjacency map has to rebuild list by list) and a topological order, with the destination buffer doubling as the traversal queue so a repeated walk allocates nothing once the `ArrayPool` it borrows its visited set from is warm. **Not a speed win over a hand-roll you write carefully**, and the benchmark says so: against an `int[][]` sized exactly and filled in vertex order, the traversal and the build are both within about 1.2x at 100k vertices — a wash — and both *lose* at 1k. What survives is the **transpose (2.5–3.0x)**, a **1.8x smaller footprint**, and not writing or maintaining the traversal, Kahn's algorithm, the transpose and the sorted-target invariant. Against the idiomatic `Dictionary<int, List<int>>` the same arms are 2.5–2.6x, 3.1–3.8x and 3.6x less memory.
 
+- `AncestryIndex` — a build-once index over a **rooted forest** given as a parent array: an org chart, a category taxonomy, a folder tree, a first-parent commit chain. .NET ships no tree type, so the idiom is an `int[]` of parents and a loop that climbs it, paying the tree's depth in dependent loads per query. This answers *is `a` above `b`?*, the lowest common ancestor and the distance between two nodes in `O(1)`, the ancestor `k` levels up in `O(log n)`, and returns a subtree as a `ReadOnlySpan<int>` slice. Against the parent walk given a precomputed depth array, `IsAncestor` measured 4.3–4.6x and the common ancestor on a deep tree 12.6x at 1,000 nodes and about 2,700x at 100,000 (Apple M4). **On a shallow tree the LCA gain is small** — a tie at 1,000 nodes, 1.75x at 100,000 — and the build costs 5.7–7.4x the depth array, so it pays off on a hierarchy that is queried far more often than it changes. About 41–45 bytes per node; immutable.
+
 ### Examples
 
 #### Walk a graph, or resolve a dependency order — CompressedGraph
@@ -1117,6 +1140,32 @@ int count = builds.CopyBreadthFirstOrder(0, reached);   // 0 1 3 4
 ```
 
 Vertices are dense ids in `[0, VertexCount)`, so per-vertex payload goes in an array of your own indexed the same way. Duplicate edges collapse, self-loops are kept, and an undirected graph is built by supplying each edge in both directions. The graph is immutable, so adding an edge means building a new one.
+
+#### Ask who is above whom in a hierarchy — AncestryIndex
+
+`AncestryIndex` takes the parent array a hierarchy already is — `parents[i]` is node `i`'s parent, `-1` for a root — and answers ancestry questions without climbing it. Ids are dense; map string or GUID keys to `[0, n)` once, alongside the array.
+
+```csharp
+// An org chart: 0 is the CEO; 1 and 2 report to 0; 3 and 4 to 1; 5 to 2.
+var org = new AncestryIndex(new[] { -1, 0, 0, 1, 1, 2 });
+
+org.IsAncestor(1, 4);              // true  — 1 manages 4, directly or not
+org.LowestCommonAncestor(3, 5);    // 0     — the first manager both report up to
+org.Distance(3, 5);                // 4     — edges on the path between them
+org.GetAncestor(4, 2);             // 0     — two levels up
+org.GetSubtree(1).ToArray();       // [1, 3, 4] — everyone under 1, no traversal
+
+// Subtree totals: lay a per-node value out in preorder once, then any subtree is a range.
+int[] cost = { 10, 20, 30, 40, 50, 60 };
+long[] prefix = new long[org.Count + 1];
+for (int i = 0; i < org.Count; i++)
+    prefix[i + 1] = prefix[i] + cost[org.Preorder[i]];
+
+int start = org.GetPreorderIndex(1);
+long underOne = prefix[start + org.GetSubtreeSize(1)] - prefix[start];   // 110
+```
+
+Ancestry is inclusive (a node is its own ancestor), nodes in different trees of a forest have no common ancestor (`-1`), and the index is immutable — a reorganized hierarchy means building a new one.
 
 ## Text
 
@@ -1259,16 +1308,21 @@ Timers thread through one flat entry array as intrusive lists, so there is no ob
 
 - `BloomFilter<T, THasher>` — **probabilistic** membership: bit-array storage, **no false negatives**, tunable false-positive rate, a fraction of a `HashSet<T>`'s memory. Add-and-test only.
 - `CuckooFilter<T, THasher>` — **probabilistic** membership that **supports deletion**: fingerprint buckets, **no false negatives**, tunable false-positive rate, ≤2 cache lines per lookup. The Bloom filter you can `Remove` from.
-- `XorFilter<T, THasher>` — **probabilistic** membership that is **build-once & immutable**: ~9.84 bits/element (smaller than a Bloom filter at the same rate), three probes + two XORs per lookup (branch-free). The smallest, fastest-to-query filter for a fixed element set.
+- `XorFilter<T, THasher>` — **probabilistic** membership that is **build-once & immutable**: ~9.84 bits/element (smaller than a Bloom filter at the same rate), three probes + two XORs per lookup (branch-free). The smallest filter for a fixed set of fewer than about twenty thousand elements.
+- `BinaryFuseFilter<T, THasher>` — `XorFilter`'s **build-once successor**: the same 8-bit fingerprint and three-read lookup, with each element's slots in three consecutive segments, so a large set costs **~9.0 bits/element instead of ~9.84** (8% less at a million), and lookups ran about 1.34x faster than `XorFilter`'s. Below about twenty thousand elements it is the *larger* of the two, so pick `XorFilter` there.
+- `RangeFilter` — a **build-once range filter** over 64-bit keys: "may any key lie in `[a, b]`?" with **no false negatives** and a false-positive rate bounded for every query, including ranges that start right after a stored key. About `log2(L / ε) + 4` bits a key — ~16 at ranges of 64 values and 1%, **4× smaller than the sorted `ulong[]`** it stands in for — and exact when the keys sit close enough together. Queries cost 2–5× a binary search of that array. The point filters cannot answer a range at all.
 - `MinimalPerfectHash<T, THasher>` — a **build-once key → slot index that stores no keys**: each key of a fixed set gets its own index in `[0, n)` for about **3.7 bits per key**, against roughly 60 bytes per key for a `FrozenDictionary<TKey, int>` (130x less retained memory at a million string keys). It does not answer membership: a key outside the set gets `-1` or another key's index, so store the keys alongside when that matters. The trade is lookup time: 1.43x the frozen dictionary's at a million keys, 2.4x at 100,000 and 5.3x at 1,000. It builds 4–12x faster.
 - `BitSet` — dense, **exact** bit vector in 64-bit words: `O(n/64)` hardware popcount (`Count`) and SIMD bulk `And`/`Or`/`Xor`/`Not`. A faster, count-aware `BitArray`.
 - `BitPackedArray` — a **fixed-width packed integer array**: every element stored in exactly `w` bits (1 to 64), end to end in 64-bit words, with `O(1)` branch-free reads and in-place writes. A million 20-bit codes take **2.5 MB instead of an `int[]`'s 4 MB** (1.6× smaller); reads cost ~1.6–1.7× and writes ~2× the array's. Values wider than `w` are rejected, not truncated. .NET's only sub-byte storage is `BitArray` (one bit per element) and `BitVector32` (a few fields in one 32-bit integer).
 - `RankSelectBitVector` — **immutable** succinct index over a dense bit vector: `Rank(i)` (set bits below `i`) in `O(1)` and `Select(k)` (position of the `k`-th set bit) in `O(log n)`, for 25% space over the bits. The BCL has no rank or select anywhere, so the baseline is a hand-rolled `O(i/64)` popcount loop. **Build-once** — any mutation means rebuilding the index, so keep mutating vectors in `BitSet` and snapshot once they settle.
 - `EliasFanoSequence` — an **immutable, compressed sorted sequence** of non-negative `long` values (posting lists, record and byte offsets, monotone timestamps) in about `floor(log2(u / n)) + 4` bits a value, select indexes included: **6.3× smaller than the `long[]`** on offsets spaced ~100 apart, with random access and a lower-bound query (`CountLessThan`, `TryGetLowerBound`) that is **1.78× faster than `Array.BinarySearch`** at a million values. The price is reading: a random `this[i]` is ~12.7× the array's, and a sequential pass ~4.6×. The BCL has no compressed integer sequence of any kind.
+- `CompressedTimeSeries` — an **append-only, compressed `(timestamp, double)` series** for metric samples held in memory: Gorilla's delta-of-delta timestamps and XORed values, plus Elf-style decimal erasure so a value like `50.3` does not pay for its binary noise. A tenths gauge sampled every second takes **9.7 bits a point, 13.2× less than a `List<(long, double)>`**, and every value round-trips bit for bit. A block index lets `GetRange(from, to)` start decoding near the window. The price is reading: a full pass is ~13× the list's, and there is no random access by position. The BCL has no compressed numeric sequence.
 - `HyperLogLog<T, THasher>` — **probabilistic** cardinality estimator: counts *distinct* elements from a fixed ~16&#160;KB of registers (~0.8% error), never growing with the data. Mergeable.
 - `SlidingHyperLogLog<T, THasher>` — **probabilistic** distinct count over a **time window** ("unique users in the last 5 minutes"): `Add(item, timestamp)`, then `EstimateCardinality(since)` for any window chosen at query time, from a fixed ~1.7&#160;MB (~1.6% error). Out-of-order adds, exact merges, and bit-for-bit HyperLogLog's answer over the in-window elements.
 - `MinHashSketch<T, THasher>` — **probabilistic** similarity sketch: estimates the *Jaccard similarity* of two sets from a fixed 2&#160;KB per set (standard error up to ~0.031 for large sets; not a hard bound), comparing in `O(registers)` however large the sets are. Mergeable.
 - `MinHashLshIndex<TKey, T, THasher>` — **probabilistic near-duplicate search** over stored `MinHashSketch`es: banded locality-sensitive hashing returns the keys whose sets are *likely* similar to a query, with query work driven by matching band hits and their sorting. In the planted near-duplicate benchmark it was thousands of times faster than scanning 100,000 sketches with `EstimateJaccard`; larger matching buckets increase work. Candidates are approximate in both directions, so measure recall on your data and verify the ones you act on.
+- `ThetaSketch<T, THasher>` — **probabilistic distinct count with set expressions**: counts distinct elements exactly up to 6,144 at the default precision, then samples them in at most 64&#160;KB (~1.6% error), and — unlike `HyperLogLog` — estimates **intersections and differences** of two sets (`|A ∩ B|`, `|A \ B|`) from compact snapshots, with confidence bounds. Mergeable.
+- `InvertibleBloomFilter` — **set reconciliation** over `ulong` keys: two sides each build a table sized for how much their sets *differ*, one sends it (a compact little-endian wire format), and subtracting and decoding lists every key only one side holds — about 30 bytes a differing key plus a fixed ~660, however large the sets. Decodes the whole difference or reports failure; never a partial list, and a wrong one only on a 2^-64 check-hash collision, a crafted filter, a key added twice to one side, or a key removed from a side that did not hold it.
 - `CountMinSketch<T, THasher>` — **probabilistic** frequency estimator: estimates per-element counts from a fixed grid, **never underestimating** (overestimate bounded by `epsilon · TotalCount`). Mergeable.
 - `TopKSketch<T, THasher>` — **probabilistic** top-k / heavy-hitters sketch (Space-Saving): reports a stream's most frequent elements from a fixed `k` monitors in `O(k)` memory, **never underestimating** and never missing a hitter above `TotalCount / k`.
 
@@ -1293,12 +1347,28 @@ recent.Remove(42);                      // Bloom cannot do this
 Console.WriteLine(recent.Contains(42)); // False
 ```
 
-`XorFilter` is the **build-once, immutable** membership filter — the smallest and fastest to query. You hand the whole element set to the constructor (there is no `Add`/`Remove`); in return it packs to ~9.84 bits/element (smaller than a Bloom filter at the same ~0.4% rate) and every `Contains` is exactly three probes and two XORs, with no probe loop or data-dependent branch. Use it for a *fixed* set — static allow/deny lists, a precomputed membership gate in front of an expensive exact lookup.
+`XorFilter` is a **build-once, immutable** membership filter, and the smallest one for a set of fewer than about twenty thousand elements. You hand the whole element set to the constructor (there is no `Add`/`Remove`); in return it packs to ~9.84 bits/element (smaller than a Bloom filter at the same ~0.4% rate) and every `Contains` is exactly three probes and two XORs, with no probe loop or data-dependent branch. Use it for a *fixed* set — static allow/deny lists, a precomputed membership gate in front of an expensive exact lookup.
 
 ```csharp
 var known = new XorFilter<string, StringXxHash3Hasher>(issuedApiKeys); // built once, then read-only
 Console.WriteLine(known.Contains("key-abc")); // True if issued (or a ~0.4% false positive)
 Console.WriteLine(known.Contains("key-zzz")); // False (no false negatives)
+```
+
+`BinaryFuseFilter` is the same build-once filter laid out for large sets: each element's three slots sit in consecutive segments of the store, which lets the peel converge with fewer spare slots — ~9.0 bits/element at a million elements against `XorFilter`'s ~9.84 — and lookups ran about 1.34x faster on an Apple M4. Building costs about the same as an `XorFilter`. The slot factor rises as the set shrinks, so below about twenty thousand elements `XorFilter` is the smaller one.
+
+```csharp
+var blocked = new BinaryFuseFilter<string, StringXxHash3Hasher>(tenMillionUrls); // ~11 MB, read-only
+Console.WriteLine(blocked.Contains("https://bad.example/")); // True if listed (or a ~0.4% false positive)
+Console.WriteLine(blocked.BitsPerElement);                   // ≈ 9.0
+```
+
+`RangeFilter` is the filter for **range** questions over a fixed set of 64-bit keys: "does this sorted segment hold any key between 1,000 and 1,063?", asked before paying for the scan. Tune it with the longest range you will ask about (`L`) and the false-positive rate on a range that long (`ε`); shorter ranges do better, in proportion. It never returns a false negative, and when the keys are dense enough to store exactly it says so (`IsExact`) and answers every range exactly.
+
+```csharp
+var filter = new RangeFilter(segmentKeys, maxRangeLength: 64, falsePositiveRate: 0.01); // ~16 bits a key
+if (filter.MayContainRange(1_000, 1_063))
+    ScanSegment(1_000, 1_063);              // a false answer is always right; a true one is checked
 ```
 
 `MinimalPerfectHash` gives each key of a **fixed** set its own slot in `[0, n)` without storing the keys, so a dense value array can stand in for a dictionary at about half a byte of index per key. The catch is that a key outside the set still gets an answer (`-1` or another key's slot), so keep the keys at their slots and compare when non-members can be asked about.
@@ -1349,6 +1419,30 @@ foreach (string url in index.Query(page))
     Console.WriteLine(url); // likely ≥ 0.8 similar; check with EstimateJaccard before acting
 ```
 
+`ThetaSketch` counts distinct elements like `HyperLogLog` does, but keeps a *sample* of the hash values rather than register maxima, so two sketches can be **intersected and differenced**: freeze each with `Compact()` and combine them with `CompactThetaSketch.Intersect`, `Except` and `Union`. Each result reports an estimate and a confidence interval; an intersection that is a small share of the union is estimated from few sampled values, so read the bounds. Below about 6,000 distinct elements (at the default precision) every answer is exact.
+
+```csharp
+var sawPricing = new ThetaSketch<long, Int64Murmur3Hasher>(pricingVisitorIds).Compact();
+var signedUp = new ThetaSketch<long, Int64Murmur3Hasher>(signupUserIds).Compact();
+var both = CompactThetaSketch<long, Int64Murmur3Hasher>.Intersect(sawPricing, signedUp);
+// Users in both sets; the sketches keep no order, so this is not "signed up after pricing".
+Console.WriteLine($"{both.EstimateCardinality():F0} ({both.GetLowerBound(2):F0}–{both.GetUpperBound(2):F0})");
+```
+
+`InvertibleBloomFilter` finds **which keys two remote sets differ by** without either side sending its set. Size the table for the difference you expect (`RecommendedCellCount`), not for the sets; one side sends its filter, the other subtracts its own and decodes. A table too small for the actual difference fails to decode rather than answering wrongly, so rebuild both sides larger and retry.
+
+```csharp
+int cells = InvertibleBloomFilter.RecommendedCellCount(expectedDifference: 100);
+byte[] wire = new InvertibleBloomFilter(replicaIds, cells).ToArray(); // ~3.7 KB for any set size
+
+var mine = new InvertibleBloomFilter(localIds, cells);
+mine.Subtract(InvertibleBloomFilter.ReadFrom(wire));
+var missingThere = new List<ulong>();
+var missingHere = new List<ulong>();
+if (!mine.TryDecode(missingThere, missingHere))
+    Console.WriteLine("difference larger than expected: retry with a bigger table");
+```
+
 `CountMinSketch` estimates **per-element frequencies** from a fixed grid of counters that never grows with the distinct-key count, and **never underestimates** (overestimate bounded by `epsilon · TotalCount`). Add-and-estimate only; `epsilon` / `delta` set the trade-off; merge equally-sized sketches with `UnionWith`.
 
 ```csharp
@@ -1389,6 +1483,15 @@ long start = offsets[123_456];                        // where record 123,456 st
 // Which record holds this byte: the last one starting at or before it. (byteOffset + 1 would wrap at
 // long.MaxValue, where every record starts at or before the byte.)
 int record = byteOffset == long.MaxValue ? offsets.Count - 1 : offsets.CountLessThan(byteOffset + 1) - 1;
+```
+
+`CompressedTimeSeries` is for **metric samples you keep in memory**: a timestamp and a `double` per sample, appended in time order. Regular intervals cost a bit a timestamp, an unchanged value a bit, and a changed decimal only the bits that differ once its binary noise is erased, so an hour of a per-second tenths gauge takes about 4 KB instead of a list's 57.6 KB. Reading decodes, at ~13× a list's cost per point, so keep the list when the samples are read far more than they are kept. See [the API reference](api/collections.md#compressedtimeseries).
+
+```csharp
+var cpu = new CompressedTimeSeries();
+cpu.Append(timestamp, percent);                            // timestamps must not go backwards
+foreach ((long t, double value) in cpu.GetRange(from, to)) // decodes from the block before `from`
+    Plot(t, value);
 ```
 
 `BitPackedArray` is for integers that are **not sorted** but have a known range below a primitive width: dictionary-encoded column codes, quantized features, ids below `2^w`. Each element takes exactly `w` bits, so a million 20-bit values take 2.5 MB rather than an `int[]`'s 4 MB, and every element is still read and written in place in `O(1)` — at about 1.6–1.7× the array's cost per read and 2× per write. A value wider than `w` throws instead of being silently truncated.

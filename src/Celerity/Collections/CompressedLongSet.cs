@@ -41,7 +41,7 @@ namespace Celerity.Collections;
 /// <para>
 /// <b>Not a Roaring codec, and no serialization.</b> As with <see cref="CompressedIntSet"/>, the
 /// layout is Roaring-shaped (the flat-index counterpart of Roaring's 64-bit variants), but the type
-/// cannot read or write the portable Roaring format; Celerity does not ship serializers.
+/// cannot read or write the portable Roaring format; Celerity ships no serializer for this type.
 /// </para>
 /// <para>
 /// <b>Enumeration is in ascending signed order.</b> Chunk keys are derived from the value with its

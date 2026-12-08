@@ -6,10 +6,11 @@ namespace Celerity.Tests.Collections;
 /// <summary>
 /// Deterministic, seeded differential coverage for the probabilistic types' <c>UnionWith</c>
 /// merge — the least-exercised correctness path, which touches the raw bit/counter/register
-/// state directly rather than going through <c>Add</c>. Each test drives two independently
-/// seeded random streams into two equally-parameterised filters, merges them, and asserts the
-/// type's defining invariant survives the merge: a merged filter must report everything either
-/// operand held, exactly as a single filter fed both streams would. The nightly
+/// state directly rather than going through <c>Add</c> — and for <c>InvertibleBloomFilter</c>'s
+/// <c>Subtract</c>. Each test drives two seeded random streams into two equally-parameterised
+/// filters (the <c>ThetaSketch</c> pair may differ in precision), merges them, and asserts the
+/// type's defining invariant survives the merge: a merged Bloom filter, for example, must report
+/// everything either operand held, exactly as a single filter fed both streams would. The nightly
 /// <c>Celerity.Fuzz</c> soak runs the same cases at scale; these fixed-seed mirrors run on every
 /// CI build so a merge regression is caught before it reaches the soak.
 /// </summary>
@@ -166,6 +167,38 @@ public class SketchMergeDifferentialTests
         }
     }
 
+    // Theta: a merge lowers the threshold to the smaller of the two and keeps every value of either
+    // operand at or below it, trimming to k with a rebuild — so the merged sketch holds exactly the
+    // values the union of the two compact snapshots holds below its threshold, and counts the
+    // union exactly while it is not sampling. A 64-value domain at k = 16 samples routinely.
+    [Fact]
+    public void ThetaSketch_UnionWith_KeepsEveryValueBelowTheMergedThreshold()
+    {
+        for (int seed = 0; seed < Seeds; seed++)
+        {
+            var rng = new Random(seed);
+            var a = new ThetaSketch<int, Int32Murmur3Hasher>(4);
+            var b = new ThetaSketch<int, Int32Murmur3Hasher>(rng.Next(4, 6));
+            var union = new HashSet<int>();
+
+            int opsA = OpCount(rng);
+            for (int i = 0; i < opsA; i++) { int k = rng.Next(-32, 32); a.Add(k); union.Add(k); }
+            int opsB = OpCount(rng);
+            for (int i = 0; i < opsB; i++) { int k = rng.Next(-32, 32); b.Add(k); union.Add(k); }
+
+            CompactThetaSketch<int, Int32Murmur3Hasher> expected = CompactThetaSketch<int, Int32Murmur3Hasher>.Union(a.Compact(), b.Compact());
+            a.UnionWith(b);
+            CompactThetaSketch<int, Int32Murmur3Hasher> merged = a.Compact();
+
+            Assert.True(CompactThetaSketch<int, Int32Murmur3Hasher>.Except(merged, expected).RetainedCount == 0,
+                $"seed {seed}: merged sketch holds a value neither operand did");
+            Assert.True(CompactThetaSketch<int, Int32Murmur3Hasher>.Except(expected, merged).RetainedCount == 0,
+                $"seed {seed}: merged sketch dropped a value below its threshold");
+            if (!a.IsEstimationMode)
+                Assert.True(a.EstimateCardinality() == union.Count, $"seed {seed}: exact merge miscounted the union");
+        }
+    }
+
     // Count-Min: merge adds counters elementwise, so the never-underestimate guarantee extends to
     // the combined stream and the total count is exactly the sum of both operands' totals.
     [Fact]
@@ -204,6 +237,41 @@ public class SketchMergeDifferentialTests
                 Assert.True(a.EstimateCount(k) >= count,
                     $"seed {seed}: underestimate for {k} after merge: {a.EstimateCount(k)} < {count}");
             Assert.Equal(totalA + totalB, a.TotalCount);
+        }
+    }
+
+    // Invertible Bloom filter: its merge is a Subtract, cell-wise and linear, so the result is exactly the
+    // filter of the two one-sided differences, and with the table sized for that difference it decodes to
+    // them. The narrow key domain makes the two sets overlap heavily, so most keys must cancel.
+    [Fact]
+    public void InvertibleBloomFilter_Subtract_LeavesExactlyTheSymmetricDifference()
+    {
+        for (int seed = 0; seed < Seeds; seed++)
+        {
+            var rng = new Random(seed);
+            var inA = new HashSet<ulong>();
+            var inB = new HashSet<ulong>();
+            int opsA = OpCount(rng);
+            for (int i = 0; i < opsA; i++) inA.Add((ulong)(Key(rng) - MinKey));
+            int opsB = OpCount(rng);
+            for (int i = 0; i < opsB; i++) inB.Add((ulong)(Key(rng) - MinKey));
+
+            const int Cells = 120;   // >= RecommendedCellCount(33): the domain holds 33 keys
+            var a = new InvertibleBloomFilter(inA, Cells);
+            var b = new InvertibleBloomFilter(inB, Cells);
+            a.Subtract(b);
+
+            var direct = new InvertibleBloomFilter(inA.Except(inB), Cells);
+            foreach (ulong k in inB.Except(inA))
+                direct.Remove(k);
+            Assert.True(a.ToArray().AsSpan().SequenceEqual(direct.ToArray()),
+                $"seed {seed}: the subtracted filter differs from the filter of the difference");
+
+            var onlyA = new List<ulong>();
+            var onlyB = new List<ulong>();
+            Assert.True(a.TryDecode(onlyA, onlyB), $"seed {seed}: decode failed");
+            Assert.True(inA.Except(inB).Order().SequenceEqual(onlyA.Order()), $"seed {seed}: wrong keys only in A");
+            Assert.True(inB.Except(inA).Order().SequenceEqual(onlyB.Order()), $"seed {seed}: wrong keys only in B");
         }
     }
 }

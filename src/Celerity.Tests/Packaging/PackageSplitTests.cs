@@ -55,6 +55,7 @@ public class PackageSplitTests
         Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(SplitMix64)));
         Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(IRandomSource)));
         Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(SortedSpan)));
+        Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(ValueListBuilder<int>)));
         Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(StreamVByte)));
     }
 
@@ -96,6 +97,7 @@ public class PackageSplitTests
 
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(DDSketch)));
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(RunningStatistics)));
+        Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(RunningCovariance)));
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(ReservoirSampler<int>)));
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(WeightedReservoirSampler<int>)));
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(RollingQuantile<int>)));

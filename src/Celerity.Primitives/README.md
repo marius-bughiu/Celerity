@@ -45,6 +45,11 @@ workload — Celerity deliberately does **not** reimplement what
   where it gallops. Inputs **must** be sorted ascending — unsorted input
   silently returns a wrong answer. Only Debug builds of Celerity itself assert
   the precondition; the published NuGet package never checks it, even in a Debug consumer.
+- **`ValueListBuilder<T>`** — a `ref struct` list for temporary results that
+  starts in caller scratch (`stackalloc`) and spills into `ArrayPool<T>.Shared`
+  rentals returned on `Dispose`, so build-read-discard allocates nothing. The
+  runtime's own `ValueListBuilder<T>` is `internal`. Do not copy it (pass by
+  `ref`), and do not hold a span across a call that can grow it.
 - **`MortonCurve` / `HilbertCurve`** — space-filling curves: map a 2-D or 3-D
   integer coordinate to one `ulong` whose ordering keeps nearby points nearby,
   and back. `BitOperations` has no bit-interleave and the BCL has no Hilbert
