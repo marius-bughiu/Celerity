@@ -555,7 +555,10 @@ public class CompressedTimeSeriesTests
         Assert.Equal(9.3, BenchmarkGauge(seed: 42, 4_096).BitsPerPoint, 1);
 
         // This draw opens a block next to a binary boundary, which once left a window 53 bits wide in use until the
-        // block ended: 16.5 bits a point in 16,384-point blocks. A window that wastes that much is replaced.
+        // block ended: 16.5 bits a point in 16,384-point blocks. The erased block reference keeps that window from
+        // opening, so the window cost check never fires on this draw, and either fix alone brings it to about 9.7:
+        // this figure pins neither on its own. The ValueWindow tests pin the cost check, and so does seed 22 below,
+        // where every window the check replaces is a tie; keeping them, or having no check, gives 9.104 bits a point.
         Assert.Equal(9.7, BenchmarkGauge(seed: 6, 16_384).BitsPerPoint, 1);
         Assert.Equal(8.9, BenchmarkGauge(seed: 6, CompressedTimeSeries.DefaultPointsPerBlock).BitsPerPoint, 1);
 
