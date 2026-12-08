@@ -239,7 +239,7 @@ var d64 = new CelerityDictionary<ulong, string, UInt64Murmur3Hasher>();
 
 Worth a second look while you are in there: the same bare name meant the *cheapest* mixer for `uint` and the *strongest* one for `ulong`, so code that picked both by analogy may not have been asking for what it thought. If your `uint` keys are clustered, `UInt32WangHasher` / `UInt32Murmur3Hasher` are the escalation; if your `ulong` keys are already uniform, `UInt64WangHasher` / `UInt64WangNaiveHasher` are cheaper. `UInt64Murmur3Hasher` implements `IHashProvider64<ulong>` exactly as the alias did, so a sketch parameterized on it does not lose its 64-bit path.
 
-This is also a **binary** break, not only a source one: `Celerity.dll` no longer forwards the two type names either, so an assembly compiled against v2.6.0 through v3.0.0 that binds `UInt32Hasher` or `UInt64Hasher` fails to resolve them and must be recompiled.
+This is also a **binary** break, not only a source one: `Celerity.dll` no longer forwards the two type names either, so an assembly compiled against any release through v3.0.0 that binds `UInt32Hasher` or `UInt64Hasher` fails to resolve them and must be recompiled.
 
 ## `UPPER_CASE` constants -> `PascalCase`
 
