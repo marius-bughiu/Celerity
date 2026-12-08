@@ -801,6 +801,11 @@ function escapeHtml(s) {
     // is O(log n) dependent loads and the alias draw one load, so the gap widens as the sums leave cache.
     // Build is expected to lose; it is charted so the break-even draw count can be read off it.
     { key: 'AliasTable',          title: 'AliasTable (weighted sampling)',           vs: 'prefix sums + Array.BinarySearch', ops: ['Sample', 'Build'], items: [100, 10000, 1000000] },
+    // The same prefix-sum idiom, now patched from the changed index on every update. Mixed (update then draw)
+    // is the workload; Sample should be close to even (both are log n dependent loads) and Update is charted so
+    // the cost of the tree's O(log n) path against an O(n) patch can be read off. The linear-scan hand-roll is
+    // measured as LinearScan_Cross* and deliberately not charted.
+    { key: 'DynamicWeightedSampler', title: 'DynamicWeightedSampler (weights that change)', vs: 'prefix sums patched on update + Array.BinarySearch', ops: ['Mixed', 'Sample', 'Update'], items: [100, 10000, 1000000] },
     // Welford against the LINQ two-pass. Expect a factor near one on Moments: the reason to prefer this
     // type is that the faster one-pass shortcut is numerically wrong, which a chart cannot show.
     { key: 'RunningStatistics',   title: 'RunningStatistics (Welford moments)',      vs: 'LINQ two-pass mean / variance', ops: ['Moments', 'Accumulate'] },
