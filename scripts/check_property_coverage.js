@@ -97,6 +97,7 @@ const SUPPORTING_TYPES = new Map([
   ['DefaultComparer', 'comparer strategy struct forwarding to Comparer<T>.Default'],
   ['Interval', 'coordinate struct — the value IntervalTree stores'],
   ['SpatialPoint', 'coordinate struct — the value the spatial indexes store'],
+  ['TimeSeriesPoint', 'sample struct — the (timestamp, value) pair CompressedTimeSeries stores'],
   ['SpatialBox', 'coordinate struct — the query rectangle the spatial indexes take'],
   ['SpatialGridHandle', 'opaque handle returned by SpatialGrid.Add'],
   ['HnswMatch', 'result struct — one neighbour returned by HnswIndex.Search'],

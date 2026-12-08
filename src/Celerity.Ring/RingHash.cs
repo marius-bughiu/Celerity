@@ -3,8 +3,8 @@ using System.Runtime.CompilerServices;
 namespace Celerity.Ring;
 
 /// <summary>
-/// Deterministic, allocation-free integer mixing shared by <see cref="ConsistentHashRing{TNode, TKey, THasher}"/>
-/// and <see cref="RendezvousHash{TNode, TKey, THasher}"/>. Every function here is pure integer arithmetic with a
+/// Deterministic, allocation-free integer mixing shared by <see cref="ConsistentHashRing{TNode, TKey, THasher}"/>,
+/// <see cref="RendezvousHash{TNode, TKey, THasher}"/> and <see cref="AnchorHash{TNode, TKey, THasher}"/>. Every function here is pure integer arithmetic with a
 /// fixed, specified constant set, so its output is byte-identical on every runtime and architecture .NET
 /// targets (all little-endian) — which is what makes a ring's shard assignment reproducible fleet-wide.
 /// </summary>
