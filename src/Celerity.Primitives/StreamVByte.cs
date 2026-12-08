@@ -47,7 +47,8 @@ namespace Celerity.Primitives;
 /// byte each. The arithmetic wraps, so any sequence round-trips; a step downwards simply costs four bytes.
 /// </para>
 /// <para>
-/// <b>Speed.</b> On hosts with <see cref="Vector128"/> acceleration (x64 with SSSE3, Arm64 with AdvSimd), decoding
+/// <b>Speed.</b> On hosts with <see cref="Vector128"/> acceleration (Arm64, and x64, where the shuffle is one PSHUFB from
+/// x86-64-v2 up and a call to a software shuffle below it, since .NET 10 accelerates Vector128 there too), decoding
 /// looks up a 16-byte shuffle mask by control byte and shuffles four values into place per step. Other hosts, and
 /// the last few values of every block, take a scalar loop that produces the same output.
 /// </para>
@@ -56,7 +57,9 @@ namespace Celerity.Primitives;
 /// must not overlap (in-place coding is rejected with <see cref="ArgumentException"/>). A destination that is too short for
 /// <see cref="Encode"/>, and a source too short for the values requested from <see cref="Decode"/>, throw
 /// <see cref="ArgumentException"/> before anything is written. A source that is long enough always decodes to
-/// <em>some</em> values: the format has no checksum, so corrupted bytes are not detected.
+/// <em>some</em> values: the format has no checksum, so corrupted bytes are not detected. Input that changes while a
+/// call runs (written by another thread, or reached through a second mapping of the same memory) gives an
+/// unspecified result or an exception, but the call still stays inside its spans.
 /// </para>
 /// <example>
 /// <code>
@@ -259,8 +262,9 @@ public static class StreamVByte
 
     private static int EncodeCore(ReadOnlySpan<uint> values, Span<byte> destination, uint prev, uint keep)
     {
-        // The sizing check below reads every value before the first write, and the loop then reads them again
-        // with unchecked loads: a destination that aliases the values could rewrite them in between.
+        // The sizing check below reads every value before the first write, and the loop then reads them again: a
+        // destination that aliased the values would overwrite some before they were encoded. (Values that change
+        // between the two reads for any other reason cannot push a store past the destination: see Put.)
         if (Overlap(ref Unsafe.As<uint, byte>(ref MemoryMarshal.GetReference(values)), (nuint)values.Length * sizeof(uint),
                 ref MemoryMarshal.GetReference(destination), (nuint)destination.Length))
             throw new ArgumentException("Destination must not overlap the values being encoded.", nameof(destination));
@@ -303,10 +307,10 @@ public static class StreamVByte
             prev = v3 & keep;
 
             int c0 = Code(x0), c1 = Code(x1), c2 = Code(x2), c3 = Code(x3);
-            Put(ref dst, ref d, lastWide, x0, c0);
-            Put(ref dst, ref d, lastWide, x1, c1);
-            Put(ref dst, ref d, lastWide, x2, c2);
-            Put(ref dst, ref d, lastWide, x3, c3);
+            Put(destination, ref dst, ref d, lastWide, x0, c0);
+            Put(destination, ref dst, ref d, lastWide, x1, c1);
+            Put(destination, ref dst, ref d, lastWide, x2, c2);
+            Put(destination, ref dst, ref d, lastWide, x3, c3);
             Unsafe.Add(ref dst, g) = (byte)(c0 | (c1 << 2) | (c2 << 4) | (c3 << 6));
             i += 4;
         }
@@ -319,7 +323,7 @@ public static class StreamVByte
             uint x = value - prev;
             prev = value & keep;
             int code = Code(x);
-            Put(ref dst, ref d, i < n - 3 ? lastWide : -1, x, code);
+            Put(destination, ref dst, ref d, i < n - 3 ? lastWide : -1, x, code);
             control |= code << (2 * (i & 3));
             if ((i & 3) == 3 || i == n - 1)
             {
@@ -332,7 +336,7 @@ public static class StreamVByte
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Put(ref byte dst, ref int d, int lastWide, uint x, int code)
+    private static void Put(Span<byte> destination, ref byte dst, ref int d, int lastWide, uint x, int code)
     {
         if (d <= lastWide)
         {
@@ -340,8 +344,12 @@ public static class StreamVByte
         }
         else
         {
+            // The block was sized from an earlier read of the values. If one has since grown (another thread
+            // wrote it, or the same memory is mapped twice), the bytes no longer fit, so these stores are checked:
+            // the call throws rather than writing past the end of the destination. A wide store needs no check,
+            // since d <= lastWide keeps all four bytes inside it.
             for (int b = 0; b <= code; b++)
-                Unsafe.Add(ref dst, d + b) = (byte)(x >> (8 * b));
+                destination[d + b] = (byte)(x >> (8 * b));
         }
 
         d += code + 1;
@@ -369,7 +377,7 @@ public static class StreamVByte
 
     // Validates that source holds the control bytes and the data bytes they describe for count values, and
     // returns the block's length. Runs before any decoding writes, so a truncated source never half-fills the
-    // destination, and lets the decoders below index without bounds checks.
+    // destination, and proves the control bytes in range, which the decoders below read without bounds checks.
     private static int StreamLength(ReadOnlySpan<byte> source, int count, string paramName)
     {
         int controlLength = ControlLength(count);
@@ -422,9 +430,10 @@ public static class StreamVByte
 
     private static int DecodeCore(ReadOnlySpan<byte> source, Span<uint> destination, uint prev, bool delta)
     {
-        // The length check reads the control bytes before the first write, and the decoders then index the source
-        // without bounds checks on the strength of it: a destination that aliases the source could rewrite a
-        // control byte in between and send a later read past the end.
+        // The length check reads the control bytes before the first write, and the decoders read them again: a
+        // destination that aliased the source would overwrite control and data bytes before they were decoded.
+        // (Control bytes that change between the two reads for any other reason cannot send a read past the
+        // source: the vector loops stop at lastLoad, and the scalar loop below reads its data bytes checked.)
         if (Overlap(ref MemoryMarshal.GetReference(source), (nuint)source.Length,
                 ref Unsafe.As<uint, byte>(ref MemoryMarshal.GetReference(destination)), (nuint)destination.Length * sizeof(uint)))
             throw new ArgumentException("Destination must not overlap the source being decoded.", nameof(destination));
@@ -444,8 +453,12 @@ public static class StreamVByte
         {
             int code = (Unsafe.Add(ref src, i >> 2) >> (2 * (i & 3))) & 3;
             uint x = 0;
+
+            // Checked reads: the control bytes were validated once, by StreamLength. If one has changed since
+            // (another thread wrote it, or the same memory is mapped twice), its data may no longer end inside
+            // source, and the call throws rather than reading past it.
             for (int b = 0; b <= code; b++)
-                x |= (uint)Unsafe.Add(ref src, d + b) << (8 * b);
+                x |= (uint)source[d + b] << (8 * b);
             d += code + 1;
 
             x += prev;

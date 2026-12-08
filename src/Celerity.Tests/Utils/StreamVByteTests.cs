@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Celerity.Primitives;
 using Xunit;
 
@@ -447,6 +449,112 @@ public class StreamVByteTests
         // And the other way round: an empty byte span inside the uints.
         Assert.Equal(0, StreamVByte.Decode(bytes.Slice(4, 0), Span<uint>.Empty));
         Assert.Throws<ArgumentException>(() => StreamVByte.Encode(storage.AsSpan(0, 1), System.Runtime.InteropServices.MemoryMarshal.AsBytes(storage.AsSpan()).Slice(2, 0)));
+    }
+
+    [Fact]
+    public async Task Encode_ShouldStayInsideTheDestination_WhenAnotherThreadChangesTheValues()
+    {
+        // The block is sized from one read of the values and encoded from a second. Here another thread flips the
+        // last four values between 0 and uint.MaxValue, so a value can grow between the reads. The call may then
+        // throw or encode garbage, but it must not store past an exactly sized destination (#693 review: before
+        // the byte-by-byte stores were checked, a few percent of these calls wrote up to 12 bytes past it).
+        const int Count = 64;
+        uint[] values = new uint[Count];
+        int exact = StreamVByte.GetEncodedLength(values);   // 16 control bytes and 64 one-byte values
+        byte[] frame = new byte[exact + 32];
+        using var stop = new CancellationTokenSource();
+        Task writer = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                for (int i = Count - 4; i < Count; i++)
+                    values[i] = ~values[i];
+            }
+        });
+
+        try
+        {
+            for (int call = 0; call < 100_000; call++)
+            {
+                frame.AsSpan(exact).Fill(0x5A);
+                try
+                {
+                    int written = (call & 1) == 0
+                        ? StreamVByte.Encode(values, frame.AsSpan(0, exact))
+                        : StreamVByte.EncodeDelta(values, frame.AsSpan(0, exact));
+                    Assert.InRange(written, 0, exact);
+                }
+                catch (ArgumentException)
+                {
+                    // The sizing read saw a value that had already grown.
+                }
+                catch (IndexOutOfRangeException)
+                {
+                    // A value grew after the sizing read, and a checked store stopped at the end.
+                }
+
+                Assert.Equal(-1, frame.AsSpan(exact).IndexOfAnyExcept((byte)0x5A));
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await writer;
+        }
+    }
+
+    [Fact]
+    public async Task Decode_ShouldStayInsideTheSource_WhenAnotherThreadChangesTheControlBytes()
+    {
+        // The control bytes are validated once and read again as the values are decoded. Here another thread
+        // flips the last two between 0 (one-byte values) and 0xFF (four-byte values). The call may then throw or
+        // decode garbage, but it must not read past the source (#693 review: before the scalar loop's reads were
+        // checked, about one call in eight decoded bytes from beyond it). Plain decoding is enough to show it:
+        // delta decoding runs the same scalar loop.
+        uint[] zeros = new uint[64];
+        int length = StreamVByte.GetEncodedLength(zeros);   // 16 control bytes and 64 one-byte values
+        byte[] buffer = new byte[length + 64];
+        StreamVByte.Encode(zeros, buffer);
+        buffer.AsSpan(16, 64).Fill(0x11);                    // every value decodes to some run of 0x11 bytes
+        buffer.AsSpan(length).Fill(0xEE);                    // past the end of the source span
+        uint[] output = new uint[64];
+        using var stop = new CancellationTokenSource();
+        Task writer = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                buffer[14] = 0xFF;
+                buffer[15] = 0xFF;
+                buffer[14] = 0;
+                buffer[15] = 0;
+            }
+        });
+
+        try
+        {
+            for (int call = 0; call < 100_000; call++)
+            {
+                try
+                {
+                    Assert.Equal(length, StreamVByte.Decode(buffer.AsSpan(0, length), output));
+                }
+                catch (ArgumentException)
+                {
+                    // The length check saw the four-byte codes.
+                }
+                catch (IndexOutOfRangeException)
+                {
+                    // The codes changed after the length check, and a checked read stopped at the end.
+                }
+
+                Assert.Equal(-1, System.Runtime.InteropServices.MemoryMarshal.AsBytes(output.AsSpan()).IndexOf((byte)0xEE));
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await writer;
+        }
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────
