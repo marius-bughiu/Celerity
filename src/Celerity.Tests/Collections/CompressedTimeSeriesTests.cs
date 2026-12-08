@@ -230,7 +230,9 @@ public class CompressedTimeSeriesTests
         // Every append below lands on the same timestamp (one bit) and is a changed value in the verbatim mode
         // ("1" + "0"), so each costs 3 bits plus its XOR: reusing the last window costs 1 + its width, and a new
         // window 12 + the XOR's meaningful bits. The window is reused only while it wastes fewer zeros around
-        // those bits than the 11 a new window's header costs; a tie describes the new, narrower window.
+        // those bits than the 11 a new window's header costs; a tie describes the new, narrower window. A tie costs
+        // that value the same either way, so the two values after it show which window was kept; with the reuse at
+        // a waste of 10 before it, they pin the threshold at exactly 11.
         (ulong Bits, int XorBits)[] steps =
         [
             (0x4000_0000_00F0_0000UL, 12 + 13), // XOR 0x00F0_0000: no window yet, so a new one (31, 20), 13 bits wide
@@ -238,7 +240,9 @@ public class CompressedTimeSeriesTests
             (0x4000_0004_0030_0000UL, 12 + 1),  // XOR bit 34 (29, 34): outside on the leading side
             (0x4000_0000_0030_0001UL, 12 + 35), // XOR bits 34 and 0 (29, 0): outside on the trailing side
             (0x4000_0004_0030_0401UL, 1 + 35),  // XOR bits 34 and 10 (29, 10): inside, wasting 10, so reused
-            (0x4000_0000_0030_0C01UL, 12 + 24), // XOR bits 34 and 11 (29, 11): inside, wasting 11, so replaced
+            (0x4000_0000_0030_0C01UL, 12 + 24), // XOR bits 34 and 11 (29, 11): wasting 11, a tie at 36, so replaced
+            (0x4000_0004_0030_0401UL, 1 + 24),  // the same XOR back and forth, inside the new (29, 11) window;
+            (0x4000_0000_0030_0C01UL, 1 + 24),  // had the tie kept the old (29, 0) window, each would cost 1 + 35
             (0x4000_0000_7030_0C01UL, 12 + 5),  // XOR bits 30-28 (33 capped to 31, 28): wasting 19, so replaced
             (0x4000_0000_1030_0C01UL, 1 + 5),   // XOR bits 30-29 (33 capped to 31, 29): inside, wasting 1
         ];
