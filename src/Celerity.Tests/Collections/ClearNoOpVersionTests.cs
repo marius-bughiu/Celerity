@@ -33,7 +33,8 @@ namespace Celerity.Tests.Collections;
 /// clear it would be trying to skip. All four therefore bump the version every time, they agree with each
 /// other, and the four tests at the bottom pin that judgement so it reads as a decision rather than as the
 /// same oversight. The probabilistic sketches (<c>BloomFilter</c>,
-/// <c>CountMinSketch</c>, <c>CuckooFilter</c>, <c>HyperLogLog</c>, <c>SlidingHyperLogLog</c>, <c>MinHashSketch</c>, <c>ThetaSketch</c>, <c>TopKSketch</c>) are out of scope
+/// <c>CountMinSketch</c>, <c>CuckooFilter</c>, <c>HyperLogLog</c>, <c>SlidingHyperLogLog</c>, <c>MinHashSketch</c>, <c>ThetaSketch</c>, <c>TopKSketch</c>,
+/// <c>InvertibleBloomFilter</c>) are out of scope
 /// entirely: they track no version and expose no enumerator, so there is nothing for a redundant
 /// <c>Clear()</c> to invalidate. The <b>build-once</b> types are out of scope one step further still —
 /// <see cref="WaveletTree"/>, <see cref="SparseTable{T, TMonoid}"/>, <see cref="EliasFanoSequence"/>,
@@ -389,6 +390,15 @@ public class ClearNoOpVersionTests
     }
 
     [Fact]
+    public void HnswIndexClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
+    {
+        var index = new HnswIndex<int, SquaredEuclideanDistance>(2);
+        AssertClearBumpsVersionOnlyWhenItRemovesSomething(
+            () => index.GetEnumerator(), index.Clear, () => index.Count,
+            () => index.Add(new float[] { 1, 2 }, 1));
+    }
+
+    [Fact]
     public void StringInternTableClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
     {
         var table = new StringInternTable();
@@ -538,6 +548,17 @@ public class ClearNoOpVersionTests
         var list = new SegmentedList<int>();
         AssertClearBumpsVersionOnlyWhenItRemovesSomething(
             () => list.GetEnumerator(), list.Clear, () => list.Count, () => list.Add(1));
+    }
+
+    [Fact]
+    public void CompressedTimeSeriesClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
+    {
+        // Clear keeps the bit stream and the block index, so the series is empty with its arrays still
+        // allocated after the populated state — "already empty" is Count == 0, not "never grown".
+        var series = new CompressedTimeSeries(4);
+        long next = 0;
+        AssertClearBumpsVersionOnlyWhenItRemovesSomething(
+            () => series.GetEnumerator(), series.Clear, () => series.Count, () => series.Append(next++, next * 0.5));
     }
 
     // ---- The four documented exceptions -----------------------------------------------------------

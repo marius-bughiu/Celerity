@@ -725,6 +725,36 @@ public class EnumeratorInvalidationAndClearCoverageTests
     }
 
     [Fact]
+    public void HnswIndexClear_ShouldBeNoOpAndKeepEnumeratorsValid_WhenAlreadyEmpty()
+    {
+        var index = new HnswIndex<string, CosineDistance>(3);
+        var enumerator = index.GetEnumerator();
+
+        index.Clear();
+
+        Assert.Equal(0, index.Count);
+        Assert.False(enumerator.MoveNext());
+
+        index.Add(new float[] { 1, 0, 0 }, "a");
+        Assert.Equal("a", Assert.Single(index.Search(new float[] { 1, 0, 0 }, 3)).Value);
+    }
+
+    [Fact]
+    public void HnswIndexClear_ShouldReleaseValues_WhenValuesAreReferenceTyped()
+    {
+        var index = new HnswIndex<string, CosineDistance>(3);
+        index.Add(new float[] { 1, 0, 0 }, "a");
+        index.Add(new float[] { 0, 1, 0 }, "b");
+
+        index.Clear();
+
+        Assert.Equal(0, index.Count);
+        Assert.Empty(index);
+        Assert.Empty(index.Search(new float[] { 1, 0, 0 }, 3));
+        Assert.Equal(0, index.Add(new float[] { 0, 0, 1 }, "c"));
+    }
+
+    [Fact]
     public void LruCacheClear_ShouldBeNoOpAndKeepEnumeratorsValid_WhenAlreadyEmpty()
     {
         var cache = new LruCache<int, string, Int32WangHasher>(4);

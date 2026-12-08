@@ -50,13 +50,16 @@ internal class Program
         typeof(XorFilterBenchmark),
         typeof(BinaryFuseFilterBenchmark),
         typeof(MinimalPerfectHashBenchmark),
+        typeof(RangeFilterBenchmark),
         typeof(BitSetBenchmark),
         typeof(RankSelectBitVectorBenchmark),
         typeof(HyperLogLogBenchmark),
         typeof(SlidingHyperLogLogBenchmark),
         typeof(MinHashSketchBenchmark),
+        typeof(InvertibleBloomFilterBenchmark),
         typeof(MinHashLshIndexBenchmark),
         typeof(ThetaSketchBenchmark),
+        typeof(HnswIndexBenchmark),
         typeof(CountMinSketchBenchmark),
         typeof(TopKSketchBenchmark),
         typeof(LruCacheBenchmark),
@@ -100,6 +103,7 @@ internal class Program
         typeof(RankedMultiSetBenchmark),
         typeof(WaveletTreeBenchmark),
         typeof(EliasFanoSequenceBenchmark),
+        typeof(CompressedTimeSeriesBenchmark),
         typeof(FrozenSortedSetBenchmark),
         typeof(FrozenSortedMapBenchmark),
         typeof(BitPackedArrayBenchmark),
@@ -114,6 +118,8 @@ internal class Program
         typeof(StableSortBenchmark),
         typeof(StringKeyProbeBenchmark),
         typeof(SortedSpanBenchmark),
+        typeof(ValueListBuilderBenchmark),
+        typeof(StreamVByteBenchmark),
         typeof(DDSketchBenchmark),
         typeof(ReservoirSamplerBenchmark),
         typeof(WeightedReservoirSamplerBenchmark),
@@ -125,6 +131,8 @@ internal class Program
         // Celerity.Ring's charted sweep: Maglev's one-load lookup and its rebuild cost against a hand-rolled
         // ring. The package's other benchmark (RingBenchmark) stays in the extended suite.
         typeof(MaglevHashBenchmark),
+        // AnchorHash's sweep against the same hand-rolled ring: its few-step lookup and its cheap membership change.
+        typeof(AnchorHashBenchmark),
         // One comparison split by hasher family so the shard packer can spread it; see
         // StringHasherBenchmarkBase.
         typeof(StringHasherBenchmark),

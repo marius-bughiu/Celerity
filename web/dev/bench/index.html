@@ -490,6 +490,10 @@ function escapeHtml(s) {
     { key: 'CuckooFilter',        title: 'CuckooFilter<int, ...>',                   vs: 'HashSet<int>',          ops: ['Add', 'Contains', 'ContainsMissing', 'Remove'] },
     { key: 'XorFilter',           title: 'XorFilter<int, ...>',                      vs: 'HashSet<int>',          ops: ['Build', 'Contains', 'ContainsMissing'] },
     { key: 'BinaryFuseFilter',    title: 'BinaryFuseFilter<int, ...>',               vs: 'HashSet<int>',          ops: ['Build', 'Contains', 'ContainsMissing'] },
+    // RangeFilter answers "may any key lie in [a, b]?" against a sorted ulong[] and Array.BinarySearch, the
+    // exact answer at 64 bits a key. The filter is sold on footprint (~16 bits a key at L = 64, ε = 1%), which a
+    // timing card cannot show, so the cards are the price of that compression on each path.
+    { key: 'RangeFilter',         title: 'RangeFilter',                              vs: 'sorted ulong[] + BinarySearch', ops: ['MayContainRange', 'MayContainRangeHit', 'Build'] },
     // MinimalPerfectHash maps the same string key set onto [0, n) as a FrozenDictionary<string, int> does, but
     // stores no keys; its win is retained memory, which no timing card can show. VerifiedLookup adds the stored-key
     // comparison a caller needs when non-members can be asked about.
@@ -510,6 +514,9 @@ function escapeHtml(s) {
     // ThetaSketch counts distinct elements and, from two compact snapshots, the size of an intersection.
     // Intersect is |A ∩ B| of two built sets: HashSet probes vs one merge pass over the sketches' sorted samples.
     { key: 'ThetaSketch',         title: 'ThetaSketch<T, ...>',                      vs: 'HashSet<int>',          ops: ['Add', 'Intersect'] },
+    // Reconcile builds both sides' filters, subtracts and decodes, against HashSet building one side and
+    // folding the other in with SymmetricExceptWith. The filter's win is bytes on the wire, not charted here.
+    { key: 'InvertibleBloomFilter', title: 'InvertibleBloomFilter',                 vs: 'HashSet<ulong>',        ops: ['Add', 'Reconcile'] },
     { key: 'CountMinSketch',      title: 'CountMinSketch<T, ...>',                   vs: 'Dictionary<int, int>',  ops: ['Add', 'Estimate'] },
     { key: 'TopKSketch',          title: 'TopKSketch<T, ...>',                       vs: 'Dictionary<int, int>',  ops: ['Add', 'TopK'] },
     { key: 'LruCache',            title: 'LruCache<int, int, ...>',                  vs: 'Dictionary + LinkedList LRU', ops: ['Put', 'Get', 'GetMissing'] },
@@ -618,6 +625,11 @@ function escapeHtml(s) {
     // RTreeShapeBenchmark, in the extended suite, measures the uniform shape too — and refutes the received
     // wisdom that it belongs to a bucketed grid.
     { key: 'RTree',               title: 'RTree<int> (2-D extent index)',            vs: 'SpatialBox[] scan — naive, or minX-sorted on the Sorted cards', ops: ['OverlapQuery', 'OverlapSorted', 'PointQuery', 'PointSorted', 'Build'] },
+    // HnswIndex is approximate nearest-neighbour search over 64-dimensional clustered vectors. The baseline is the
+    // exact scan a caller writes — every vector measured with the same Vector<float> kernel, the best 10 kept in a
+    // sorted buffer — so the arms differ in strategy only. Recall (~99% at the default width) is not something a
+    // benchmark can chart; the docs quote it beside these numbers. Build is the index's price against a flat copy.
+    { key: 'HnswIndex',           title: 'HnswIndex<int, SquaredEuclidean> (vectors)', vs: 'float[] exact scan + top-k buffer', ops: ['KNearest', 'Build'] },
     // IntervalTree answers the interval questions no position-indexed structure can — the baseline is the
     // List<T> scan a caller writes, since the BCL has no interval structure at all. AnyOverlap is the honest
     // arm: both sides stop at the first match there, so it is where the gap is narrowest.
@@ -715,6 +727,15 @@ function escapeHtml(s) {
     // Build. Every card is the price of the compression; the footprint it buys is retained memory, which a
     // timing benchmark does not show, so it lives in the API reference rather than on a card.
     { key: 'EliasFanoSequence',   title: 'EliasFanoSequence',                        vs: 'long[]',                ops: ['Access', 'LowerBound', 'Enumerate', 'Build'], items: [1024, 1000000] },
+    // CompressedTimeSeries is an append-only Gorilla-compressed (timestamp, double) series, benchmarked against
+    // the List<TimeSeriesPoint> a caller would append to: List.Add for Append (neither pre-sized), a foreach for
+    // Enumerate, and a binary search plus a walk for Range (16 windows of 1% each). RangeScan runs the same kind of
+    // windows against a full scan of the list with a filter, the baseline #686's criterion names, on a card of its
+    // own so each card keeps one reference series. Like EliasFanoSequence's cards, Append, Enumerate and Range are
+    // the price of the compression; RangeScan is where the block index pays for itself, a win at 100,000 points
+    // and a loss at 1,024. The memory the series saves is retained bytes, so it lives in the API reference rather
+    // than on a card.
+    { key: 'CompressedTimeSeries', title: 'CompressedTimeSeries',                    vs: 'List<TimeSeriesPoint>, scanned in full with a filter on the RangeScan card', ops: ['Append', 'Enumerate', 'Range', 'RangeScan'], items: [1024, 100000] },
     // FrozenSortedSet is a static B+ tree over sorted distinct ints, benchmarked against the sorted int[] it
     // replaces: span BinarySearch for Contains (half hits, half misses, counted branch-free) and ContainsBranching
     // (the same batch behind an if, whose mispredicts cost the tree its overlap past the caches), for LowerBound (~index on a miss),
@@ -742,6 +763,17 @@ function escapeHtml(s) {
     // IntersectAsymmetric is the galloping shape (a short side against one 100x longer); the LINQ arms
     // carry their own op names so they do not displace the HashSet series on the charted ops.
     { key: 'SortedSpan',          title: 'SortedSpan (sorted-span set algebra)',     vs: 'HashSet<int> set algebra', ops: ['Intersect', 'Union', 'Except', 'IntersectCount', 'Overlaps', 'IntersectAsymmetric'] },
+    // ValueListBuilder is a stack-then-pooled temporary list (Celerity.Primitives), against new List<int>() filled
+    // the same way. Collect reads in place (the List through CollectionsMarshal.AsSpan); ToArray materializes,
+    // which allocates the result in both arms. 16 items fit the 64-int stackalloc scratch and never touch the
+    // pool. The reused-List-field arm carries its own op name (CollectReused) so it does not displace the
+    // new-List series on the Collect card.
+    { key: 'ValueListBuilder',    title: 'ValueListBuilder<int> (stack-then-pooled list)', vs: 'new List<int>()', ops: ['Collect', 'ToArray'], items: [16, 1000, 100000] },
+    // StreamVByte is a bulk integer codec (Celerity.Primitives), against the BCL's only varint: BinaryReader /
+    // BinaryWriter 7-bit (LEB128) over a MemoryStream. Encode / Decode use values of random byte width, DecodeSmall
+    // plain values below 200, and DecodeDelta a sorted sequence with small gaps. The span VarInt arms carry their own op names (EncodeVarInt,
+    // DecodeVarInt, DecodeDeltaVarInt) so they stay in the report without displacing the BCL series.
+    { key: 'StreamVByte',         title: 'StreamVByte (SIMD bulk integer codec)',    vs: 'BinaryReader / BinaryWriter 7-bit varint', ops: ['Decode', 'DecodeSmall', 'DecodeDelta', 'Encode'] },
     // The three Celerity.Statistics cards summarize a stream in bounded memory, and none of them has a
     // BCL counterpart — the baselines are the idioms that fill the gap, so the reference series are
     // List / Array / Linq rather than a type name.
@@ -777,13 +809,16 @@ function escapeHtml(s) {
     // virtual nodes per node and Array.BinarySearch) with the same key hash, so GetNode isolates the structure.
     // Churn (one node leaves and rejoins) is the cost Maglev pays for its one-load lookup, and it loses there:
     // the whole table is refilled whatever the node count. Charted so the trade stays visible.
-    { key: 'MaglevHash',          title: 'MaglevHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] }
+    { key: 'MaglevHash',          title: 'MaglevHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] },
+    // Same hand-rolled ring baseline as MaglevHash. GetNode is a few bucket steps (more when the anchor's capacity
+    // dwarfs the fleet, as at 10 nodes); Churn moves one bucket each way and copies the snapshot.
+    { key: 'AnchorHash',          title: 'AnchorHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] }
   ];
 
   // Baseline (non-Celerity) type names, as they appear in the `<TypeName>_<Op>` benchmark method names.
   // 'Array' is the plain-array reference the FenwickTree benchmark measures against — the BCL has no
   // prefix-sum type, so a raw long[] is the honest baseline there.
-  var BCL_TYPES = new Set(['Dictionary', 'OrderedDictionary', 'HashSet', 'FrozenDictionary', 'FrozenSet', 'BitArray', 'LinkedList', 'PriorityQueue', 'Queue', 'Array', 'List', 'SortedDictionary', 'SortedList', 'SortedSet', 'Linq', 'String', 'StringBuilder', 'Regex', 'ImmutableList', 'ImmutableArray', 'ImmutableDictionary', 'ImmutableSortedDictionary', 'ImmutableSortedSet', 'ImmutableHashSet']);
+  var BCL_TYPES = new Set(['Dictionary', 'OrderedDictionary', 'HashSet', 'FrozenDictionary', 'FrozenSet', 'BitArray', 'LinkedList', 'PriorityQueue', 'Queue', 'Array', 'List', 'SortedDictionary', 'SortedList', 'SortedSet', 'Linq', 'String', 'StringBuilder', 'Regex', 'ImmutableList', 'ImmutableArray', 'ImmutableDictionary', 'ImmutableSortedDictionary', 'ImmutableSortedSet', 'ImmutableHashSet', 'BinaryReader', 'BinaryWriter']);
   var ITEM_COUNT_FOR_HEADLINE = 100000;
 
   var data = window.BENCHMARK_DATA;

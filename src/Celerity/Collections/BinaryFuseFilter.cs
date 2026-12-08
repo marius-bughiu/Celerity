@@ -106,9 +106,11 @@ public class BinaryFuseFilter<T, THasher> where THasher : struct, IHashProvider<
     /// The peeling construction failed under every seed in its retry budget. Random or ordinary inputs fail a
     /// seed only occasionally, so this takes a deliberately constructed source: the seed schedule is fixed, and
     /// a caller who controls the element hashes can plant, for each seed, a pair of elements that share all
-    /// three slots. Inverting the hasher is not required: the hashers are unkeyed, so such a pair can be found
-    /// by brute force (about 2^14 trial elements per seed at a few thousand elements). Treat a source an
-    /// adversary controls as able to raise this exception.
+    /// three slots. Inverting the hasher is not required when its output can be computed offline, as it can
+    /// for every Celerity hasher except <see cref="DefaultHasher{T}"/> over a type whose hash code is
+    /// randomized per process, such as <see cref="string"/>; the keyed string hashers carry fixed, built-in
+    /// keys. Such a pair can then be found by brute force (about 2^14 trial elements per seed at a few
+    /// thousand elements). Treat a source an adversary controls as able to raise this exception.
     /// </exception>
     public BinaryFuseFilter(IEnumerable<T> source)
     {

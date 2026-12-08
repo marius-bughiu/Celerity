@@ -125,7 +125,7 @@ The **core** five are layered, so `dotnet add package Celerity.Collections` tran
 
 - **`Celerity.Collections`** — dictionaries, sets, frozen/perfect-hash collections, streaming sketches.
 - **`Celerity.Hashing`** — `IHashProvider<T>` / `IHashProvider64<T>`, the struct hashers, `HashQualityEvaluator`.
-- **`Celerity.Primitives`** — `FastUtils`, struct PRNGs, `VarInt`, `FastGuid`, `SortedSpan`, `MortonCurve` / `HilbertCurve`.
+- **`Celerity.Primitives`** — `FastUtils`, struct PRNGs, `VarInt`, `StreamVByte`, `FastGuid`, `SortedSpan`, `ValueListBuilder`, `MortonCurve` / `HilbertCurve`.
 - **`Celerity.Sorting`** (v2.6.0) — `RadixSort`, `CountingSort`, `PartialSort`: non-comparison sorts and selection over primitive keys; `StringSort`: a stable ordinal string sort; `KWayMerge`: a stable k-way merge of already-sorted runs; `StableSort`: a stable, run-adaptive comparison sort.
 - **`Celerity.Statistics`** (v2.7.0) — `DDSketch`, `KllSketch`, `ReservoirSampler`, `WeightedReservoirSampler`, `RunningStatistics`, `RunningCovariance`, `RollingQuantile`, `AliasTable`: streaming quantiles, uniform and weighted sampling, moments and two-variable correlation / regression in bounded memory, exact quantiles over a sliding window, and `O(1)` weighted random sampling.
 
@@ -133,7 +133,7 @@ The **core** five are layered, so `dotnet add package Celerity.Collections` tran
 
 The **showcase tier** is three standalone libraries built *on top of* `Celerity.Collections`, all shipped in v2.3.0. They depend on the core, but you don't get them by installing it — reach for one only when its problem is yours:
 
-- **`Celerity.Ring`** — consistent-hash, rendezvous (HRW) and Maglev routing for sharding and request routing, with byte-identical node assignment across OS / architecture / runtime.
+- **`Celerity.Ring`** — consistent-hash, rendezvous (HRW), Maglev and AnchorHash routing for sharding and request routing, with byte-identical node assignment across OS / architecture / runtime.
 - **`Celerity.Sentinel`** — streaming abuse / heavy-hitter detection in a footprint that stays fixed however many distinct keys arrive.
 - **`Celerity.Cardinality`** — mergeable approximate `COUNT(DISTINCT)` and windowed dedup over unbounded streams.
 

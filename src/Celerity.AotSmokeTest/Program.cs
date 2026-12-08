@@ -865,6 +865,61 @@ void Check(bool condition, string message)
     Check(names.Count == 0 && names.IndexOf("0") == -1, "SegmentedList<string> Clear");
 }
 
+// CompressedTimeSeries — append-only Gorilla-compressed (timestamp, double) series with decimal erasure.
+// Exercise every delta-of-delta bucket, every value storage mode (unchanged, verbatim, decimal-erased, the
+// change between them), block boundaries, the block-index range search, bit-exact special values, Clear,
+// TrimExcess and the fail-fast enumerator. The erasure's restore (Math.Round plus a power-of-ten scale) must
+// reproduce every bit under the AOT compiler exactly as under the JIT.
+{
+    var series = new CompressedTimeSeries(8);
+    var expected = new List<(long, double)>();
+    long t = 1_700_000_000_000;
+    long[] steps = { 1_000, 1_000, 1_003, 997, 1_200, 5_000, 0, 3_000_000_000, 1_000 };
+    double[] values = { 50.3, 50.3, 50.4, 51, 51.25, 0.1 + 0.2, double.NaN, -0.0, 1e300, 99.99, 100.01, double.Epsilon };
+    for (int i = 0; i < 200; i++)
+    {
+        t += steps[i % steps.Length];
+        double v = values[i % values.Length];
+        series.Append(t, v);
+        expected.Add((t, v));
+    }
+
+    bool exact = series.Count == expected.Count;
+    int index = 0;
+    foreach (TimeSeriesPoint p in series)
+    {
+        exact &= p.Timestamp == expected[index].Item1
+            && BitConverter.DoubleToInt64Bits(p.Value) == BitConverter.DoubleToInt64Bits(expected[index].Item2);
+        index++;
+    }
+    Check(exact && index == 200, "CompressedTimeSeries round-trips every bucket and storage mode bit for bit");
+
+    long from = expected[100].Item1;
+    long to = expected[120].Item1;
+    int inRange = 0;
+    foreach (TimeSeriesPoint p in series.GetRange(from, to)) inRange++;
+    Check(inRange == expected.Count(e => e.Item1 >= from && e.Item1 <= to), "CompressedTimeSeries GetRange");
+    Check(series.TryGetFirst(out TimeSeriesPoint first) && first.Timestamp == expected[0].Item1
+        && series.TryGetLast(out TimeSeriesPoint last) && last.Timestamp == expected[^1].Item1,
+        "CompressedTimeSeries TryGetFirst / TryGetLast");
+
+    var gauge = new CompressedTimeSeries();
+    for (int i = 0; i < 10_000; i++) gauge.Append(i * 1_000L, Math.Round(50 + (i % 7) * 0.1, 1));
+    // Every sample changes; without erasure each tenth would cost ~50 bits of binary noise.
+    Check(gauge.BitsPerPoint < 24, $"CompressedTimeSeries erases decimal noise ({gauge.BitsPerPoint:F1} bits a point)");
+
+    var live = series.GetEnumerator();
+    series.Append(t, 1);
+    bool threw = false;
+    try { live.MoveNext(); } catch (InvalidOperationException) { threw = true; }
+    Check(threw, "CompressedTimeSeries Append invalidates an enumerator");
+
+    series.TrimExcess();
+    Check(series.Count == 201 && series.Last().Value == 1, "CompressedTimeSeries TrimExcess keeps the points");
+    series.Clear();
+    Check(series.Count == 0 && !series.GetEnumerator().MoveNext(), "CompressedTimeSeries Clear");
+}
+
 // PersistentVector - immutable indexed sequence over a 32-way bit-partitioned trie. Exercise the
 // IEnumerable constructor, the tail and trie read paths, all three persistent operations across the
 // 1,057-element root-growth boundary, the builder's owned tail, and the chunked struct enumerator.
@@ -3003,6 +3058,29 @@ void Check(bool condition, string message)
     Check(fuse64.Contains(1) && fuse64.Contains(2) && fuse64.Contains(3), "BinaryFuseFilter with a 64-bit hasher");
 }
 
+// RangeFilter — build-once range filter over ulong keys, stored in an EliasFanoSequence. Exercise both modes
+// (hashed keys and exact distances), a range straddling a block boundary, the conservative answer for a range
+// longer than the tuned length, and the empty filter, so the AOT publish compiles the pooled build buffer and
+// every query path.
+{
+    ulong[] sparse = [3, 1UL << 40, 1UL << 50, ulong.MaxValue - 5];
+    var filter = new RangeFilter(sparse, 64, 0.01);
+    Check(!filter.IsExact && filter.Count == 4, "RangeFilter hashed mode");
+    bool noFalseNegatives = true;
+    foreach (ulong key in sparse)
+        noFalseNegatives &= filter.MayContain(key) && filter.MayContainRange(key - Math.Min(key, 40), key + Math.Min(ulong.MaxValue - key, 40));
+    Check(noFalseNegatives, "RangeFilter no false negatives");
+    Check(!filter.MayContainRange(0, 2), "RangeFilter below the smallest key");
+    Check(filter.MayContainRange(4, 1000), "RangeFilter long range is conservative");
+    Check(filter.BitsPerKey > 0 && filter.FalsePositiveRate == 0.01, "RangeFilter properties");
+
+    var exact = new RangeFilter(Enumerable.Range(0, 1000).Select(i => (ulong)i * 100).ToArray(), 64, 0.01);
+    Check(exact.IsExact && exact.MayContainRange(150, 250) && !exact.MayContainRange(101, 199), "RangeFilter exact mode");
+
+    var empty = new RangeFilter([], 64, 0.01);
+    Check(empty.Count == 0 && !empty.MayContainRange(0, ulong.MaxValue), "RangeFilter empty reports absent");
+}
+
 // MinimalPerfectHash — build-once key -> [0, n) bijection that stores no keys. Exercise the 32-bit and
 // 64-bit hasher paths, the sort-based duplicate fold, the exact table for keys sharing a full hash, the
 // null key that must never reach the string hasher, and the rank lookup across several levels.
@@ -3553,6 +3631,73 @@ void Check(bool condition, string message)
         "ThetaSketch with a 64-bit hasher");
 }
 
+// HnswIndex — approximate nearest neighbours over float vectors. Build under all three shipped metrics so the
+// AOT publish compiles each struct specialization of the search, the neighbour re-selection and the Vector<float>
+// distance loops; then the span and array Search overloads, GetVector, the indexer, the struct enumerator and Clear.
+{
+    var points = new HnswIndex<string, SquaredEuclideanDistance>(dimension: 3, m: 4);
+    for (int i = 0; i < 200; i++)
+        points.Add(new float[] { i % 10, i / 10 % 10, i / 100 }, "p" + i);
+    var nearest = points.Search(new float[] { 4.1f, 2.0f, 1.0f }, 3);
+    Check(nearest.Length == 3 && nearest[0].Value == "p124" && nearest[0].Distance < 0.02f, "HnswIndex Search");
+    var span = new HnswMatch<string>[2];
+    Check(points.Search(new float[] { 0, 0, 0 }, span) == 2 && span[0].Id == 0, "HnswIndex span Search");
+    Check(points.GetVector(124)[0] == 4f && points[124] == "p124", "HnswIndex GetVector / indexer");
+    int values = 0;
+    foreach (string value in points) values++;
+    Check(values == 200, "HnswIndex enumeration");
+    points.Clear();
+    Check(points.Count == 0 && points.Search(new float[3], 1).Length == 0, "HnswIndex Clear");
+
+    var cosine = new HnswIndex<int, CosineDistance>(dimension: 20);
+    var unit = new HnswIndex<int, DotProductDistance>(dimension: 20);
+    var rng = new Random(5);
+    for (int i = 0; i < 300; i++)
+    {
+        var v = new float[20];
+        for (int j = 0; j < 20; j++) v[j] = (float)rng.NextDouble() - 0.5f;
+        cosine.Add(v, i);
+        float norm = MathF.Sqrt(v.Sum(x => x * x));
+        unit.Add(v.Select(x => x / norm).ToArray(), i);
+    }
+    float[] probe = cosine.GetVector(42).ToArray();
+    Check(cosine.Search(probe, 1)[0].Id == 42, "HnswIndex<CosineDistance>");
+    Check(unit.Search(unit.GetVector(42), 1)[0].Id == 42, "HnswIndex<DotProductDistance>");
+}
+
+// InvertibleBloomFilter — set reconciliation over ulong keys. Exercise both constructors, Add / Remove /
+// Subtract / TryDecode (success and failure), IsEmpty, Clear, RecommendedCellCount and the
+// WriteTo / ToArray / ReadFrom wire format, so the AOT publish compiles the pooled peel and the
+// little-endian reader and writer.
+{
+    ulong[] server = Enumerable.Range(0, 5_000).Select(i => (ulong)i).ToArray();
+    ulong[] client = server.Where(k => k % 500 != 0).Append(99_999UL).ToArray();
+    int cells = InvertibleBloomFilter.RecommendedCellCount(20);
+    Check(cells == 62, "InvertibleBloomFilter RecommendedCellCount");
+
+    var a = new InvertibleBloomFilter(server, cells);
+    var b = InvertibleBloomFilter.ReadFrom(new InvertibleBloomFilter(client, cells).ToArray());
+    Check(b.CellCount == a.CellCount && b.HashCount == 4 && b.Seed == InvertibleBloomFilter.DefaultSeed,
+        "InvertibleBloomFilter wire round trip shape");
+    a.Subtract(b);
+
+    var missing = new List<ulong>();
+    var extra = new List<ulong>();
+    Check(a.TryDecode(missing, extra) && missing.Count == 10 && extra.Count == 1 && extra[0] == 99_999UL,
+        "InvertibleBloomFilter reconcile");
+
+    var overfull = new InvertibleBloomFilter(9, 3);
+    for (ulong k = 0; k < 100; k++) overfull.Add(k);
+    Check(!overfull.TryDecode(missing, extra) && missing.Count == 10, "InvertibleBloomFilter decode failure");
+
+    byte[] buffer = new byte[overfull.SerializedSize];
+    Check(overfull.WriteTo(buffer) == buffer.Length, "InvertibleBloomFilter WriteTo");
+    overfull.Clear();
+    overfull.Add(7);
+    overfull.Remove(7);
+    Check(overfull.IsEmpty, "InvertibleBloomFilter Clear / Add / Remove");
+}
+
 // MinHashLshIndex — banded LSH over MinHashSketch. Exercise both constructors (the threshold one
 // runs the parameter search), Add / TryAdd / Remove / ContainsKey / Clear, both Query overloads,
 // densification of a sparse sketch, and the struct enumerator, over int and string keys so the AOT
@@ -4086,6 +4231,53 @@ void Check(bool condition, string message)
     Check(destinationThrows, "SortedSpan throws on a destination that is too short");
 }
 
+// ValueListBuilder (#684) — the stack-then-pooled list builder. Forces the ref struct's scratch path,
+// the ArrayPool growth path for both an unmanaged and a reference element type (the latter takes the
+// IsReferenceOrContainsReferences clearing arms, folded per instantiation by ILC), and Dispose.
+{
+    var ints = new ValueListBuilder<int>(stackalloc int[4]);
+    for (int i = 0; i < 100; i++) ints.Add(i);
+    ints.Insert(0, -1);
+    ints.RemoveAt(1);
+    Check(ints.Count == 100 && ints[0] == -1 && ints[99] == 99, "ValueListBuilder<int> grows past its scratch");
+    ints.AsSpan().Sort();
+    Check(ints.ToArray()[0] == -1 && ints.TryPop(out int last) && last == 99, "ValueListBuilder<int> AsSpan / ToArray / TryPop");
+    ints.Dispose();
+    Check(ints.Count == 0 && ints.Capacity == 0, "ValueListBuilder<int>.Dispose resets the builder");
+
+    var strings = new ValueListBuilder<string>(2);
+    strings.AddRange(["a", "b", "c"]);
+    strings.AddRange(strings.AsSpan());
+    Check(strings.Count == 6 && strings[5] == "c", "ValueListBuilder<string> self AddRange");
+    strings.Clear();
+    Check(strings.Count == 0, "ValueListBuilder<string>.Clear");
+    strings.Dispose();
+}
+
+// StreamVByte (#692) — the SIMD bulk integer codec. Forces the Vector128.ShuffleNative decode loops (plain
+// and delta, whose prefix sum uses constant-index shuffles), the scalar loop that decodes whatever those
+// loops leave, the static shuffle-mask tables, and the truncated-source throw to compile under Native AOT.
+{
+    var values = new uint[103];
+    for (int i = 0; i < values.Length; i++) values[i] = (uint)(i * i * 7919);
+    var buffer = new byte[StreamVByte.GetMaxEncodedLength(values.Length)];
+    var decoded = new uint[values.Length];
+
+    int written = StreamVByte.Encode(values, buffer);
+    Check(StreamVByte.Decode(buffer, decoded) == written && decoded.AsSpan().SequenceEqual(values),
+        "StreamVByte.Encode / Decode round trip");
+    Check(StreamVByte.GetStreamLength(buffer, values.Length) == written, "StreamVByte.GetStreamLength");
+
+    written = StreamVByte.EncodeDelta(values, buffer, initial: 5);
+    Array.Clear(decoded);
+    Check(StreamVByte.DecodeDelta(buffer.AsSpan(0, written), decoded, initial: 5) == written
+        && decoded.AsSpan().SequenceEqual(values), "StreamVByte.EncodeDelta / DecodeDelta round trip");
+
+    bool truncatedThrows = false;
+    try { _ = StreamVByte.Decode(buffer.AsSpan(0, written - 1), decoded); } catch (ArgumentException) { truncatedThrows = true; }
+    Check(truncatedThrows, "StreamVByte throws on a truncated source");
+}
+
 // IHashProvider64 (#304) — the 64-bit hasher surface and the sketch dispatch that selects it.
 // The dispatch is a JIT/ILC-folded type test plus a once-boxed interface reference held in a
 // static generic field, so this forces ILC to compile both the folded constant and the boxed
@@ -4463,7 +4655,7 @@ void Check(bool condition, string message)
     Check(fruit.Count == 4 && fruit.Min == "apple" && fruit.GetRank("fig") == 0.5d, "KllSketch over a reference type, merged");
 }
 
-// Celerity.Ring — ConsistentHashRing / RendezvousHash / MaglevHash.
+// Celerity.Ring — ConsistentHashRing / RendezvousHash / MaglevHash / AnchorHash.
 //
 // The first of the three showcase-tier packages. They set IsAotCompatible like the rest of the family,
 // so the analyzers already covered them, but until they were referenced here no native binary closed
@@ -4570,6 +4762,42 @@ void Check(bool condition, string message)
     var stringMaglev = new StringMaglevHash<int>(tableSize: 7);
     stringMaglev.Add("only", 7);
     Check(stringMaglev.GetNode("anything") == 7, "StringMaglevHash single node owns every key");
+
+    // AnchorHash: a fixed-capacity anchor of buckets, closed over a value-typed key and its identity hasher. A
+    // removal moves only the departing node's keys, and re-adding it restores every assignment.
+    var anchor = new AnchorHash<string, uint, UInt32IdentityHasher>(capacity: 16);
+    anchor.Add("a", "a");
+    anchor.Add("b", "b", weight: 2);
+    anchor.Add("c", "c");
+    Check(anchor.NodeCount == 3 && anchor.Capacity == 16 && anchor.Contains("b"), "AnchorHash registry");
+    var anchorBefore = new string[512];
+    for (uint key = 0; key < 512; key++)
+        anchorBefore[key] = anchor.GetNode(key);
+    Check(anchor.Remove("b") && anchor.NodeCount == 2, "AnchorHash.Remove");
+    bool anchorMinimal = true;
+    for (uint key = 0; key < 512; key++)
+    {
+        string anchorOwner = anchor.GetNode(key);
+        if (anchorOwner == "b" || (anchorBefore[key] != "b" && anchorOwner != anchorBefore[key]))
+            anchorMinimal = false;
+    }
+
+    Check(anchorMinimal, "AnchorHash moves only the departing node's keys");
+    anchor.Add("b", "b", weight: 2);
+    bool anchorRestored = true;
+    for (uint key = 0; key < 512; key++)
+        anchorRestored &= anchor.GetNode(key) == anchorBefore[key];
+    Check(anchorRestored, "AnchorHash re-add restores every assignment");
+    IReadOnlyList<string> anchorReplicas = anchor.GetReplicas(5u, 3);
+    var anchorBuffer = new string[4];
+    Check(anchorReplicas.Count == 3 && anchorReplicas[0] == anchor.GetNode(5u)
+        && anchor.GetReplicas(5u, anchorBuffer) == 3 && anchorBuffer[2] == anchorReplicas[2] && anchorBuffer[3] is null,
+        "AnchorHash span replica walk matches the list");
+
+    var stringAnchor = new StringAnchorHash<int>(capacity: 4);
+    stringAnchor.Add("only", 7);
+    Check(stringAnchor.GetNode("anything") == 7 && stringAnchor.TryGetNode("x", out int anchorOnly) && anchorOnly == 7,
+        "StringAnchorHash single node owns every key");
 }
 
 // Celerity.Sentinel — AbuseTracker / StripedAbuseTracker.
