@@ -19,7 +19,7 @@ src/
 │   ├── TypeForwarders.cs        # Binary back-compat for types moved out in the 2.0.0 package split
 │   └── README.md                # The package's NuGet readme
 ├── Celerity.Hashing/            # IHashProvider<T> and the struct hashers (Int32WangNaiveHasher.cs, StringFnV1AHasher.cs, …)
-├── Celerity.Primitives/         # FastUtils, struct PRNGs, VarInt, SpanBits, BitWriter/BitReader, FastGuid, SimdReductions, Branchless, SortedSpan, Morton/Hilbert curves
+├── Celerity.Primitives/         # FastUtils, struct PRNGs, VarInt, SpanBits, BitWriter/BitReader, FastGuid, SimdReductions, Branchless, SortedSpan, ValueListBuilder, Morton/Hilbert curves
 ├── Celerity.Sorting/            # RadixSort, CountingSort, PartialSort, StringSort, KWayMerge, StableSort
 ├── Celerity.Statistics/         # DDSketch, KllSketch, ReservoirSampler, WeightedReservoirSampler, RunningStatistics, RunningCovariance, RollingQuantile, AliasTable
 ├── Celerity.Ring/               # Showcase: consistent-hash, rendezvous, Maglev and AnchorHash routing

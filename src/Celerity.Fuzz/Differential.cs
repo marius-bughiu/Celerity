@@ -102,6 +102,7 @@ internal static class Differential
         ("SegmentedList", SegmentedListCase),
         ("SuccinctTrie", SuccinctTrieCase),
         ("SortedSpan", SortedSpanCase),
+        ("ValueListBuilder", ValueListBuilderCase),
         ("HyperLogLog", HyperLogLogCase),
         ("MinHashSketch", MinHashSketchCase),
         ("MinHashLshIndex", MinHashLshIndexCase),
@@ -6064,6 +6065,79 @@ internal static class Differential
 
         Array.Sort(values);
         return values;
+    }
+
+    // ---- stack-then-pooled list builder --------------------------------------
+
+    // ValueListBuilder against a List<string> oracle over a random operation stream. The element type is a
+    // reference type so every slot-clearing arm runs, and the stream includes AddRange of the builder's own
+    // contents, which reads from the storage the growth path is about to hand back to the pool. A scratch
+    // length from 0 to 8 means the first growth starts from no storage, a full scratch, or a rental.
+    private static void ValueListBuilderCase(Random rng)
+    {
+        var oracle = new List<string>();
+        var builder = new ValueListBuilder<string>(new string[rng.Next(0, 9)]);
+        int next = 0;
+        try
+        {
+            int steps = rng.Next(0, 300);
+            for (int step = 0; step < steps; step++)
+            {
+                switch (rng.Next(7))
+                {
+                    case 0:
+                    case 1:
+                        builder.Add("v" + next);
+                        oracle.Add("v" + next++);
+                        break;
+                    case 2:
+                        // Doubles the list, so it only runs while the list is short.
+                        if (oracle.Count > 64)
+                            break;
+
+                        string[] self = oracle.ToArray();
+                        builder.AddRange(builder.AsSpan());
+                        oracle.AddRange(self);
+                        break;
+                    case 3:
+                        int at = rng.Next(0, oracle.Count + 1);
+                        builder.Insert(at, "i" + next);
+                        oracle.Insert(at, "i" + next++);
+                        break;
+                    case 4:
+                        if (oracle.Count > 0)
+                        {
+                            int index = rng.Next(0, oracle.Count);
+                            builder.RemoveAt(index);
+                            oracle.RemoveAt(index);
+                        }
+
+                        break;
+                    case 5:
+                        bool popped = builder.TryPop(out string? item);
+                        Check(popped == (oracle.Count > 0) && (!popped || item == oracle[^1]), "TryPop disagreed");
+                        if (popped)
+                            oracle.RemoveAt(oracle.Count - 1);
+
+                        break;
+                    default:
+                        if (oracle.Count > 64)
+                        {
+                            builder.Clear();
+                            oracle.Clear();
+                        }
+
+                        break;
+                }
+
+                Check(builder.Count == oracle.Count, "Count disagreed");
+                Check(builder.AsSpan().SequenceEqual(oracle.ToArray()), "contents disagreed");
+            }
+        }
+        finally
+        {
+            builder.Dispose();
+        }
     }
 
     // ---- cardinality estimator ----------------------------------------------

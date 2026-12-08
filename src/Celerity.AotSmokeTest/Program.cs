@@ -4109,6 +4109,29 @@ void Check(bool condition, string message)
     Check(destinationThrows, "SortedSpan throws on a destination that is too short");
 }
 
+// ValueListBuilder (#684) — the stack-then-pooled list builder. Forces the ref struct's scratch path,
+// the ArrayPool growth path for both an unmanaged and a reference element type (the latter takes the
+// IsReferenceOrContainsReferences clearing arms, folded per instantiation by ILC), and Dispose.
+{
+    var ints = new ValueListBuilder<int>(stackalloc int[4]);
+    for (int i = 0; i < 100; i++) ints.Add(i);
+    ints.Insert(0, -1);
+    ints.RemoveAt(1);
+    Check(ints.Count == 100 && ints[0] == -1 && ints[99] == 99, "ValueListBuilder<int> grows past its scratch");
+    ints.AsSpan().Sort();
+    Check(ints.ToArray()[0] == -1 && ints.TryPop(out int last) && last == 99, "ValueListBuilder<int> AsSpan / ToArray / TryPop");
+    ints.Dispose();
+    Check(ints.Count == 0 && ints.Capacity == 0, "ValueListBuilder<int>.Dispose resets the builder");
+
+    var strings = new ValueListBuilder<string>(2);
+    strings.AddRange(["a", "b", "c"]);
+    strings.AddRange(strings.AsSpan());
+    Check(strings.Count == 6 && strings[5] == "c", "ValueListBuilder<string> self AddRange");
+    strings.Clear();
+    Check(strings.Count == 0, "ValueListBuilder<string>.Clear");
+    strings.Dispose();
+}
+
 // IHashProvider64 (#304) — the 64-bit hasher surface and the sketch dispatch that selects it.
 // The dispatch is a JIT/ILC-folded type test plus a once-boxed interface reference held in a
 // static generic field, so this forces ILC to compile both the folded constant and the boxed
