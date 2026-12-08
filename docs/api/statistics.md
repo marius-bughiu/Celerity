@@ -684,17 +684,20 @@ routes[1] = 0d;
 `Select(position)` is the same descent with the position supplied rather than drawn: it returns the
 outcome whose slice of `[0, TotalWeight)` contains the position, with the slices laid end to end in
 index order. Prioritized experience replay uses it for **stratified** batches: split the total into `k`
-equal segments and select one uniform position in each.
+equal segments and select one uniform position in each. Clamp each position below `TotalWeight`:
+in floating point, `(j + u) * segment` can round up to the total itself for the last segment.
 
 ```csharp
 // A stratified batch of k = 32 transitions, sampled by priority.
 var priorities = new DynamicWeightedSampler(capacity);
 // ... priorities[slot] = Math.Pow(tdError + 1e-6, alpha) as transitions arrive and are re-scored ...
 
-double segment = priorities.TotalWeight / 32;
+double total = priorities.TotalWeight;
+double segment = total / 32;
+double last = Math.BitDecrement(total); // Select takes [0, TotalWeight): keep rounding off the end
 Span<int> batch = stackalloc int[32];
 for (int j = 0; j < batch.Length; j++)
-    batch[j] = priorities.Select((j + rng.NextDouble()) * segment);
+    batch[j] = priorities.Select(Math.Min((j + rng.NextDouble()) * segment, last));
 ```
 
 `new DynamicWeightedSampler(count)` starts with every weight zero, which is the natural state for a
