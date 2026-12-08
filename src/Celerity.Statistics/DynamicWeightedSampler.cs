@@ -261,14 +261,17 @@ public sealed class DynamicWeightedSampler
     /// <summary>
     /// Returns the outcome whose slice of <c>[0, <see cref="TotalWeight"/>)</c> contains
     /// <paramref name="position"/>, where the outcomes' slices are laid end to end in index order and each is
-    /// as wide as its weight. <c>O(log n)</c>.
+    /// as wide as its weight, up to the rounding of the tree's partial sums. <c>O(log n)</c>.
     /// </summary>
     /// <remarks>
     /// This is the descent <see cref="Sample{TRng}(ref TRng)"/> performs, with the position supplied rather
     /// than drawn. It is what <em>stratified</em> sampling needs: prioritized experience replay, for example,
     /// splits the total into <c>k</c> equal segments and selects one uniform position inside each, which spreads
     /// a batch of <c>k</c> draws across the distribution. A zero-weight outcome has an empty slice and is never
-    /// returned.
+    /// returned. The slices end at the tree's rounded partial sums rather than at the exact sums of the weights
+    /// before them, so a position within an ulp or two of a boundary can map to the neighbouring outcome, and a
+    /// weight too small to change the sum it is added to (<c>2^-53</c> next to a weight of <c>1</c>) can have no
+    /// position at all.
     /// </remarks>
     /// <param name="position">A position in <c>[0, <see cref="TotalWeight"/>)</c>.</param>
     /// <returns>The index of the outcome whose slice contains <paramref name="position"/>.</returns>

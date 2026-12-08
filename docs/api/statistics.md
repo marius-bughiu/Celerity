@@ -683,13 +683,16 @@ routes[1] = 0d;
 
 `Select(position)` is the same descent with the position supplied rather than drawn: it returns the
 outcome whose slice of `[0, TotalWeight)` contains the position, with the slices laid end to end in
-index order. Prioritized experience replay uses it for **stratified** batches: split the total into `k`
-equal segments and select one uniform position in each. Scale the fraction `(j + u) / k` by the total
-rather than multiplying `j + u` by `total / k`. The two agree exactly unless `total / k` falls below
-the smallest normal double, where it rounds onto the subnormal grid and shortchanges the outcomes at
-the top of the distribution. (A subnormal total puts every position on that grid; `Sample` draws
-from such a tree exactly.) Then clamp each position below `TotalWeight`: the product can round up to
-the total itself for the last segment.
+index order. The slices end at the tree's rounded partial sums, so a position within an ulp or two of
+a boundary can map to the neighbouring outcome, and a weight too small to change the sum it is added
+to can have no position at all. Prioritized experience replay uses it for **stratified** batches:
+split the total into `k` equal segments and select one uniform position in each. Scale the fraction
+`(j + u) / k` by the total rather than multiplying `j + u` by `total / k`: when `total / k` falls
+below the smallest normal double, it rounds onto the subnormal grid and shortchanges the outcomes at
+the top of the distribution. Otherwise the two differ only by rounding, and not at all when `k` is a
+power of two, as below. (A subnormal total puts every position on that grid; `Sample` draws from
+such a tree exactly.) Then clamp each position below `TotalWeight`: the product can round up to the
+total itself for the last segment.
 
 ```csharp
 // A stratified batch of k = 32 transitions, sampled by priority.

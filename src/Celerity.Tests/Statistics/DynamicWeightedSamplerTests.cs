@@ -285,11 +285,27 @@ public class DynamicWeightedSamplerTests
     }
 
     [Fact]
+    public void Select_SliceBoundaries_ShouldBeTheTreesRoundedPartialSums()
+    {
+        // 0.1 + 0.2 + 0.3 + 0.4 is just above 1 in exact arithmetic, so 1.0 lies in outcome 3's slice, but the
+        // tree's left half sums to round(0.30000000000000004 + 0.7) = 1.0, and the slice ends there.
+        var sampler = new DynamicWeightedSampler([0.1, 0.2, 0.3, 0.4, 0.5]);
+        Assert.Equal(3, sampler.Select(Math.BitDecrement(1d)));
+        Assert.Equal(4, sampler.Select(1d));
+
+        // 1 + 2^-53 rounds to 1, so outcome 1 has no position: the left pair's sum ends where outcome 0's slice does.
+        var narrow = new DynamicWeightedSampler([1d, Math.ScaleB(1d, -53), 1d]);
+        Assert.Equal(1d, narrow[0] + narrow[1]);
+        Assert.Equal(0, narrow.Select(Math.BitDecrement(1d)));
+        Assert.Equal(2, narrow.Select(1d));
+    }
+
+    [Fact]
     public void Select_StratifiedPositions_ShouldReachTheTopOfASubnormalTotal()
     {
-        // The documented stratified batch scales (j + u) / k by the total. Multiplying j + u by total / k agrees
-        // exactly while total / k stays normal, but here total / 32 = 3.125 epsilon rounds to 3 epsilon, and the
-        // last segment's positions fall short of the top outcome's slice, [96, 100) epsilon.
+        // The documented stratified batch scales (j + u) / k by the total. With k = 32, a power of two, multiplying
+        // j + u by total / k agrees exactly while total / k stays normal, but here total / 32 = 3.125 epsilon rounds
+        // to 3 epsilon, and the last segment's positions fall short of the top outcome's slice, [96, 100) epsilon.
         var sampler = new DynamicWeightedSampler([96 * double.Epsilon, 4 * double.Epsilon]);
         double total = sampler.TotalWeight;
         Assert.Equal(100 * double.Epsilon, total);
@@ -297,7 +313,8 @@ public class DynamicWeightedSamplerTests
         Assert.Equal(1, sampler.Select(total * (31d / 32)));   // 96.875 epsilon rounds to 97: the top slice
         Assert.Equal(0, sampler.Select(31d * (total / 32)));   // 31 times 3 epsilon is 93: still the first
 
-        // While total / k is normal, the two forms give the same position bit for bit.
+        // While total / k is normal, the two forms give the same position bit for bit when k is a power of two.
+        // (For other k, such as 3 or 10, each form rounds a different quotient, and they differ by an ulp or two.)
         var random = new Random(7);
         const double Normal = 1234.5678;
         for (int i = 0; i < 1_000; i++)
