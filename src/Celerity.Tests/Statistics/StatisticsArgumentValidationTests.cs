@@ -252,6 +252,62 @@ public class StatisticsArgumentValidationTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    [InlineData(DynamicWeightedSampler.MaxCount + 1)]
+    [InlineData(int.MaxValue)]
+    public void DynamicWeightedSamplerConstructor_ShouldThrow_WhenTheCountIsOutOfRange(int count)
+    {
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => new DynamicWeightedSampler(count));
+        Assert.Equal("count", ex.ParamName);
+    }
+
+    [Fact]
+    public void DynamicWeightedSamplerConstructor_ShouldThrow_WhenThereAreNoWeights()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new DynamicWeightedSampler(ReadOnlySpan<double>.Empty));
+        Assert.Equal("weights", ex.ParamName);
+    }
+
+    [Theory]
+    [InlineData(-1d)]
+    [InlineData(-double.Epsilon)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    public void DynamicWeightedSampler_ShouldThrow_WhenAWeightIsNegativeOrNotFinite(double weight)
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new DynamicWeightedSampler([1d, weight, 2d]));
+        Assert.Equal("weights", ex.ParamName);
+
+        var sampler = new DynamicWeightedSampler([1d, 2d]);
+        var setEx = Assert.Throws<ArgumentException>(() => sampler[0] = weight);
+        Assert.Equal("value", setEx.ParamName);
+        Assert.Equal(1d, sampler[0]);
+        Assert.Equal(3d, sampler.TotalWeight);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(int.MinValue)]
+    public void DynamicWeightedSamplerIndexer_ShouldThrow_WhenTheIndexIsOutOfRange(int index)
+    {
+        var sampler = new DynamicWeightedSampler([1d, 2d, 3d]);
+        Assert.Equal("index", Assert.Throws<ArgumentOutOfRangeException>(() => sampler[index]).ParamName);
+        Assert.Equal("index", Assert.Throws<ArgumentOutOfRangeException>(() => sampler[index] = 1d).ParamName);
+    }
+
+    [Fact]
+    public void DynamicWeightedSamplerConstructor_ShouldAcceptAllZeroWeights_AndACountOfOne()
+    {
+        Assert.Equal(0d, new DynamicWeightedSampler([0d, -0d, 0d]).TotalWeight);
+        Assert.Equal(1, new DynamicWeightedSampler(1).Count);
+    }
+
+    [Theory]
     [InlineData(KllSketch<int>.MinK - 1)]
     [InlineData(KllSketch<int>.MaxK + 1)]
     [InlineData(0)]

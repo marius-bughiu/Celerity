@@ -27,6 +27,7 @@ in the collections.
 - [RunningCovariance](#runningcovariance)
 - [RollingQuantile](#rollingquantile)
 - [AliasTable](#aliastable)
+- [DynamicWeightedSampler](#dynamicweightedsampler)
 - [KllSketch](#kllsketch)
 - [Where these lose](#where-these-lose)
 
@@ -44,6 +45,7 @@ in the collections.
 | A bounded sample of a stream of unknown length — log lines, trace spans, request bodies | `ReservoirSampler<T>` | `O(k)` memory and `O(k · log(n / k))` random draws, uniform to the precision of the generator, and it never needs to know `n`. |
 | A bounded **weighted** sample of a stream — requests by latency, log lines by bytes, accounts by spend | `WeightedReservoirSampler<T>` | Successive weighted sampling without replacement, `O(k)` memory, one subtraction per skipped item, and an exact `Merge` across shards. `ReservoirSampler` is uniform only and `AliasTable` needs every weight up front. |
 | Draw outcomes at random in proportion to fixed weights — a traffic split, a loot table, a Monte-Carlo step, negative sampling | `AliasTable` | `O(1)` a draw after an `O(n)` build, where the prefix-sum search everyone writes is `O(log n)` dependent loads a draw. The BCL's `Random.GetItems` is uniform only. |
+| Draw in proportion to weights that **change between draws** — live load balancing, prioritized experience replay, lottery scheduling, stochastic simulation | `DynamicWeightedSampler` | `O(log n)` to reassign a weight and `O(log n)` a draw, where both hand-rolls are `O(n)` per step and rebuilding an `AliasTable` is `O(n)` per change. |
 | Mean and standard deviation of a stream, or of one bucket among many | `RunningStatistics` | One pass, no allocation, numerically stable, and a `struct` so per-bucket accumulators live inline. |
 | Skewness / kurtosis | `RunningStatistics` | Welford extended to the fourth moment (Terriberry). There is no BCL equivalent at all. |
 | How two streams move together — correlation, covariance, a trend line of one against the other | `RunningCovariance` | Covariance, Pearson r and the least-squares slope / intercept / R² in one pass with no allocation. The span overload measured 6.0–6.6× faster than the LINQ two-pass locally. Merges across shards. |
@@ -652,7 +654,114 @@ Neither side allocates per draw. The CI-tracked numbers are on the
 Draws are reproducible: the same table, generator and seed give the same sequence. The draw uses only
 integer arithmetic, so unlike `ReservoirSampler` the sequence does not depend on the runtime's last-bit
 behaviour for `Math.Log`. The weights are fixed at construction. A distribution that changes between
-draws needs an `O(log n)` structure, such as a Fenwick-tree walk, and rebuilding this table costs `O(n)`.
+draws needs an `O(log n)` structure, and rebuilding this table costs `O(n)`: use
+[`DynamicWeightedSampler`](#dynamicweightedsampler).
+
+## DynamicWeightedSampler
+
+Weighted random sampling when the weights **change between draws**. It holds `n` non-negative weights.
+Reassigning any one of them costs `O(log n)`, and a draw returns index `i` with probability
+`weights[i] / Σ weights` in `O(log n)`, one 64-bit random value per draw.
+
+```csharp
+using Celerity.Primitives;
+using Celerity.Statistics;
+
+// Route requests across backends in inverse proportion to their recent latency.
+string[] backends = ["blue", "green", "canary"];
+var routes = new DynamicWeightedSampler([1d / 12, 1d / 15, 1d / 40]);
+
+var rng = new Pcg32(seed: 42);
+string target = backends[routes.Sample(ref rng)];
+
+// A latency sample came back: reweight that backend in O(log n).
+routes[2] = 1d / 9;
+
+// Take a backend out of rotation without renumbering the others.
+routes[1] = 0d;
+```
+
+`Select(position)` is the same descent with the position supplied rather than drawn: it returns the
+outcome whose slice of `[0, TotalWeight)` contains the position, with the slices laid end to end in
+index order. Prioritized experience replay uses it for **stratified** batches: split the total into `k`
+equal segments and select one uniform position in each.
+
+```csharp
+// A stratified batch of k = 32 transitions, sampled by priority.
+var priorities = new DynamicWeightedSampler(capacity);
+// ... priorities[slot] = Math.Pow(tdError + 1e-6, alpha) as transitions arrive and are re-scored ...
+
+double segment = priorities.TotalWeight / 32;
+Span<int> batch = stackalloc int[32];
+for (int j = 0; j < batch.Length; j++)
+    batch[j] = priorities.Select((j + rng.NextDouble()) * segment);
+```
+
+`new DynamicWeightedSampler(count)` starts with every weight zero, which is the natural state for a
+replay buffer that fills over time. Drawing while every weight is zero throws
+`InvalidOperationException` without advancing the generator. A zero weight is never drawn and never
+selected. A weight that is negative, `NaN` or infinite is rejected, by the constructor and the indexer
+alike.
+
+### How it works
+
+It is a **sum tree**: an implicit complete binary tree in one `double[]`, with the weights as its
+leaves and each internal node holding the sum of its two children. An update writes a leaf and
+recomputes the `log₂ n` nodes above it. A draw scales a uniform by the root and walks down. At each
+node it goes left if the target falls inside the left child's sum, and otherwise subtracts that sum and
+goes right.
+
+Two choices make it exact where the hand-rolls are not:
+
+- **No drift.** Every node on an update's path is recomputed from its two children; none is patched by
+  a delta. So the tree is always exactly what a one-pass build from the current weights would produce,
+  bit for bit, however many updates came before. The tests and the nightly fuzz target pin this. A
+  hand-roll that keeps its total with `total += newWeight - oldWeight` accumulates rounding error on
+  every update. Eventually its total disagrees with its weights, and a draw can land on a zero weight
+  or walk off the end of the array.
+- **Zero weights are unreachable.** The descent never enters a child whose sum is zero. That holds even
+  when rounding nudges the target a few ulps past a left sum whose right sibling is empty.
+
+The total is a plain sum, so unlike `AliasTable` it must stay finite. A constructor whose weights sum
+past `double.MaxValue` throws, and an update that would push the total past it throws and is rolled
+back, which leaves the sampler exactly as it was.
+
+The memory cost is one `double` per node, for twice the outcome count rounded up to a power of two:
+16 to 32 bytes per outcome. Nothing is allocated after construction. `MaxCount` is 2^29.
+
+There are two hand-rolls to measure it against, and both are `O(n)` per step: a prefix-sum array
+patched from the changed index on every update and searched with `Array.BinarySearch` per draw, and
+a weight array with a running total, walked linearly per draw. A local run (Apple M4, .NET 10), with
+1,000 operations per invocation on one `Pcg32` stream, measured:
+
+| Outcomes | Update then draw (the workload) | Draw only, vs prefix sums | Update only, vs the linear scan's `O(1)` |
+|---|---|---|---|
+| 100 | **1.32× slower** than the linear scan (67 ns against 51) | 1.11× faster | 1.4× slower |
+| 10,000 | **11.9× faster** than the better hand-roll (118 ns against 1.4 µs) | 1.17× faster | 2.1× slower |
+| 1,000,000 | **765× faster** (172 ns against 131 µs) | 1.35× faster | 3.5× slower |
+
+The issue set two bars before it was built: at least 10× at 10,000 outcomes, which it clears, and at
+least 2× at 100, which it **misses**. At 100 outcomes a linear walk is a few dozen predictable adds,
+and the tree's seven dependent levels cost more than that. Somewhere between 100 and 10,000 outcomes
+the tree takes over; that range was not swept. Neither side allocates.
+
+### Surface
+
+| Member | Notes |
+|---|---|
+| `DynamicWeightedSampler(int count)` | Every weight zero. Throws `ArgumentOutOfRangeException` (`ParamName` `"count"`) outside `[1, MaxCount]`. |
+| `DynamicWeightedSampler(ReadOnlySpan<double> weights)` | `O(n)`. Throws `ArgumentException` (`ParamName` `"weights"`) on an empty span, a span longer than `MaxCount`, a negative / `NaN` / infinite weight, or weights that sum past `double.MaxValue`. All zeros is allowed. The span is not retained. |
+| `this[int index]` | Get `O(1)`; set `O(log n)`. Set throws `ArgumentException` (`ParamName` `"value"`) on a negative / `NaN` / infinite weight or one that would overflow the total, and leaves the sampler unchanged. `-0` is stored as `+0`. |
+| `Sample<TRng>(ref TRng rng)` | One draw, `O(log n)`, using exactly one `NextUInt64()`. Throws `InvalidOperationException` when every weight is zero. |
+| `Sample<TRng>(ref TRng rng, Span<int> destination)` | Fills the span with independent draws, one `NextUInt64()` per element. An empty span leaves the generator untouched. |
+| `Select(double position)` | The outcome whose slice contains `position`, `O(log n)`. Throws `ArgumentOutOfRangeException` unless `0 <= position < TotalWeight`. |
+| `TotalWeight` | The sum of the weights, `O(1)`. Always finite. |
+| `Count`, `MaxCount` | The number of outcomes, and its limit (2^29). |
+| `Clear()` | Sets every weight to zero, `O(n)`. |
+
+Draws are reproducible: the same weights, generator and seed give the same sequence. Not thread-safe
+for writes. Any number of threads may draw, select and read weights at once while nothing writes, each
+with its own generator.
 
 ## KllSketch
 
@@ -790,6 +899,12 @@ lose:
 - **`AliasTable`'s build loses to the prefix-sum pass**: 8.6× at 100 outcomes, 8.7× at 10,000 and
   12× at 1,000,000. It normalizes, sums, rounds and pairs, where the idiom just accumulates. Below roughly `n / 10` draws per build, the prefix
   sums are cheaper overall. The table is also fixed: changing a single weight means rebuilding it.
+- **`DynamicWeightedSampler` loses at 100 outcomes.** When every step updates a weight and draws,
+  a linear walk over a hundred weights is cheaper than seven dependent tree levels: a local run
+  (Apple M4, .NET 10) measured it **1.32× slower** than that hand-roll, against the **2× faster** the
+  issue asked for. It is 11.9× faster at 10,000 and 765× at a million. Its update alone is always
+  slower than the linear scan's `O(1)` running-total adjustment (1.4–3.5×), which is the price of a
+  total that cannot drift. When the weights never change, `AliasTable` draws faster.
 - **`KllSketch.Add` is 8–13× slower than a `List<T>` append.** Every few values it sorts and
   halves a level, and that is most of its cost. At a thousand values it also loses the queries:
   **1.9× slower** than a sorted list's insert-and-index on a moving-stream p99, and **1.5× slower**
@@ -810,7 +925,7 @@ lose:
 
 The numbers above are the CI-tracked ones from the
 [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/), except `RollingQuantile`'s,
-`WeightedReservoirSampler`'s and `RunningCovariance`'s, which come from the local runs named in their bullets. The
+`WeightedReservoirSampler`'s, `RunningCovariance`'s and `DynamicWeightedSampler`'s, which come from the local runs named in their bullets. The
 dashboard charts `RollingQuantile`'s 1,000- to 100,000-value windows but not the 16- and 100-value
 ones, and `RunningCovariance`'s CI figures will appear there after its first run on `main`. The losing arms are charted next to
 the winning ones so the crossovers can be read off rather than guessed.
@@ -823,6 +938,7 @@ the winning ones so the crossovers can be read off rather than guessed.
 - [Utilities API](utilities.md) — the seedable struct PRNGs that the samplers and `AliasTable` draw from.
 - [Testing & coverage](../testing.md) — the fuzz targets. `DDSketch`, `RunningStatistics`,
   `RollingQuantile` and `KllSketch` reconcile against exact oracles, and `AliasTable` against its weights over an
-  evenly spaced sweep of generator outputs. The two samplers' are invariant fuzzing, because their
+  evenly spaced sweep of generator outputs. `DynamicWeightedSampler` does the same after thousands of
+  updates, and also against a one-pass rebuild that it must match bit for bit. The two samplers' are invariant fuzzing, because their
   distributions cannot be measured from a single case. The unit tests check `WeightedReservoirSampler`'s
   distribution against exact successive-sampling probabilities.
