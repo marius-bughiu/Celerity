@@ -126,6 +126,7 @@ internal class Program
         typeof(KllSketchBenchmark),
         typeof(RollingQuantileBenchmark),
         typeof(AliasTableBenchmark),
+        typeof(DynamicWeightedSamplerBenchmark),
         typeof(RunningStatisticsBenchmark),
         typeof(RunningCovarianceBenchmark),
         // Celerity.Ring's charted sweep: Maglev's one-load lookup and its rebuild cost against a hand-rolled

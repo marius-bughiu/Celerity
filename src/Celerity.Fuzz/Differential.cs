@@ -145,6 +145,7 @@ internal static class Differential
         ("WeightedReservoirSampler", WeightedReservoirSamplerCase),
         ("RollingQuantile", RollingQuantileCase),
         ("AliasTable", AliasTableCase),
+        ("DynamicWeightedSampler", DynamicWeightedSamplerCase),
         ("KllSketch", KllSketchCase),
     ];
 
@@ -8221,6 +8222,72 @@ internal static class Differential
         sut.Sample(ref random, drawn);
         foreach (int index in drawn)
             Check((uint)index < (uint)n && weights[index] != 0d, "AliasTable drew an index outside the support");
+    }
+
+    // DynamicWeightedSampler — the sum tree, over a long random sequence of weight updates. Two oracles: a
+    // double[] of the assigned weights, which the indexer and the sweep frequencies must match, and a sampler
+    // rebuilt in one pass from that array, which the updated one must match bit for bit in its total and in
+    // every slice boundary probed, since no node is ever patched by a delta. The nightly value over the in-repo
+    // suite is length: thousands of updates over trees up to a few thousand leaves, so whole subtrees empty
+    // out and refill and rounding has every chance to push a descent toward a zero-weight subtree.
+    private static void DynamicWeightedSamplerCase(Random rng)
+    {
+        const int SweepBits = 16;
+        const int Points = 1 << SweepBits;
+
+        int n = rng.Next(1, 3_000);
+        var sut = new DynamicWeightedSampler(n);
+        var weights = new double[n];
+        int updates = rng.Next(0, 20_000);
+        for (int step = 0; step < updates; step++)
+        {
+            int index = rng.Next(n);
+            double w = rng.Next(5) switch
+            {
+                0 => 0d,
+                1 => 1d,
+                2 => rng.Next(1, 4),
+                3 => rng.NextDouble(),
+                _ => Math.Pow(10d, rng.Next(-30, 31)),
+            };
+            sut[index] = w;
+            weights[index] = w;
+        }
+
+        Check(sut.Count == n, "DynamicWeightedSampler Count disagreed");
+        for (int i = 0; i < n; i++)
+            Check(sut[i] == weights[i], "DynamicWeightedSampler weight disagreed");
+
+        var rebuilt = new DynamicWeightedSampler(weights);
+        Check(rebuilt.TotalWeight == sut.TotalWeight, "DynamicWeightedSampler total drifted from a rebuild");
+        if (sut.TotalWeight == 0d)
+            return;
+
+        var counts = new int[n];
+        double scale = sut.TotalWeight / Points;
+        for (int k = 0; k < Points; k++)
+        {
+            var point = new FixedRandom((ulong)k << (64 - SweepBits));
+            int drawn = sut.Sample(ref point);
+            counts[drawn]++;
+            Check(weights[drawn] > 0d, "DynamicWeightedSampler drew a zero weight");
+
+            double position = k * scale;
+            if (position < sut.TotalWeight)
+                Check(sut.Select(position) == rebuilt.Select(position), "DynamicWeightedSampler slice disagreed with a rebuild");
+        }
+
+        double max = weights.Max();
+        double total = 0d;
+        foreach (double w in weights)
+            total += w / max;
+
+        double tolerance = (2d / Points) + 1e-9d;
+        for (int i = 0; i < n; i++)
+        {
+            double expected = weights[i] / max / total;
+            Check(Math.Abs(((double)counts[i] / Points) - expected) <= tolerance, "DynamicWeightedSampler frequency disagreed with the weights");
+        }
     }
 
     private readonly struct FixedRandom(ulong value) : IRandomSource

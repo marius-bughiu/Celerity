@@ -102,6 +102,7 @@ public class PackageSplitTests
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(WeightedReservoirSampler<int>)));
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(RollingQuantile<int>)));
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(AliasTable)));
+        Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(DynamicWeightedSampler)));
         Assert.Equal(StatisticsAssembly, AssemblyOf(typeof(KllSketch<int>)));
         Assert.Contains(PrimitivesAssembly, referenced);
         Assert.DoesNotContain(HashingAssembly, referenced);

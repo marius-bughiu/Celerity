@@ -4522,7 +4522,7 @@ void Check(bool condition, string message)
 }
 
 // Celerity.Statistics — DDSketch / ReservoirSampler / WeightedReservoirSampler / RunningStatistics (#377) / RunningCovariance / RollingQuantile /
-// AliasTable / KllSketch.
+// AliasTable / DynamicWeightedSampler / KllSketch.
 //
 // The shapes that force distinct native instantiations: the sketch's two ladders and its zero
 // counter, the sampler over both a value-typed and a reference-typed element (and over a second
@@ -4635,6 +4635,17 @@ void Check(bool condition, string message)
     Check(weighted.Count == 3 && !draws.Contains(0) && ones > 1_300 && ones < 1_700, "AliasTable bulk draws follow the weights");
     var otherRng = new Xoshiro256StarStar(9UL);
     Check(weighted.Sample(ref otherRng) is 1 or 2, "AliasTable over a second generator");
+
+    var moving = new DynamicWeightedSampler([0d, 3d, 1d]);
+    var movingRng = new Pcg32(5UL);
+    int[] movingDraws = new int[2_000];
+    moving.Sample(ref movingRng, movingDraws);
+    int movingOnes = movingDraws.Count(d => d == 1);
+    Check(!movingDraws.Contains(0) && movingOnes > 1_300 && movingOnes < 1_700, "DynamicWeightedSampler bulk draws follow the weights");
+    moving[1] = 0d;
+    moving[0] = 2d;
+    var movingOther = new Xoshiro256StarStar(9UL);
+    Check(moving.TotalWeight == 3d && moving.Sample(ref movingOther) is 0 or 2 && moving.Select(2.5d) == 2, "DynamicWeightedSampler after updates, over a second generator");
 
     var kll = new KllSketch<double>(k: KllSketch<double>.MinK, seed: 7UL);
     for (int i = 1; i <= 1_000; i++)

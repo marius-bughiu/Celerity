@@ -51,6 +51,11 @@ means keeping the stream, which is the one thing a stream will not let you do.
   build, then `O(1)` per draw with one 64-bit random value, one multiply and one
   load, using Vose's alias method. Exact integer build, so zero weights are never
   drawn. Immutable, so threads can share it, each with its own generator.
+- **`DynamicWeightedSampler`** — weighted random sampling when the weights
+  **change between draws**: `O(log n)` to reassign a weight and `O(log n)` a
+  draw, via a sum tree. Every update recomputes its path from the children, so
+  the total never drifts and a zero weight is never drawn. `Select(position)`
+  serves stratified batches such as prioritized experience replay.
 - **`KllSketch<T>`** — quantiles with a *rank* error guarantee, for **any**
   `IComparable<T>`: strings, timestamps, `decimal`. The KLL sketch keeps about
   `3K` values plus 8 per level (614 at the default `K = 200` after a
@@ -88,6 +93,12 @@ means keeping the stream, which is the one thing a stream will not let you do.
   at 100 outcomes, 8.7× at 10,000 and 12× at a million. It pays off after
   about `n / 10` draws, since the draws themselves are 3.9×, 7.9× and 11.5×
   faster than prefix sums plus `Array.BinarySearch`. The weights are fixed.
+- **`DynamicWeightedSampler` draws barely faster than prefix sums** when
+  nothing changes (1.10–1.29×): both are `log₂ n` dependent loads, and
+  `AliasTable` is the pick for fixed weights. The win is when
+  weights move: with an update before every draw it measured 11.5× faster than
+  the better `O(n)` hand-roll at 10,000 outcomes and 718× at a million, but
+  1.27× **slower** than a linear walk at 100 outcomes.
 - **`KllSketch` loses on short streams and on `Add`.** At 100,000 values a
   ingest-then-query is 2.2× faster than a sorted `List<T>`, and a p99 after
   every new value 5.5× faster than keeping the list sorted by insertion; at a
@@ -160,6 +171,11 @@ Console.WriteLine($"rolling median {median.Value:F2} ms");
 var split = new AliasTable([70d, 20d, 10d]);
 var rng = new Celerity.Primitives.Pcg32(seed: 42);
 int backend = split.Sample(ref rng);
+
+// O(log n) draws from weights that move: reweight a backend as its latency changes.
+var routes = new DynamicWeightedSampler([1d / 12, 1d / 15, 1d / 40]);
+routes[2] = 1d / 9;
+int next = routes.Sample(ref rng);
 
 // Percentiles of any comparable type, with a rank-error bound.
 var versions = new KllSketch<Version>();
