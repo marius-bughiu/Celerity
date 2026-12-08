@@ -6758,11 +6758,34 @@ internal static class Differential
     {
         int hashCount = rng.Next(InvertibleBloomFilter.MinHashCount, InvertibleBloomFilter.MaxHashCount + 1);
         var filter = new InvertibleBloomFilter(rng.Next(hashCount, 64), hashCount, (ulong)rng.Next(4));
+        var net = new Dictionary<ulong, int>();
         int ops = OpCount(rng);
         for (int i = 0; i < ops; i++)
         {
             ulong k = (ulong)(Key(rng) - MinKey);
-            if (rng.Next(2) == 0) filter.Add(k); else filter.Remove(k);
+            bool add = rng.Next(2) == 0;
+            if (add) filter.Add(k); else filter.Remove(k);
+            net[k] = net.GetValueOrDefault(k) + (add ? 1 : -1);
+        }
+
+        // The adds and removes are unclamped, so keys sit at any net count, misuse included, and the small
+        // tables make keys share every cell. Against a signed-count oracle, IsEmpty holds exactly when every
+        // count is zero, and a decode that succeeds implies every count is -1, 0 or +1 and lists exactly the
+        // keys at +1 and -1: a key at ±2 or beyond must fail the decode rather than hide another key.
+        Check(filter.IsEmpty == net.Values.All(n => n == 0), "IsEmpty disagrees with the net counts");
+        var netPlus = new List<ulong>();
+        var netMinus = new List<ulong>();
+        if (filter.TryDecode(netPlus, netMinus))
+        {
+            Check(net.Values.All(n => n is >= -1 and <= 1), "a filter holding a key at a net count beyond ±1 decoded");
+            Check(netPlus.Order().SequenceEqual(net.Where(p => p.Value == 1).Select(p => p.Key).Order()),
+                "decoded keys at +1 differ from the net counts");
+            Check(netMinus.Order().SequenceEqual(net.Where(p => p.Value == -1).Select(p => p.Key).Order()),
+                "decoded keys at -1 differ from the net counts");
+        }
+        else
+        {
+            Check(netPlus.Count == 0 && netMinus.Count == 0, "a failed decode modified its outputs");
         }
 
         byte[] bytes = filter.ToArray();

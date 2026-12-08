@@ -67,6 +67,8 @@ A 32-bit hash gives only 2^32 ≈ 4.3 billion values. Widening it into 64 bits w
 
 The membership filters — `BloomFilter`, `CuckooFilter`, `XorFilter`, `BinaryFuseFilter` — cross over far sooner, because their budget is a false-positive rate, not an estimate's spread. An absent element whose 32-bit code matches a stored one always tests present, which adds about `n / 2^32` to the filter's own rate: 0.02% at a million elements and 0.23% at ten million, against `XorFilter`'s fixed 0.39%. From about a million elements, give a filter a 64-bit hasher.
 
+`MinimalPerfectHash` takes the 64-bit path as well, and crosses over sooner still, though there a collision costs memory rather than a wrong answer. Its levels store no keys either, so keys whose hashes match can never be told apart there, and construction moves them into a small exact table that stores the keys themselves: the memory the type exists to save. With a 32-bit hasher such a pair is likely from about 100,000 keys, and at a million keys about 230 of them land in that table (`FallbackCount` reports how many). From about 100,000 keys, give it a 64-bit hasher, which keeps the table empty in practice.
+
 ### The contract
 
 Implementing the interface is a claim that the result carries **genuine 64-bit information** — derived from at least 64 bits of internal state and avalanched so every input bit influences every output bit. Consumers use `Hash64` as-is, without re-mixing it.
@@ -110,7 +112,7 @@ for (long i = 0; i < 200_000_000; i++)
 }
 ```
 
-For counts beyond ~10^8, prefer a 64-bit hasher. Below that the two paths are indistinguishable.
+For a `HyperLogLog` count beyond ~10^8, prefer a 64-bit hasher; below that the two paths are indistinguishable. The membership filters and `MinimalPerfectHash` cross over far sooner, as described above.
 
 ### Implementing a custom 64-bit hasher
 
@@ -138,7 +140,7 @@ public struct MyLongHasher : IHashProvider<long>, IHashProvider64<long>
 }
 ```
 
-**Implement both.** The sketches are constrained on `IHashProvider<T>` and select the 64-bit path from there, so a hasher that implements only `IHashProvider64<T>` cannot be passed to one — the type parameter will not bind. Implementing `IHashProvider64<T>` alone is only useful for your own code that constrains on it directly.
+**Implement both.** The sketches and `MinimalPerfectHash` are constrained on `IHashProvider<T>` and select the 64-bit path from there, so a hasher that implements only `IHashProvider64<T>` cannot be passed to one — the type parameter will not bind. Implementing `IHashProvider64<T>` alone is only useful with `HashQualityEvaluator.Evaluate64` or your own code that constrains on it directly.
 
 ---
 
@@ -261,7 +263,7 @@ The finalizer stage of MurmurHash3 applied to 64-bit integer keys. Produces well
 
 **Algorithm:** Three rounds of XOR-shift and multiply using the standard Murmur3 constants (`0xff51afd7ed558ccd`, `0xc4ceb9fe1a85ec53`), followed by a final XOR-shift, truncated to `int`.
 
-> Also implements [`IHashProvider64<long>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<long>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringDjb2Hasher
 
@@ -395,7 +397,7 @@ It sits one rung above `StringFnV1AFullHasher` on the `string` escalation ladder
 
 **Note:** maps the empty string `""` → the 64-bit offset basis xor-folded to 32 bits — no characters are folded. The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringFnV164Hasher
 
@@ -413,7 +415,7 @@ It sits at the cheap, classic end of the `string` escalation ladder, a peer of t
 
 **Note:** maps the empty string `""` → the 64-bit offset basis xor-folded to 32 bits — no characters are folded — exactly as `StringFnV1A64Hasher` maps the empty string (FNV-1 and FNV-1a share the same offset basis). The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringJenkinsOaatHasher
 
@@ -486,7 +488,7 @@ It sits at the strong-distribution top of the `string` escalation ladder alongsi
 
 **Note:** `Hash(s)` equals canonical XXH64 (seed `0`) over `Encoding.Unicode.GetBytes(s)`, xor-folded to 32 bits. The empty string maps to the well-known canonical empty-input vector `0xEF46DB3751D8E999` folded to 32 bits (its UTF-16 byte stream is zero bytes). The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel. For longer keys, `StringMetroHash64Hasher` is a peer worth profiling against.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringMetroHash64Hasher
 
@@ -502,7 +504,7 @@ It sits at the strong-distribution top of the `string` escalation ladder alongsi
 
 **Note:** `Hash(s)` equals canonical MetroHash64 (`metrohash64_1`, seed `0`) over `Encoding.Unicode.GetBytes(s)`, xor-folded to 32 bits. The empty string maps to the algorithm's length-`0` result — `finalize(k2 * k0)` — folded to 32 bits (its UTF-16 byte stream is zero bytes, so no stripes or lanes are consumed). The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringCityHash64Hasher
 
@@ -518,7 +520,7 @@ It sits at the strong-distribution top of the `string` escalation ladder alongsi
 
 **Note:** `Hash(s)` equals canonical CityHash64 (v1.1) over `Encoding.Unicode.GetBytes(s)`, xor-folded to 32 bits. The empty string maps to the algorithm's length-`0` result — the constant `k2` (`0x9AE16A3B2F90404F`) — folded to 32 bits (its UTF-16 byte stream is zero bytes, so the shortest length class returns `k2` directly). The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel. `StringXxHash3Hasher` is the third-generation xxHash peer in the same throughput-oriented tier; when the keys come from an untrusted source, the keyed `StringHalfSipHash24Hasher` / `StringSipHash13Hasher` / `StringSipHash24Hasher` / `StringHighwayHash64Hasher` trade some of this throughput for hash-flooding resistance.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringXxHash3Hasher
 
@@ -534,7 +536,7 @@ It sits at the strong-distribution top of the `string` escalation ladder alongsi
 
 **Note:** `Hash(s)` equals canonical XXH3 64-bit (default secret, seed `0`) over `Encoding.Unicode.GetBytes(s)`, xor-folded to 32 bits. The empty string maps to the well-known canonical empty-input vector `0x2D06800538D394C2` folded to 32 bits (its UTF-16 byte stream is zero bytes). The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel. When the keys come from an untrusted source, the keyed `StringHalfSipHash24Hasher` / `StringSipHash13Hasher` / `StringSipHash24Hasher` / `StringHighwayHash64Hasher` trade some of this throughput for hash-flooding resistance.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringSipHash13Hasher
 
@@ -552,7 +554,7 @@ It sits at the keyed top of the `string` escalation ladder, as a peer to `String
 
 **Note:** `Hash(s)` equals canonical SipHash-1-3 (with the fixed key above) over `Encoding.Unicode.GetBytes(s)`, xor-folded to 32 bits. The empty string maps to the length-`0` reference vector `0xABAC0158050FC4DC` folded to 32 bits (its UTF-16 byte stream is zero bytes). The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel. For the conservative-round-count sibling with more cryptographic margin, see `StringSipHash24Hasher`.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringSipHash24Hasher
 
@@ -570,7 +572,7 @@ It sits one rung beyond the throughput-oriented peers at the top of the `string`
 
 **Note:** `Hash(s)` equals canonical SipHash-2-4 (with the fixed key above) over `Encoding.Unicode.GetBytes(s)`, xor-folded to 32 bits. The empty string maps to the published length-`0` vector `0x726FDB47DD0E0E31` folded to 32 bits (its UTF-16 byte stream is zero bytes). The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel. For the faster reduced-round variant, see `StringSipHash13Hasher`; for the cheaper 32-bit-word variant tuned for short keys, see `StringHalfSipHash24Hasher`; for a keyed option whose wider state is designed to vectorize, see `StringHighwayHash64Hasher`.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### StringHalfSipHash24Hasher
 
@@ -606,7 +608,7 @@ It sits at the keyed top of the `string` escalation ladder, as a peer to `String
 
 **Note:** `Hash(s)` equals canonical HighwayHash64 (with the fixed key above) over `Encoding.Unicode.GetBytes(s)`, xor-folded to 32 bits. The empty string maps to the published length-`0` reference vector `0x907A56DE22C26E53` folded to 32 bits (its UTF-16 byte stream is zero bytes). The dictionaries store the out-of-band `null`-key entry without calling the hasher, so this does not collide with the empty-slot sentinel.
 
-> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<string>`](#ihashprovider64t) — `Hash64` returns the 64-bit state before the xor-fold. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### Int32Murmur3Hasher
 
@@ -638,7 +640,7 @@ public struct Int64WangHasher : IHashProvider<long>, IHashProvider64<long>
 
 Thomas Wang's 64-bit integer hash for `long` keys. Faster than `Int64Murmur3Hasher` while still providing better avalanche than a simple XOR-fold. Bijective on `ulong`, so the only source of collisions is truncation to 32 bits when the result is returned. Prefer it over the default `Int64WangNaiveHasher` when the key distribution is clustered or adversarial and the XOR-fold's collision behaviour is no longer acceptable; prefer `Int64Murmur3Hasher` when even better avalanche is needed.
 
-> Also implements [`IHashProvider64<long>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<long>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### UInt32IdentityHasher
 
@@ -720,7 +722,7 @@ MurmurHash3 64-bit finalizer (`fmix64`) for `ulong` keys — the strongest tier 
 
 **Note:** maps `0 → 0` (a fixed point of `fmix64`), so the dictionaries' out-of-band zero-key slot is engaged.
 
-> Also implements [`IHashProvider64<ulong>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<ulong>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 > **Renamed.** This type shipped as `UInt64Hasher` through v2.6.0. See [removed hasher aliases](#removed-hasher-aliases).
 
@@ -736,7 +738,7 @@ Thomas Wang's 64-bit integer hash (`hash64shift`) for `ulong` keys. The `ulong` 
 
 **Note:** unlike the Murmur3 finalizer, this function does **not** map `0 → 0`. The dictionaries store the out-of-band zero-key entry without calling the hasher, so this does not collide with the empty-slot sentinel.
 
-> Also implements [`IHashProvider64<ulong>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<ulong>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### UInt64WangNaiveHasher
 
@@ -760,7 +762,7 @@ Reinterprets the 128-bit `Guid` as two 64-bit halves (via `Unsafe.As<Guid, ulong
 
 **Note:** maps `Guid.Empty → 0`, so dictionaries / sets keyed on `Guid` engage the out-of-band default-key slot for `Guid.Empty`.
 
-> Also implements [`IHashProvider64<Guid>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, and for the membership filters from about a million.
+> Also implements [`IHashProvider64<Guid>`](#ihashprovider64t) — `Hash64` returns the full 64-bit mix, of which `Hash` is the low half. Use it for the probabilistic sketches past ~10<sup>8</sup> elements, for the membership filters from about a million, and for `MinimalPerfectHash` from about 100,000 keys.
 
 ### DefaultHasher&lt;T&gt;
 

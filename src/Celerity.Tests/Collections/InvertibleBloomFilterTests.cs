@@ -273,14 +273,15 @@ public class InvertibleBloomFilterTests
         filter.Add(7);
         filter.Add(7);
         Assert.False(filter.IsEmpty);
-        Assert.False(filter.TryDecode(new List<ulong>(), new List<ulong>()));
+        AssertDecodeFailsCleanly(filter);
     }
 
     [Fact]
     public void Subtract_LeavesOnlyTheNetCount_SoADuplicateCanDecodeAsOneSided()
     {
         // Documented, not detected: the filter keeps net counts, so a key added twice on one side and
-        // once on the other nets to +1 and is reported as held only by the first side.
+        // once on the other nets to +1, which no check sum can tell from a key only that side holds,
+        // and is reported as held only by the first side.
         var a = new InvertibleBloomFilter(64);
         a.Add(7);
         a.Add(7);
@@ -296,42 +297,41 @@ public class InvertibleBloomFilterTests
         Assert.Empty(onlyB);
     }
 
-    [Fact]
-    public void ADuplicateKey_CanHideAKeyTheOtherSideHolds()
+    // Decodes with sentinels in both outputs and asserts the decode failed and left them alone.
+    private static void AssertDecodeFailsCleanly(InvertibleBloomFilter filter)
     {
-        // Documented, not detected: a doubled key adds +2 to its cells' counts and nothing to their XOR sums.
-        // With four cells and four hashes every key shares every cell, so key 5 added twice and key 9 removed
-        // leave each cell reading exactly like key 9 alone with count +1. Decoding succeeds, lists 9 on the
-        // wrong side, and loses 5.
+        var onlyInThis = new List<ulong> { 99 };
+        var onlyInOther = new List<ulong> { 98 };
+        Assert.False(filter.TryDecode(onlyInThis, onlyInOther));
+        Assert.Equal(new ulong[] { 99 }, onlyInThis);
+        Assert.Equal(new ulong[] { 98 }, onlyInOther);
+    }
+
+    [Fact]
+    public void ADuplicateKey_CannotHideAKeyTheOtherSideHolds()
+    {
+        // A doubled key adds +2 to its cells' counts. With four cells and four hashes every key shares every
+        // cell, so key 5 added twice and key 9 removed leave each cell with a count of +1 and a key sum of 9.
+        // An XOR check sum (the first cut of this type) kept only each key's parity, so those cells read exactly
+        // like key 9 alone: decoding succeeded, listed 9 on the wrong side and lost 5. Weighted by count, the
+        // check sum is 2·c(5) − c(9), not c(9), so no cell is pure and decoding fails instead.
         var filter = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
         filter.Add(5);
         filter.Add(5);
         filter.Remove(9);
 
-        var onlyInThis = new List<ulong>();
-        var onlyInOther = new List<ulong>();
-        Assert.True(filter.TryDecode(onlyInThis, onlyInOther));
-        Assert.Equal(new ulong[] { 9 }, onlyInThis);
-        Assert.Empty(onlyInOther);
-
-        // Colliding keys doubled on both sides cancel in every cell, so IsEmpty reports equal sets.
-        var a = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
-        a.Add(5);
-        a.Add(5);
-        var b = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
-        b.Add(9);
-        b.Add(9);
-        a.Subtract(b);
-        Assert.True(a.IsEmpty);
+        Assert.False(filter.IsEmpty);
+        AssertDecodeFailsCleanly(filter);
     }
 
     [Fact]
-    public void RemovingAKeyThisSideDoesNotHold_HasTheDoubledKeyHazards()
+    public void RemovingAKeyThisSideDoesNotHold_FailsTheDecode_WhenTheOtherSideHoldsIt()
     {
         // A key removed from a side that does not hold it nets -1 there, and -2 after Subtract if the other side
-        // holds it. With every key in every cell, the cells then read exactly like key 9 alone with count -1:
-        // decoding succeeds, lists 9 on the other side although only this side holds it, and loses 5. Removing
-        // a key this side never added and removing one a second time are the same mistake.
+        // holds it. With every key in every cell, the cells hold a count of -1 and a key sum of 9, and their check
+        // sum is c(9) − 2·c(5), not the −c(9) of key 9 alone. An XOR check sum read them as key 9 alone, so
+        // decoding listed 9 on the other side although only this side holds it, and lost 5. Removing a key this
+        // side never added and removing one a second time are the same mistake.
         var neverAdded = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
         neverAdded.Remove(5);
         neverAdded.Add(9);
@@ -347,22 +347,37 @@ public class InvertibleBloomFilterTests
             theirs.Add(5);
             mine.Subtract(theirs);
 
-            var onlyInThis = new List<ulong>();
-            var onlyInOther = new List<ulong>();
-            Assert.True(mine.TryDecode(onlyInThis, onlyInOther));
-            Assert.Empty(onlyInThis);
-            Assert.Equal(new ulong[] { 9 }, onlyInOther);
+            Assert.False(mine.IsEmpty);
+            AssertDecodeFailsCleanly(mine);
         }
+    }
 
-        // Each side removing the other's key cancels every cell, so IsEmpty reports sets that differ as equal.
+    [Fact]
+    public void KeysLeftAtPlusAndMinusTwo_DoNotCancelIntoAnEmptyFilter()
+    {
+        // Colliding keys doubled on opposite sides: the cells' counts and key sums cancel, but the check sums are
+        // 2·c(5) − 2·c(9), not zero, so IsEmpty does not report sets that differ as equal. Under an XOR check
+        // sum both cases read as empty.
         var a = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
-        a.Add(9);
-        a.Remove(5);
+        a.Add(5);
+        a.Add(5);
         var b = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
-        b.Add(5);
-        b.Remove(9);
+        b.Add(9);
+        b.Add(9);
         a.Subtract(b);
-        Assert.True(a.IsEmpty);
+        Assert.False(a.IsEmpty);
+        AssertDecodeFailsCleanly(a);
+
+        // Each side removing a key only the other side holds leaves 5 at -2 and 9 at +2 the same way.
+        var c = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        c.Add(9);
+        c.Remove(5);
+        var d = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        d.Add(5);
+        d.Remove(9);
+        c.Subtract(d);
+        Assert.False(c.IsEmpty);
+        AssertDecodeFailsCleanly(c);
     }
 
     [Fact]
