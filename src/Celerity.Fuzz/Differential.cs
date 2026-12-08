@@ -6411,12 +6411,13 @@ internal static class Differential
 
     // ---- probabilistic merges (UnionWith) -----------------------------------
 
-    // The four probabilistic types each merge two equally-parameterised siblings with
-    // UnionWith. The merge is the least-exercised correctness path — it touches the raw
-    // bit/counter/register state directly rather than going through Add — so each case
-    // builds two independent filters from separate random streams, merges, and checks the
-    // type's defining invariant survives the merge: a merged filter must report everything
-    // either operand held, exactly as a single filter fed both streams would.
+    // The probabilistic types each merge two equally-parameterised siblings with UnionWith
+    // (ThetaSketch's pair may differ in precision). The merge is the least-exercised
+    // correctness path — it touches the raw bit/counter/register state directly rather than
+    // going through Add — so each case builds two independent filters from separate random
+    // streams, merges, and checks the type's defining invariant survives the merge: a merged
+    // Bloom filter, for example, must report everything either operand held, exactly as a
+    // single filter fed both streams would.
 
     // Bloom: merge is a bitwise OR, so the no-false-negative guarantee extends to the union —
     // every element added to either filter must still test present in the merged filter.
@@ -6635,9 +6636,6 @@ internal static class Differential
         Check(index.OrderBy(k => k).SequenceEqual(model.Keys.OrderBy(k => k)), "enumeration differs from the model");
     }
 
-    // MinHash: merge takes the per-register minimum, which is exactly the register state the
-    // combined stream would have produced, so the merged sketch must compare as identical to one
-    // built directly from the union.
     // InvertibleBloomFilter: two overlapping sets over a domain wide enough that their difference ranges
     // from empty to hundreds of keys, a random hash count and seed, and a table sized anywhere from far too
     // small to generous. Subtraction must equal the filter of the two one-sided differences byte for byte
@@ -6724,6 +6722,9 @@ internal static class Differential
             Check(plus.Count + minus.Count <= tampered.CellCount, "a decode listed more keys than the table has cells");
     }
 
+    // MinHash: merge takes the per-register minimum, which is exactly the register state the
+    // combined stream would have produced, so the merged sketch must compare as identical to one
+    // built directly from the union.
     private static void MinHashSketchMergeCase(Random rng)
     {
         var a = new MinHashSketch<int, Int32Murmur3Hasher>(6);
@@ -6766,12 +6767,6 @@ internal static class Differential
             Check(a.EstimateCardinality() == union.Count, $"exact merge estimated {a.EstimateCardinality()}, not {union.Count}");
     }
 
-    // HyperLogLog: merge takes the per-register maximum, which is exactly the register state the
-    // combined stream would have produced, so the merged estimate must sit within the same small
-    // linear-counting slack of the exact union cardinality as a single estimator does. The tiny
-    // key domain (<= 33 distinct values) keeps the union deep in the linear-counting regime, and
-    // the collision-free Murmur3 hasher (as in the single-estimator case) keeps the estimate exact
-    // apart from the rare register collision that can undercount by a register.
     // SlidingHyperLogLog routes and estimates through HyperLogLog's own code, so its oracle is exact: for
     // every window, a HyperLogLog of the same precision fed only the in-window events must give the same
     // integer. Low precision forces register collisions, the narrow time range forces equal and
@@ -6812,6 +6807,12 @@ internal static class Differential
             "SlidingHyperLogLog: EstimateCardinality() differs from EstimateCardinality(long.MinValue)");
     }
 
+    // HyperLogLog: merge takes the per-register maximum, which is exactly the register state the
+    // combined stream would have produced, so the merged estimate must sit within the same small
+    // linear-counting slack of the exact union cardinality as a single estimator does. The tiny
+    // key domain (<= 33 distinct values) keeps the union deep in the linear-counting regime, and
+    // the collision-free Murmur3 hasher (as in the single-estimator case) keeps the estimate exact
+    // apart from the rare register collision that can undercount by a register.
     private static void HyperLogLogMergeCase(Random rng)
     {
         var a = new HyperLogLog<int, Int32Murmur3Hasher>();

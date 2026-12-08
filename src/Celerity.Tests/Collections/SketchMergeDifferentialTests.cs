@@ -6,10 +6,11 @@ namespace Celerity.Tests.Collections;
 /// <summary>
 /// Deterministic, seeded differential coverage for the probabilistic types' <c>UnionWith</c>
 /// merge — the least-exercised correctness path, which touches the raw bit/counter/register
-/// state directly rather than going through <c>Add</c>. Each test drives two independently
-/// seeded random streams into two equally-parameterised filters, merges them, and asserts the
-/// type's defining invariant survives the merge: a merged filter must report everything either
-/// operand held, exactly as a single filter fed both streams would. The nightly
+/// state directly rather than going through <c>Add</c> — and for <c>InvertibleBloomFilter</c>'s
+/// <c>Subtract</c>. Each test drives two seeded random streams into two equally-parameterised
+/// filters (the <c>ThetaSketch</c> pair may differ in precision), merges them, and asserts the
+/// type's defining invariant survives the merge: a merged Bloom filter, for example, must report
+/// everything either operand held, exactly as a single filter fed both streams would. The nightly
 /// <c>Celerity.Fuzz</c> soak runs the same cases at scale; these fixed-seed mirrors run on every
 /// CI build so a merge regression is caught before it reaches the soak.
 /// </summary>
