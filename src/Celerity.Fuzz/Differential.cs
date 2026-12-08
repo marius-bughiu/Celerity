@@ -100,6 +100,7 @@ internal static class Differential
         ("BTreeList", BTreeListCase),
         ("GapBuffer", GapBufferCase),
         ("SegmentedList", SegmentedListCase),
+        ("CompressedTimeSeries", CompressedTimeSeriesCase),
         ("SuccinctTrie", SuccinctTrieCase),
         ("SortedSpan", SortedSpanCase),
         ("ValueListBuilder", ValueListBuilderCase),
@@ -4913,6 +4914,121 @@ internal static class Differential
                 minimum *= 16;
         }
         Check(expected.Count >= minimum, $"{label} is {actual.Depth} levels deep at only {expected.Count} elements");
+    }
+
+    // ---- compressed time series ---------------------------------------------
+
+    // CompressedTimeSeries against the List<(long, double)> it compresses. Its correctness lives in the encoding:
+    // every delta-of-delta bucket, every value storage mode (unchanged, verbatim, erased at a decimal-place count,
+    // and the transitions between them), the XOR window being reused or replaced, and the block boundaries
+    // where the encoder resets. So the value stream mixes integers, short decimals at several scales, raw random
+    // bits (NaNs, infinities, subnormals) and repeats; the timestamp stream mixes regular intervals, jitter at
+    // each bucket's scale, repeats and the occasional jump across the long range; and the block size is drawn
+    // small enough that most cases cross many boundaries. Appends are interleaved with full and range
+    // enumerations, Clear (refilling from an arbitrary timestamp), and TrimExcess.
+    private static void CompressedTimeSeriesCase(Random rng)
+    {
+        int pointsPerBlock = rng.Next(0, 4) == 0 ? CompressedTimeSeries.DefaultPointsPerBlock : rng.Next(1, 40);
+        var sut = new CompressedTimeSeries(pointsPerBlock);
+        var oracle = new List<(long Timestamp, double Value)>();
+        long timestamp = rng.NextInt64(long.MinValue / 2, long.MaxValue / 2);
+        long interval = 1L << rng.Next(0, 34);
+        double walk = Math.Round(rng.NextDouble() * 1000, rng.Next(0, 6));
+        int operations = rng.Next(0, 3000);
+
+        for (int op = 0; op < operations; op++)
+        {
+            switch (rng.Next(0, 1000))
+            {
+                case < 940:
+                {
+                    if (oracle.Count > 0)
+                    {
+                        long step = rng.Next(0, 10) switch
+                        {
+                            0 => 0,
+                            1 => rng.NextInt64(0, 128),
+                            2 => interval + rng.NextInt64(-2048, 2049),
+                            3 => interval + rng.NextInt64(-(1L << 31), 1L << 31),
+                            4 when rng.Next(0, 50) == 0 => rng.NextInt64(0, long.MaxValue),
+                            _ => interval,
+                        };
+                        if (step < 0)
+                            step = 0;
+                        timestamp = timestamp > long.MaxValue - step ? long.MaxValue : timestamp + step; // step >= 0, so no overflow
+                    }
+
+                    double value = rng.Next(0, 10) switch
+                    {
+                        0 or 1 or 2 => walk,
+                        3 or 4 => walk = Math.Round(walk + (rng.NextDouble() - 0.5), rng.Next(0, 4)),
+                        5 => walk = Math.Round(walk + rng.Next(-5, 6), 0),
+                        6 => Math.Round(rng.NextDouble() * Math.Pow(10, rng.Next(-8, 16)), rng.Next(0, 15)),
+                        7 => BitConverter.Int64BitsToDouble(rng.NextInt64(long.MinValue, long.MaxValue)),
+                        8 => rng.Next(0, 6) switch
+                        {
+                            0 => double.NaN,
+                            1 => double.PositiveInfinity,
+                            2 => double.Epsilon * rng.Next(1, 1000),
+                            3 => -0.0,
+                            4 => 0.0,
+                            _ => double.MaxValue,
+                        },
+                        _ => -walk,
+                    };
+
+                    sut.Append(timestamp, value);
+                    oracle.Add((timestamp, value));
+                    break;
+                }
+                case < 960:
+                {
+                    if (oracle.Count == 0)
+                        break;
+                    long from = oracle[rng.Next(oracle.Count)].Timestamp + rng.Next(-1, 2);
+                    long to = oracle[rng.Next(oracle.Count)].Timestamp + rng.Next(-1, 2);
+                    if (rng.Next(0, 4) != 0 && from > to)
+                        (from, to) = (to, from);
+                    var expected = oracle.Where(p => p.Timestamp >= from && p.Timestamp <= to).ToList();
+                    CheckTimeSeries(sut.GetRange(from, to).ToList(), expected, $"CompressedTimeSeries range [{from}, {to}]");
+                    break;
+                }
+                case < 975:
+                    CheckTimeSeries(sut.ToList(), oracle, "CompressedTimeSeries enumeration");
+                    break;
+                case < 990:
+                    sut.TrimExcess();
+                    break;
+                default:
+                    sut.Clear();
+                    oracle.Clear();
+                    timestamp = rng.NextInt64(long.MinValue / 2, long.MaxValue / 2);
+                    break;
+            }
+
+            Check(sut.Count == oracle.Count, $"CompressedTimeSeries count {sut.Count} != {oracle.Count}");
+        }
+
+        CheckTimeSeries(sut.ToList(), oracle, "CompressedTimeSeries final");
+        Check(sut.TryGetFirst(out TimeSeriesPoint first) == oracle.Count > 0, "CompressedTimeSeries TryGetFirst result");
+        Check(sut.TryGetLast(out TimeSeriesPoint last) == oracle.Count > 0, "CompressedTimeSeries TryGetLast result");
+        if (oracle.Count > 0)
+        {
+            CheckTimeSeries([first], [oracle[0]], "CompressedTimeSeries first");
+            CheckTimeSeries([last], [oracle[^1]], "CompressedTimeSeries last");
+        }
+    }
+
+    private static void CheckTimeSeries(List<TimeSeriesPoint> actual, List<(long Timestamp, double Value)> expected, string label)
+    {
+        Check(actual.Count == expected.Count, $"{label}: {actual.Count} points, expected {expected.Count}");
+        for (int i = 0; i < expected.Count; i++)
+        {
+            Check(
+                actual[i].Timestamp == expected[i].Timestamp
+                    && BitConverter.DoubleToInt64Bits(actual[i].Value) == BitConverter.DoubleToInt64Bits(expected[i].Value),
+                $"{label}: point {i} is {actual[i]}, expected ({expected[i].Timestamp}, {expected[i].Value})");
+        }
     }
 
     // ---- segmented list -----------------------------------------------------

@@ -540,6 +540,17 @@ public class ClearNoOpVersionTests
             () => list.GetEnumerator(), list.Clear, () => list.Count, () => list.Add(1));
     }
 
+    [Fact]
+    public void CompressedTimeSeriesClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
+    {
+        // Clear keeps the bit stream and the block index, so the series is empty with its arrays still
+        // allocated after the populated state — "already empty" is Count == 0, not "never grown".
+        var series = new CompressedTimeSeries(4);
+        long next = 0;
+        AssertClearBumpsVersionOnlyWhenItRemovesSomething(
+            () => series.GetEnumerator(), series.Clear, () => series.Count, () => series.Append(next++, next * 0.5));
+    }
+
     // ---- The four documented exceptions -----------------------------------------------------------
 
     [Fact]

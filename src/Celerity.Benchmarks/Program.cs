@@ -101,6 +101,7 @@ internal class Program
         typeof(RankedMultiSetBenchmark),
         typeof(WaveletTreeBenchmark),
         typeof(EliasFanoSequenceBenchmark),
+        typeof(CompressedTimeSeriesBenchmark),
         typeof(FrozenSortedSetBenchmark),
         typeof(FrozenSortedMapBenchmark),
         typeof(BitPackedArrayBenchmark),
