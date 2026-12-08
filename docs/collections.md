@@ -347,7 +347,7 @@ free.TryGetLowerBound(1_000, out int near);         // the first free slot at or
 free.Add(slot);                                     // give it back
 ```
 
-`CompressedIntSet` is the **exact, compressed** integer set — the huge-and-sparse shape none of the above serves. It splits the 32-bit value space into 65,536-value chunks and stores each chunk as a sorted `ushort[]` or a 1024-word bitmap by density, with a third run-length form for clustered data that `Optimize()` and `AddRange` produce. Set algebra then works *inside* a chunk (a sorted merge, or one ANDed word per 64 values) instead of one hash probe per element, and a chunk neither side populates is skipped with a **single comparison** — so intersecting two posting lists costs the number of populated chunks, not the number of elements. Memory lands ~10x below `HashSet<int>` for sparse data and far lower for dense or clustered data, and enumeration is **in ascending signed order**, which `HashSet<int>` does not offer. Two honest caveats: point lookups are still faster in a hash table, and there is **no portable Roaring format** — Celerity ships no serializers, so this is an in-process structure, not Lucene / Druid / Spark interop. Compression is explicit: `Optimize()` is what produces the run form, after the data has settled.
+`CompressedIntSet` is the **exact, compressed** integer set — the huge-and-sparse shape none of the above serves. It splits the 32-bit value space into 65,536-value chunks and stores each chunk as a sorted `ushort[]` or a 1024-word bitmap by density, with a third run-length form for clustered data that `Optimize()` and `AddRange` produce. Set algebra then works *inside* a chunk (a sorted merge, or one ANDed word per 64 values) instead of one hash probe per element, and a chunk neither side populates is skipped with a **single comparison** — so intersecting two posting lists costs the number of populated chunks, not the number of elements. Memory lands ~10x below `HashSet<int>` for sparse data and far lower for dense or clustered data, and enumeration is **in ascending signed order**, which `HashSet<int>` does not offer. Two honest caveats: point lookups are still faster in a hash table, and there is **no portable Roaring format** — Celerity ships no serializer for `CompressedIntSet`, so this is an in-process structure, not Lucene / Druid / Spark interop. Compression is explicit: `Optimize()` is what produces the run form, after the data has settled.
 
 ```csharp
 var termA = new CompressedIntSet(PostingsFor("celerity"));      // ~1M ids over ~100M docs
@@ -1322,6 +1322,7 @@ Timers thread through one flat entry array as intrusive lists, so there is no ob
 - `MinHashSketch<T, THasher>` — **probabilistic** similarity sketch: estimates the *Jaccard similarity* of two sets from a fixed 2&#160;KB per set (standard error up to ~0.031 for large sets; not a hard bound), comparing in `O(registers)` however large the sets are. Mergeable.
 - `MinHashLshIndex<TKey, T, THasher>` — **probabilistic near-duplicate search** over stored `MinHashSketch`es: banded locality-sensitive hashing returns the keys whose sets are *likely* similar to a query, with query work driven by matching band hits and their sorting. In the planted near-duplicate benchmark it was thousands of times faster than scanning 100,000 sketches with `EstimateJaccard`; larger matching buckets increase work. Candidates are approximate in both directions, so measure recall on your data and verify the ones you act on.
 - `ThetaSketch<T, THasher>` — **probabilistic distinct count with set expressions**: counts distinct elements exactly up to 6,144 at the default precision, then samples them in at most 64&#160;KB (~1.6% error), and — unlike `HyperLogLog` — estimates **intersections and differences** of two sets (`|A ∩ B|`, `|A \ B|`) from compact snapshots, with confidence bounds. Mergeable.
+- `InvertibleBloomFilter` — **set reconciliation** over `ulong` keys: two sides each build a table sized for how much their sets *differ*, one sends it (a compact little-endian wire format), and subtracting and decoding lists every key only one side holds — about 30 bytes a differing key plus a fixed ~660, however large the sets. Decodes the whole difference or reports failure; never a partial list, and a wrong one only on a 2^-64 check-hash collision, a crafted filter, a key added twice to one side, or a key removed from a side that did not hold it.
 - `CountMinSketch<T, THasher>` — **probabilistic** frequency estimator: estimates per-element counts from a fixed grid, **never underestimating** (overestimate bounded by `epsilon · TotalCount`). Mergeable.
 - `TopKSketch<T, THasher>` — **probabilistic** top-k / heavy-hitters sketch (Space-Saving): reports a stream's most frequent elements from a fixed `k` monitors in `O(k)` memory, **never underestimating** and never missing a hitter above `TotalCount / k`.
 
@@ -1426,6 +1427,20 @@ var signedUp = new ThetaSketch<long, Int64Murmur3Hasher>(signupUserIds).Compact(
 var both = CompactThetaSketch<long, Int64Murmur3Hasher>.Intersect(sawPricing, signedUp);
 // Users in both sets; the sketches keep no order, so this is not "signed up after pricing".
 Console.WriteLine($"{both.EstimateCardinality():F0} ({both.GetLowerBound(2):F0}–{both.GetUpperBound(2):F0})");
+```
+
+`InvertibleBloomFilter` finds **which keys two remote sets differ by** without either side sending its set. Size the table for the difference you expect (`RecommendedCellCount`), not for the sets; one side sends its filter, the other subtracts its own and decodes. A table too small for the actual difference fails to decode rather than answering wrongly, so rebuild both sides larger and retry.
+
+```csharp
+int cells = InvertibleBloomFilter.RecommendedCellCount(expectedDifference: 100);
+byte[] wire = new InvertibleBloomFilter(replicaIds, cells).ToArray(); // ~3.7 KB for any set size
+
+var mine = new InvertibleBloomFilter(localIds, cells);
+mine.Subtract(InvertibleBloomFilter.ReadFrom(wire));
+var missingThere = new List<ulong>();
+var missingHere = new List<ulong>();
+if (!mine.TryDecode(missingThere, missingHere))
+    Console.WriteLine("difference larger than expected: retry with a bigger table");
 ```
 
 `CountMinSketch` estimates **per-element frequencies** from a fixed grid of counters that never grows with the distinct-key count, and **never underestimates** (overestimate bounded by `epsilon · TotalCount`). Add-and-estimate only; `epsilon` / `delta` set the trade-off; merge equally-sized sketches with `UnionWith`.

@@ -2791,7 +2791,7 @@ public sealed class CompressedIntSet : ISet<int>, IReadOnlySet<int>
 
 **Two caveats first, because they decide whether this type is for you.**
 
-1. **There is no portable serialization format.** Celerity does not ship serializers, so
+1. **There is no portable serialization format.** Celerity ships no serializer for this type, so
    `CompressedIntSet` cannot read or write the portable **Roaring** format. The Lucene / Druid /
    Spark posting-list interop that is the most common reason to reach for a Roaring bitmap is
    **not available here**. This is an in-process data structure, not an interop codec — which is
@@ -5800,6 +5800,251 @@ Console.WriteLine($"{pricingOnly.EstimateCardinality():F0} visited /pricing but 
 
 // Per-shard sketches merge into one.
 pricing.UnionWith(pricingFromOtherShard);
+```
+
+## InvertibleBloomFilter
+
+An **invertible Bloom filter** over 64-bit keys, for **set reconciliation**: two parties each
+summarize their set in a table sized for how much the sets *differ*, not for how large they
+are, and subtracting one table from the other lists every key that only one side holds.
+
+```csharp
+public sealed class InvertibleBloomFilter
+```
+
+Two replicas holding a million IDs each that differ by a hundred can find those hundred
+without either one sending its million. `HashSet<T>.SymmetricExceptWith` computes the same
+answer only once both sets are in one place, so one side ships `8 · n` bytes. This table ships
+about `30 · d + 660` bytes for a difference of `d` keys, whatever `n` is: 20 bytes a cell, and
+about `1.5 · d + 32` cells at the default four hashes. That is 980 bytes for 10 differing keys,
+3,700 for 100, and close to 30 bytes a key from a few hundred keys up.
+
+The contract:
+
+- **Sized for the difference.** Pick the cell count with `RecommendedCellCount(d)`. Both
+  sides must use the same cell count, hash count and seed.
+- **All or nothing.** `TryDecode` lists the whole difference or returns `false` and touches
+  neither output. While each side adds each key at most once and removes only keys it holds, it
+  does not return a partial or wrong list; a wrong answer then needs a cell holding several keys
+  to pass a 64-bit check-hash test, about a `2^-64` event per cell. A key added twice to one side,
+  or removed from a side that does not hold it, can make it succeed with a wrong list (see *Keys
+  and seeds* below).
+- **Failure means rebuild.** A difference larger than the table was sized for fails to
+  decode. Rebuild both sides at a larger size and retry.
+- **Keys only.** It stores no keys, so it cannot answer membership or enumerate its contents.
+  Keys are `ulong` because a cell XORs them together; reconcile richer items by their 64-bit
+  IDs or hashes.
+
+### How it works
+
+This is the structure of Eppstein, Goodrich, Uyeda &amp; Varghese, *"What's the Difference?
+Efficient Set Reconciliation without Prior Context"* (SIGCOMM 2011), a specialization of
+Goodrich &amp; Mitzenmacher's invertible Bloom lookup table. The table is split into
+`HashCount` equal partitions, and every key touches one cell in each. A cell holds a count,
+the XOR of the keys in it, and the XOR of those keys' 64-bit check hashes. `Add` increments
+the count and XORs the key and its check hash into each of its cells; `Remove` does the same
+with a decrement.
+
+A key present on both sides cancels out of every cell it touches when the filters are
+subtracted, so only the difference remains. Decoding *peels* it. A cell whose count is
+`±1`, whose check-hash sum is its key's check hash, and whose key routes to that cell holds
+exactly one key. That key is reported (`+1`: only in this filter, `−1`: only in the other)
+and removed from its other cells, which exposes more such cells. Decoding succeeds when every
+cell ends empty. A table past its *peeling threshold* stalls with cells that each hold
+several keys, and `TryDecode` reports the failure.
+
+Cell positions and check hashes come from a SplitMix64-style mix keyed by `Seed`. Each
+partition reduces the hash with its own multiplier, so two keys that share a cell in one
+partition are no more likely to share one in the next.
+
+### Constructors
+
+```csharp
+public InvertibleBloomFilter(int cellCount, int hashCount = 4, ulong seed = DefaultSeed)
+
+public InvertibleBloomFilter(
+    IEnumerable<ulong> keys,
+    int cellCount,
+    int hashCount = 4,
+    ulong seed = DefaultSeed)
+```
+
+The first overload creates an empty filter. The `IEnumerable<ulong>` overload adds every key
+of the source; each key should appear once.
+
+`cellCount` is rounded up to a multiple of `hashCount`, so `CellCount` can be up to
+`hashCount − 1` larger. It must be between `hashCount` and `MaxCellCount` (67,108,860, the
+largest multiple of every supported hash count below `2^26`). `hashCount` must be between
+`MinHashCount` (3) and `MaxHashCount` (5). `seed` must match on both sides.
+
+**Throws:**
+
+- `ArgumentOutOfRangeException` if `hashCount` or `cellCount` is out of range.
+- `ArgumentNullException` if `keys` is `null` (enumerable overload). This check beats the
+  shape validation.
+
+### Methods and properties
+
+- `void Add(ulong key)` — adds a key. The filter cannot tell whether it is already present;
+  adding a key twice leaves cells that will not decode on their own, and after `Subtract` a key
+  added twice on one side and once on the other decodes as held by the first side only. A doubled
+  key can also hide one of the other side's keys, which then decodes on the wrong side.
+- `void Remove(ulong key)` — removes a key. Removing a key that was never added records it as
+  a negative key, which `TryDecode` reports among the keys only the other side holds; if the
+  other side holds it, its net count is `±2`, with the hazards of a key added twice. Removing a
+  key more times than it was added has those hazards too.
+- `void Subtract(InvertibleBloomFilter other)` — subtracts `other` in place, cell by cell, so
+  this filter afterwards holds the difference: keys only this side added count `+1`, keys only
+  `other` added count `−1`, and shared keys cancel. `other` is left unchanged (unless it is
+  this filter, which empties it). Throws `ArgumentNullException` on `null` and
+  `ArgumentException` if the cell count, hash count or seed differ.
+- `bool TryDecode(ICollection<ulong> onlyInThis, ICollection<ulong> onlyInOther)` — lists every
+  key with a net count of `+1` into `onlyInThis` and of `−1` into `onlyInOther` (they may be
+  the same collection), or returns `false` and leaves both untouched. The filter itself is not
+  changed: decoding peels a copy rented from `ArrayPool<T>`. `O(CellCount + d · HashCount)`.
+  The keys are added in peel order, which is unspecified.
+- `static int RecommendedCellCount(int expectedDifference, int hashCount = 4)` — a cell count
+  at which a difference of that many keys decodes at least 99% of the time (see
+  [Sizing the table](#sizing-the-table)). Throws `ArgumentOutOfRangeException` for a negative difference, an
+  out-of-range hash count, or a result above `MaxCellCount`.
+- `int WriteTo(Span<byte> destination)` / `byte[] ToArray()` — serialize the filter (see
+  [Wire format](#wire-format)). `WriteTo` throws `ArgumentException` if `destination` is
+  shorter than `SerializedSize`, and returns the bytes written.
+- `static InvertibleBloomFilter ReadFrom(ReadOnlySpan<byte> source)` — reads a serialized
+  filter. Throws `ArgumentException` if `source` is not one: too short, an unknown magic
+  number or version, a hash count or cell count out of range or not a multiple of the hash
+  count, or a length that does not match the cell count.
+- `void Clear()` — empties every cell; keeps the shape and seed.
+- `bool IsEmpty { get; }` — whether every cell is empty. After `Subtract`, `true` means the
+  two sets were equal, provided each side adds each key at most once and removes only keys it
+  holds. An `O(CellCount)` scan.
+- `int CellCount`, `int HashCount`, `ulong Seed { get; }` — the shape both sides must share.
+- `int SerializedSize { get; }` — `HeaderSize + SerializedCellSize · CellCount` bytes.
+
+### Sizing the table
+
+A large difference decodes almost surely once the table passes the peeling threshold of its
+hash count: about `1.22 · d` cells for 3 hashes, `1.30 · d` for 4 and `1.43 · d` for 5. Small
+differences need a larger relative margin, most of all with 3 hashes, where two keys sharing
+all three cells is likeliest. `RecommendedCellCount` uses:
+
+| Hash count | Cells | Cells for `d = 100` | Worst measured failure rate |
+| --- | --- | ---: | ---: |
+| 3 | `ceil(2.5 · d) + 64` | 314 | 0.65% |
+| **4 (default)** | `ceil(1.5 · d) + 32` | **182** | 0.37% |
+| 5 | `ceil(1.7 · d) + 32` | 202 | 0.08% |
+
+The failure rates are the worst over 10,000 seeded trials per size (1,000 for `d` of 2,000
+and up), at every `d` in {1, 2, 3, 5, 8, 10, 16, 20, 32, 50, 64, 100, 128, 200, 300, 500,
+1,000, 2,000, 5,000, 10,000}. A sweep of every `d` from 1 to 10,000 at the default four hashes
+(20,000 trials per size up to 300, 4,000 up to 1,000 and at least 400 beyond) found no size
+below 99%: the worst was about 0.34% failure, at `d` of 20 to 35, which matches an ideal random
+hypergraph of that shape. Three and five hashes held 99% at every `d` up to 1,000 and every
+ninth `d` beyond. Four hashes needs the fewest cells for every difference above 1, which is why it is the
+default. When you do not know `d`, the difference in set sizes is a lower bound; past that, a
+failed decode is the signal to retry larger.
+
+### Wire format
+
+The type exists to be sent, so its bytes are a contract. All integers are little-endian:
+
+| Offset | Size | Field |
+| ---: | ---: | --- |
+| 0 | 4 | Magic `"IBF"` and format version `1` (`49 42 46 01`) |
+| 4 | 4 | Hash count |
+| 8 | 4 | Cell count |
+| 12 | 8 | Seed |
+| 20 | 20 per cell | Count (4), key XOR (8), check-hash XOR (8) |
+
+`ReadFrom` validates the shape, not the cells. A tampered or corrupted body reads back as a
+filter that fails to decode or, with crafted cells, decodes to keys that were never added; a
+crafted table that would make peeling cycle fails rather than hangs. Treat a filter from an
+untrusted peer as untrusted input.
+
+### Keys and seeds
+
+Every key, `0` and `ulong.MaxValue` included, is an ordinary key. The filter models a *set* but
+stores net counts, so deduplicate each side's keys before adding them, and remove only keys a
+side holds. A key added twice to one
+filter cannot decode on its own; after `Subtract`, only the difference in counts remains, so a
+key added twice on one side and once on the other decodes as held by the first side only. A
+doubled key adds `+2` to its cells' counts but nothing to their XOR sums, so a cell it shares
+with one of the other side's keys reads exactly like that key alone with the opposite sign:
+decoding can then succeed with the key on the wrong side and the doubled key missing, and
+`IsEmpty` can report equal sets when colliding keys are doubled on both sides. A key removed from
+a side that does not hold it (never added there, or removed once more than it was added) nets `−1`
+there: it decodes as held only by the other side, and if the other side does hold it, it nets `±2`
+after `Subtract`, with a doubled key's hazards. Counts are 32-bit and
+wrap on overflow, which is harmless, because the subtraction and the `±1` test are both exact
+modulo `2^32`.
+
+The default seed is a fixed constant, so anyone who can choose the keys can choose keys that
+collide in every partition; two such keys in the difference stall decoding. If an adversary
+picks the keys, agree on a random seed per reconciliation.
+
+### Performance
+
+Two sets of `ItemCount` random keys each that differ by 1% of the set (at least 10 keys), half
+on each side, against `HashSet<ulong>`. Local default-job run on an Apple M4. The CI series on
+the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) is the contract.
+
+| Operation | 1,000 keys (`d = 10`) | 100,000 keys (`d = 1,000`) |
+| --- | ---: | ---: |
+| Reconcile (both filters built, subtracted, decoded vs `HashSet` built from A, then `SymmetricExceptWith(B)`) | 10.3 µs vs 10.7 µs (1.04x) | 1,010 µs vs 2,820 µs (2.8x) |
+| Build one side (`Add` × n vs pre-sized `HashSet<ulong>.Add` × n) | 4.83 µs vs 2.13 µs (2.3x **slower**) | 484 µs vs 494 µs (level) |
+| Allocated per reconcile | 2.7 KB vs 21.7 KB | 88 KB vs 2,147 KB |
+| Bytes one side sends | 980 B vs 8,000 B for its keys | 30,660 B vs 800,000 B |
+
+The win the type exists for is the last row: bytes on the wire scale with the difference, not
+the sets. The reconcile arm charges the filter for *both* builds and `HashSet` for no transfer
+at all, so it measures only whether that win costs CPU. It does not. The likely reason (not
+profiled) is that at 100,000 keys each `Add` touches four cells of a 37 KB table that stays in
+cache, while the hash set's 2 MB of buckets and entries do not; at 1,000 keys both fit, and the
+hash set's one probe beats four cell updates.
+
+### Choosing it
+
+Reach for `InvertibleBloomFilter` when two parties hold **large, mostly equal sets** of IDs and
+need the **keys** they differ by, and moving bytes costs more than CPU: replica anti-entropy,
+offline or mobile sync, block or mempool sync, deduplicated backup.
+
+Use something else when:
+
+- both sets are already in one process: `HashSet<T>.SymmetricExceptWith` is exact, needs no
+  sizing and cannot fail (the filter's reconcile measured faster at 100,000 keys above, but only
+  with a difference it was sized for);
+- the sets differ in most of their keys: the filter is then as large as the key list, and the
+  key list is simpler;
+- you need only *how much* two sets overlap, not which keys differ:
+  [`MinHashSketch`](#minhashsketcht-thasher);
+- you need to test **membership** of one key: [`BloomFilter`](#bloomfiltert-thasher) or
+  [`XorFilter`](#xorfiltert-thasher).
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// Both sides agree on the shape: here, sized for up to 100 differing IDs.
+int cells = InvertibleBloomFilter.RecommendedCellCount(expectedDifference: 100);
+
+// On the replica: summarize its IDs and send the bytes (3,700 here, for any number of IDs).
+byte[] wire = new InvertibleBloomFilter(replicaIds, cells).ToArray();
+
+// On the primary: subtract the replica's filter from its own and decode.
+var primary = new InvertibleBloomFilter(primaryIds, cells);
+primary.Subtract(InvertibleBloomFilter.ReadFrom(wire));
+
+var replicaIsMissing = new List<ulong>();
+var replicaHasExtra = new List<ulong>();
+if (primary.TryDecode(replicaIsMissing, replicaHasExtra))
+{
+    // Ship replicaIsMissing to the replica; delete replicaHasExtra there.
+}
+else
+{
+    // More than ~100 IDs differ: rebuild both sides with RecommendedCellCount(200) and retry.
+}
 ```
 
 ## CountMinSketch&lt;T, THasher&gt;
