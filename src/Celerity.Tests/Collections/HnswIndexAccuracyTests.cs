@@ -24,7 +24,7 @@ public class HnswIndexAccuracyTests
 
         double recall = Recall(index, vectors, queries);
 
-        Assert.True(recall >= 0.97, $"recall@10 was {recall}"); // measures ~0.99+
+        Assert.True(recall >= 0.97, $"recall@10 was {recall}"); // measures 0.982: the queries sit between the data's clusters
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class HnswIndexAccuracyTests
             previous = recall;
         }
 
-        Assert.True(previous >= 0.97, $"recall@10 at EfSearch 160 was {previous}");
+        Assert.True(previous >= 0.97, $"recall@10 at EfSearch 160 was {previous}"); // measures 1.000
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class HnswIndexAccuracyTests
 
         double recall = Recall(index, vectors, queries);
 
-        Assert.True(recall >= 0.95, $"recall@10 was {recall}");
+        Assert.True(recall >= 0.95, $"recall@10 was {recall}"); // measures 0.995
     }
 
     private static double Recall<TDistance>(HnswIndex<int, TDistance> index, float[][] vectors, float[][] queries)

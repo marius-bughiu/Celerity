@@ -10729,7 +10729,7 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     where TDistance : struct, IVectorDistance
 ```
 
-An **approximate nearest-neighbour index** over fixed-length `float` vectors: embeddings for retrieval and RAG, recommendation candidates, image or audio fingerprints, near-duplicate rows. Given a query vector it returns the `k` stored vectors nearest to it, after looking at a few hundred of them rather than all `n`.
+An **approximate nearest-neighbour index** over fixed-length `float` vectors: embeddings for retrieval and RAG, recommendation candidates, image or audio fingerprints, near-duplicate rows. Given a query vector it returns the `k` stored vectors nearest to it, after looking at several hundred of them rather than all `n`.
 
 .NET has no nearest-neighbour index at any dimension. [`KdTree<TValue>`](#kdtreetvalue) and the other spatial types here index only the plane, and a space-partitioning tree stops pruning past a dozen or so dimensions anyway, because every query box then touches nearly every cell. So at 64 to 1,536 dimensions the alternative is the **exact scan**: measure every stored vector, keep the best `k`. That is `O(n · d)` a query, which is about half a millisecond at 100,000 64-dimensional vectors.
 
@@ -10743,7 +10743,7 @@ The textbook heuristic can cut nodes off: re-selecting a full row can drop a nod
 
 - **A spanning tree whose links are never dropped.** Each new node takes a base-layer parent — the nearest node its search found that has fewer than `M` children, or, if none has, the node added just before it — and the links between a node and its parent, in both directions, survive every re-selection. Every node can walk up to the root and back down, so the base layer is strongly connected.
 - **A full neighbour row loses exactly one link.** Re-selection tops the row back up with the nearest of the candidates the heuristic passed over, rather than shrinking it to its diverse core.
-- **A duplicate never costs a node links.** A candidate at distance zero from a neighbour already chosen is the same point again and adds no direction, so the heuristic passes over it; a new node's row is topped up with those duplicates, but not with candidates rejected for pointing the same way, which measurably cost recall.
+- **Under `SquaredEuclideanDistance`, a duplicate never costs a node links.** A candidate at distance zero from a neighbour already chosen is the same point again and adds no direction, so the heuristic passes over it; a new node's row is topped up with those duplicates, but not with candidates rejected for pointing the same way, which measurably cost recall. `CosineDistance` and `DotProductDistance` can leave a vector a rounding error away from its own copy, and such a copy counts as pointing the same way instead, so on duplicate-heavy data a new node can get fewer links and narrow searches lose a little recall. Reachability does not depend on this: the spanning tree provides it.
 
 ### The answer is approximate
 
@@ -10758,7 +10758,7 @@ A search can miss a true neighbour, and nothing reports when it did. The measure
 
 These are a development machine's Stopwatch figures; the benchmark section below has BDN's. Raise `EfSearch` for recall, lower it for speed; it can be changed between queries and does not change the graph. A higher `M` or `EfConstruction` builds a better graph, more slowly and, for `M`, with more memory.
 
-Because the spanning tree keeps every node reachable, a search whose width covers the index — `EfSearch` at least `Count` — keeps every node it can reach, which is all of them, and so returns the **exact** answer (with ties broken arbitrarily). That is a scan with extra steps, not a mode to run in; it is what the randomized suites check, over 200,000 generated indexes including duplicate-heavy ones. At practical widths the answer is approximate as described above. When the exact answer matters, scan.
+Because the spanning tree keeps every node reachable, a search whose width covers the index — `EfSearch` at least `Count` — keeps every node it can reach, which is all of them, and so returns the **exact** answer (with ties broken arbitrarily). That is a scan with extra steps, not a mode to run in; it is what the randomized suites check on every build, and what over 200,000 generated indexes, duplicate-heavy ones included, confirmed during development. At practical widths the answer is approximate as described above. When the exact answer matters, scan.
 
 ### The metric: `IVectorDistance`
 
@@ -10802,7 +10802,7 @@ public HnswIndex(int dimension, int capacity = 0, int m = 16, int efConstruction
 | `capacity` | Vectors to allocate room for up front. |
 | `m` | Links per node on the upper layers; the base layer keeps `2 · m`. `MinM` (2) to `MaxM` (512); 12–48 is the usual range. |
 | `efConstruction` | The search width used while adding. At least 1; raised to `m` if lower. |
-| `seed` | Seeds the generator that draws each node's top layer, so the graph is deterministic for a given seed and insertion order. |
+| `seed` | Seeds the generator that draws each node's top layer, so a given seed and insertion order build the same graph on one machine and runtime configuration. Across them the graph can differ, because the distance kernels sum `Vector<float>` lanes, whose width depends on the hardware. |
 
 **Throws** `ArgumentOutOfRangeException` for a `dimension` or `m` out of range, an `efConstruction` below 1, or a `capacity` that is negative or more vectors than an index of this shape can address — checked before anything is allocated.
 

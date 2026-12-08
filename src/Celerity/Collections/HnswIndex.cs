@@ -47,13 +47,16 @@ namespace Celerity.Collections;
 /// The index is <strong>append-only</strong>: <see cref="Add"/> returns a dense id, <c>0</c> for the first
 /// vector and one more for each after, and there is no removal — deleting a node from an HNSW graph without
 /// eroding its connectivity is an open problem that tombstone schemes paper over by letting recall decay.
-/// <see cref="Clear"/> empties it. The graph, and so every answer, is deterministic for a given seed and
-/// insertion order.
+/// <see cref="Clear"/> empties it. For a given seed and insertion order the graph, and so every answer, is
+/// deterministic on one machine and runtime configuration, but not across them: the distances are summed in
+/// <c>Vector&lt;float&gt;</c> lanes, four wide on ARM64 and eight on x64 with AVX2, and another summation order
+/// can round a distance differently and build a different graph.
 /// </para>
 /// <para>
-/// Each vector costs <c>4 · Dimension</c> bytes, plus about <c>4 · (2 · M + 1)</c> bytes of base-layer links
-/// and its value. The index is not thread-safe, and a query is a write: it reuses the index's own search
-/// buffers, so even concurrent searches with no writer need external locking.
+/// Each vector costs <c>4 · Dimension</c> bytes, plus about <c>4 · (2 · M + 1)</c> bytes of base-layer links,
+/// a few bytes of bookkeeping and its value; about one node in <c>M</c> also holds upper-layer links. The index
+/// is not thread-safe, and a query is a write: it reuses the index's own search buffers, so even concurrent
+/// searches with no writer need external locking.
 /// </para>
 /// </remarks>
 /// <typeparam name="TValue">The type of the value stored with each vector.</typeparam>
@@ -595,10 +598,11 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     // The HNSW neighbour-selection heuristic, with a top-up. Walk the candidates nearest first and keep one only
     // if it is nearer to the base node than to every neighbour already kept, which spreads the links in
     // different directions. A candidate at distance zero from a kept neighbour is the same point again: it adds
-    // no direction, so it is passed over too, but marked as a duplicate. Then top the row up to `limit` with the
-    // nearest of the passed-over candidates: every one of them when `topUpAll` is set, otherwise only the
-    // duplicates. Writes the ids to `output` and returns how many; `sorted` must be in ascending distance from
-    // the base node.
+    // no direction, so it is passed over too, but marked as a duplicate. Only SquaredEuclideanDistance puts an
+    // exact copy at zero every time; CosineDistance and DotProductDistance can leave it a rounding error away,
+    // and such a copy is passed over as redundant instead. Then top the row up to `limit` with the nearest of
+    // the passed-over candidates: every one of them when `topUpAll` is set, otherwise only the duplicates.
+    // Writes the ids to `output` and returns how many; `sorted` must be in ascending distance from the base node.
     //
     // The top-up keeps rows full: without it, re-selecting a full row can shrink it to its diverse core and drop
     // several links at once, thinning the graph (the spanning tree, not this, is what guarantees reachability);
