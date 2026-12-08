@@ -12987,17 +12987,27 @@ jittered by up to 5 ms), after `TrimExcess`. `List` is 16 bytes a point.
 Timing, BenchmarkDotNet default job, .NET 10, Apple Silicon (M4), `CompressedTimeSeriesBenchmark`. The
 data is the tenths gauge that moves on half the samples. The baseline is a
 `List<TimeSeriesPoint>`: `List.Add` for `Append` (neither side pre-sized), a `foreach` for
-`Enumerate`, and a binary search plus a walk for `Range`, sixteen windows each holding 1% of the
-points.
+`Enumerate`, a binary search plus a walk for `Range`, sixteen windows each holding 1% of the
+points, and a full scan with the window as a filter for `RangeScan`, over the same windows.
 
 | Arm | `ItemCount` | `List<TimeSeriesPoint>` | `CompressedTimeSeries` | Ratio |
 | --- | --- | --- | --- | --- |
 | `Append` | 100,000 | 396.3 µs | 760.4 µs | 1.92× *slower* |
 | `Enumerate` | 100,000 | 65.2 µs | 873.1 µs | 13.4× *slower* |
-| `Range` | 100,000 | 10.2 µs | 126.6 µs | 12.4× *slower* |
+| `Range` | 100,000 | 9.28 µs | 146.9 µs | 15.8× *slower* |
+| `RangeScan` | 100,000 | 428.3 µs | 147.0 µs | **2.91× faster** |
 | `Append` | 1,024 | 2.16 µs | 6.04 µs | 2.80× *slower* |
 | `Enumerate` | 1,024 | 620.2 ns | 7.19 µs | 11.6× *slower* |
-| `Range` | 1,024 | 162.0 ns | 11.18 µs | 69.0× *slower* |
+| `Range` | 1,024 | 169.0 ns | 10.02 µs | 59.3× *slower* |
+| `RangeScan` | 1,024 | 4.64 µs | 10.03 µs | 2.16× *slower* |
+
+The `Range` and `RangeScan` rows come from a second run on the same machine. Each invocation takes
+the next sixteen of 512 windows drawn at setup. A window decodes from the start of its block, so at
+100,000 points the pool decodes every block of the series about six times before the windows
+repeat: the branch predictor sees the whole series' decode, as in `Enumerate`, rather than the
+roughly 20,000 points one replayed set of sixteen decodes. That replay let it learn the series'
+decode branches and made the series about a fifth faster. At 1,024 points every window decodes
+from one of the series' two blocks, so the decode repeats whatever the windows.
 
 A sequential pass decodes about 8.7 ns a point against the list's 0.65. Roughly a third of that is
 the decimal restore (a multiply, a round and a divide per changed value); the rest is the bit-level
@@ -13015,7 +13025,10 @@ the untrimmed list's 2,097,152 (15.5×). `Append`'s allocation column shows the 
 binary-searches its block index and decodes from the last block that starts before the window, so a
 narrow window costs up to `PointsPerBlock` (512) decoded points it then skips. The list's binary
 search lands on the window directly. A smaller `PointsPerBlock` narrows the gap at the price of
-192 bits of header and index a block (1.5 bits a point at 128).
+192 bits of header and index a block (1.5 bits a point at 128). Against a full scan of the list,
+the `RangeScan` rows, the index is what wins at 100,000 points: the scan compares every point for
+each window, while the series starts decoding near it. At 1,024 points scanning the whole list
+costs less than decoding from the start of a block.
 
 The kill criteria filed with [#686](https://github.com/marius-bughiu/Celerity/issues/686) were:
 
@@ -13023,11 +13036,11 @@ The kill criteria filed with [#686](https://github.com/marius-bughiu/Celerity/is
   100,000 points: **13.2×**, cleared. Plain Gorilla reached only **4.4×** on this tenths data, because
   the binary noise of each decimal costs ~50 bits a changed value; decimal erasure is what cleared it;
 - `Append` within **4×** of `List.Add`: **1.92×** at 100,000 points and **2.80×** at 1,024, cleared;
-- a 1% `GetRange` faster than a full `List` scan with a filter at 100,000 points: cleared by
-  arithmetic rather than by its own arm. Sixteen filtered scans cost about 16 × 65.2 µs ≈ 1.04 ms
-  (the `Enumerate` row) against the series' 126.6 µs, **8.2× faster**. The benchmark measures the
-  stronger baseline instead, a binary search over the list, and against that the series is
-  **12.4× slower**.
+- a 1% `GetRange` faster than a full `List` scan with a filter at 100,000 points: **2.91×
+  faster**, cleared. The `RangeScan` arm measures that shape over the same windows: the list,
+  compared point by point and summing only the points inside each window, took 428.3 µs against
+  the series' 147.0 µs. At 1,024 points the scan wins, by 2.16×. Against the stronger baseline, a
+  binary search over the list (the `Range` arm), the series is **15.8× slower**.
 
 The issue made only the footprint criterion a ship blocker, because footprint is the type's case.
 
