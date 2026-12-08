@@ -389,6 +389,15 @@ public class ClearNoOpVersionTests
     }
 
     [Fact]
+    public void HnswIndexClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
+    {
+        var index = new HnswIndex<int, SquaredEuclideanDistance>(2);
+        AssertClearBumpsVersionOnlyWhenItRemovesSomething(
+            () => index.GetEnumerator(), index.Clear, () => index.Count,
+            () => index.Add(new float[] { 1, 2 }, 1));
+    }
+
+    [Fact]
     public void StringInternTableClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
     {
         var table = new StringInternTable();

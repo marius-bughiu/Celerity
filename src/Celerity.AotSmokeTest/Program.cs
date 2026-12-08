@@ -3631,6 +3631,40 @@ void Check(bool condition, string message)
         "ThetaSketch with a 64-bit hasher");
 }
 
+// HnswIndex — approximate nearest neighbours over float vectors. Build under all three shipped metrics so the
+// AOT publish compiles each struct specialization of the search, the neighbour re-selection and the Vector<float>
+// distance loops; then the span and array Search overloads, GetVector, the indexer, the struct enumerator and Clear.
+{
+    var points = new HnswIndex<string, SquaredEuclideanDistance>(dimension: 3, m: 4);
+    for (int i = 0; i < 200; i++)
+        points.Add(new float[] { i % 10, i / 10 % 10, i / 100 }, "p" + i);
+    var nearest = points.Search(new float[] { 4.1f, 2.0f, 1.0f }, 3);
+    Check(nearest.Length == 3 && nearest[0].Value == "p124" && nearest[0].Distance < 0.02f, "HnswIndex Search");
+    var span = new HnswMatch<string>[2];
+    Check(points.Search(new float[] { 0, 0, 0 }, span) == 2 && span[0].Id == 0, "HnswIndex span Search");
+    Check(points.GetVector(124)[0] == 4f && points[124] == "p124", "HnswIndex GetVector / indexer");
+    int values = 0;
+    foreach (string value in points) values++;
+    Check(values == 200, "HnswIndex enumeration");
+    points.Clear();
+    Check(points.Count == 0 && points.Search(new float[3], 1).Length == 0, "HnswIndex Clear");
+
+    var cosine = new HnswIndex<int, CosineDistance>(dimension: 20);
+    var unit = new HnswIndex<int, DotProductDistance>(dimension: 20);
+    var rng = new Random(5);
+    for (int i = 0; i < 300; i++)
+    {
+        var v = new float[20];
+        for (int j = 0; j < 20; j++) v[j] = (float)rng.NextDouble() - 0.5f;
+        cosine.Add(v, i);
+        float norm = MathF.Sqrt(v.Sum(x => x * x));
+        unit.Add(v.Select(x => x / norm).ToArray(), i);
+    }
+    float[] probe = cosine.GetVector(42).ToArray();
+    Check(cosine.Search(probe, 1)[0].Id == 42, "HnswIndex<CosineDistance>");
+    Check(unit.Search(unit.GetVector(42), 1)[0].Id == 42, "HnswIndex<DotProductDistance>");
+}
+
 // MinHashLshIndex — banded LSH over MinHashSketch. Exercise both constructors (the threshold one
 // runs the parameter search), Add / TryAdd / Remove / ContainsKey / Clear, both Query overloads,
 // densification of a sparse sketch, and the struct enumerator, over int and string keys so the AOT
