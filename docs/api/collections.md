@@ -5980,10 +5980,11 @@ that rule does depends on the net count it leaves:
   returns `false`, because the check-hash sum weighs each key by its count. A doubled key `x`
   that shares a cell with a key `y` at `−1` leaves `2·c(x) − c(y)` there, not the `c(y)` of `y`
   alone at `+1`; colliding keys doubled on opposite sides leave `2·(c(x) − c(y))`, not zero.
-  Either passes only if `c(x) ≡ c(y)` modulo `2^63`, about a `2^-63` event per cell. Larger
-  even counts weaken that bound, because the sums are modulo `2^64`: keys at `+2^r` and `−2^r`
-  that share every cell cancel whenever `c(x) ≡ c(y)` modulo `2^(64−r)`, so keys at `±2^r` get
-  through with a probability of about `2^(r−64)`.
+  Either passes only if `c(x) ≡ c(y)` modulo `2^63`, about a `2^-63` event per cell. Counts
+  divisible by a higher power of two weaken that bound, because the sums are modulo `2^64`: keys
+  at `+n` and `−n` that share every cell cancel whenever `c(x) ≡ c(y)` modulo `2^(64−r)`, where
+  `2^r` is the largest power of two dividing `n`, so they get through with a probability of about
+  `2^(r−64)`: keys at `±6` as rarely as keys at `±2`, keys at `±12` as often as keys at `±4`.
 - **A misuse that leaves a key at `±1` decodes by its net count.** No check can tell it from a
   real difference: a key added twice on one side and once on the other decodes as held by the
   first side only, and a key removed from a side that does not hold it, while the other side
@@ -5999,13 +6000,14 @@ picks the keys, agree on a random seed per reconciliation.
 ### Performance
 
 Two sets of `ItemCount` random keys each that differ by 1% of the set (at least 10 keys), half
-on each side, against `HashSet<ulong>`. Local default-job run on an Apple M4. The CI series on
-the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) is the contract.
+on each side, against `HashSet<ulong>`. Local default-job run on an Apple M4. The hash set's
+100,000-key build is bimodal by process, so that cell gives its range over five runs. The CI
+series on the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) is the contract.
 
 | Operation | 1,000 keys (`d = 10`) | 100,000 keys (`d = 1,000`) |
 | --- | ---: | ---: |
-| Reconcile (both filters built, subtracted, decoded vs `HashSet` built from A, then `SymmetricExceptWith(B)`) | 10.3 µs vs 10.7 µs (1.04x) | 1,010 µs vs 2,820 µs (2.8x) |
-| Build one side (`Add` × n vs pre-sized `HashSet<ulong>.Add` × n) | 4.83 µs vs 2.13 µs (2.3x **slower**) | 484 µs vs 494 µs (level) |
+| Reconcile (both filters built, subtracted, decoded vs `HashSet` built from A, then `SymmetricExceptWith(B)`) | 9.14 µs vs 10.7 µs (1.18x) | 897 µs vs 2,760 µs (3.1x) |
+| Build one side (`Add` × n vs pre-sized `HashSet<ulong>.Add` × n) | 4.37 µs vs 2.12 µs (2.1x **slower**) | 437 µs vs 370–530 µs (level) |
 | Allocated per reconcile | 2.7 KB vs 21.7 KB | 88 KB vs 2,147 KB |
 | Bytes one side sends | 980 B vs 8,000 B for its keys | 30,660 B vs 800,000 B |
 

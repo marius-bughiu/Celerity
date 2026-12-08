@@ -50,13 +50,14 @@ namespace Celerity.Collections;
 /// the other side holds it), which makes <see cref="TryDecode"/> return <c>false</c> and <see cref="IsEmpty"/>
 /// return <c>false</c>, except with a probability of about <c>2^-63</c> a cell: the check-hash sum weighs the key
 /// by its count, so it cannot pass for a single key or cancel another doubled key. The sums are modulo
-/// <c>2^64</c>, so larger even counts weaken that bound: keys at <c>±2^r</c> get through with a probability of
-/// about <c>2^(r−64)</c>. What no check can see is a misuse that leaves a key at <c>±1</c>: added twice on one
-/// side and once on the other, a key decodes as held only by the first side, and removed from a side that does not
-/// hold it (never added there, or removed once more than it was added) while the other side does not hold it
-/// either, as held only by the other side. Every key, <c>0</c> included, is an ordinary key. Counts wrap on
-/// overflow, which is harmless under the rule: the subtraction and the <c>±1</c> test are both exact modulo
-/// <c>2^32</c>, as the check-hash sums are modulo <c>2^64</c>.
+/// <c>2^64</c>, so counts divisible by a higher power of two weaken that bound: a key at <c>±n</c>, where
+/// <c>2^r</c> is the largest power of two dividing <c>n</c>, gets through with a probability of about
+/// <c>2^(r−64)</c> (a key at <c>±6</c> no more often than one at <c>±2</c>). What no check can see is a misuse
+/// that leaves a key at <c>±1</c>: added twice on one side and once on the other, a key decodes as held only by
+/// the first side, and removed from a side that does not hold it (never added there, or removed once more than it
+/// was added) while the other side does not hold it either, as held only by the other side. Every key, <c>0</c>
+/// included, is an ordinary key. Counts wrap on overflow, which is harmless under the rule: the subtraction and
+/// the <c>±1</c> test are both exact modulo <c>2^32</c>, as the check-hash sums are modulo <c>2^64</c>.
 /// </para>
 /// <para>
 /// Cell positions and check hashes come from a SplitMix64-style mix keyed by <see cref="Seed"/>. The
@@ -325,8 +326,10 @@ public sealed class InvertibleBloomFilter
     /// when the filter was tampered with, and when a key's net count is not −1, 0 or +1 (added twice to
     /// one filter and not to the other, for example). Such a key cannot be listed, and because the
     /// check-hash sum weighs each key by its count, a key at <c>±2</c> cannot pass for another key
-    /// either, except with a probability of about <c>2^-63</c> a cell. Larger even counts weaken that:
-    /// keys at <c>±2^r</c> get through with a probability of about <c>2^(r−64)</c>.
+    /// either, except with a probability of about <c>2^-63</c> a cell. Counts divisible by a higher power
+    /// of two weaken that: a key at <c>±n</c>, where <c>2^r</c> is the largest power of two dividing
+    /// <c>n</c>, gets through with a probability of about <c>2^(r−64)</c> (a key at <c>±6</c> no more often
+    /// than one at <c>±2</c>).
     /// </returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="onlyInThis"/> or <paramref name="onlyInOther"/> is <c>null</c>.
