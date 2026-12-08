@@ -5265,15 +5265,19 @@ public sealed class InvertibleBloomFilter
 Two replicas holding a million IDs each that differ by a hundred can find those hundred
 without either one sending its million. `HashSet<T>.SymmetricExceptWith` computes the same
 answer only once both sets are in one place, so one side ships `8 · n` bytes. This table ships
-about 30 bytes per differing key (20 bytes a cell, about `1.5 · d` cells), whatever `n` is.
+about `30 · d + 660` bytes for a difference of `d` keys, whatever `n` is: 20 bytes a cell, and
+about `1.5 · d + 32` cells at the default four hashes. That is 980 bytes for 10 differing keys,
+3,700 for 100, and close to 30 bytes a key from a few hundred keys up.
 
 The contract:
 
 - **Sized for the difference.** Pick the cell count with `RecommendedCellCount(d)`. Both
   sides must use the same cell count, hash count and seed.
 - **All or nothing.** `TryDecode` lists the whole difference or returns `false` and touches
-  neither output. It does not return a partial or wrong list; a wrong answer needs a cell
-  holding several keys to pass a 64-bit check-hash test, about a `2^-64` event per cell.
+  neither output. While each side adds each key at most once, it does not return a partial or
+  wrong list; a wrong answer then needs a cell holding several keys to pass a 64-bit check-hash
+  test, about a `2^-64` event per cell. A key added twice to one side can make it succeed with a
+  wrong list (see *Keys and seeds* below).
 - **Failure means rebuild.** A difference larger than the table was sized for fails to
   decode. Rebuild both sides at a larger size and retry.
 - **Keys only.** It stores no keys, so it cannot answer membership or enumerate its contents.
@@ -5332,7 +5336,8 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
 
 - `void Add(ulong key)` — adds a key. The filter cannot tell whether it is already present;
   adding a key twice leaves cells that will not decode on their own, and after `Subtract` a key
-  added twice on one side and once on the other decodes as held by the first side only.
+  added twice on one side and once on the other decodes as held by the first side only. A doubled
+  key can also hide one of the other side's keys, which then decodes on the wrong side.
 - `void Remove(ulong key)` — removes a key. Removing a key that was never added records it as
   a negative key, which `TryDecode` reports among the keys only the other side holds.
 - `void Subtract(InvertibleBloomFilter other)` — subtracts `other` in place, cell by cell, so
@@ -5358,7 +5363,7 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
   count, or a length that does not match the cell count.
 - `void Clear()` — empties every cell; keeps the shape and seed.
 - `bool IsEmpty { get; }` — whether every cell is empty. After `Subtract`, `true` means the
-  two sets were equal. An `O(CellCount)` scan.
+  two sets were equal, provided neither side added a key twice. An `O(CellCount)` scan.
 - `int CellCount`, `int HashCount`, `ulong Seed { get; }` — the shape both sides must share.
 - `int SerializedSize { get; }` — `HeaderSize + SerializedCellSize · CellCount` bytes.
 
@@ -5377,7 +5382,11 @@ all three cells is likeliest. `RecommendedCellCount` uses:
 
 The failure rates are the worst over 10,000 seeded trials per size (1,000 for `d` of 2,000
 and up), at every `d` in {1, 2, 3, 5, 8, 10, 16, 20, 32, 50, 64, 100, 128, 200, 300, 500,
-1,000, 2,000, 5,000, 10,000}. Four hashes needs the fewest cells for every difference above 1, which is why it is the
+1,000, 2,000, 5,000, 10,000}. A sweep of every `d` from 1 to 10,000 at the default four hashes
+(20,000 trials per size up to 300, 4,000 up to 1,000 and at least 400 beyond) found no size
+below 99%: the worst was about 0.34% failure, at `d` of 20 to 35, which matches an ideal random
+hypergraph of that shape. Three and five hashes held 99% at every `d` up to 1,000 and every
+ninth `d` beyond. Four hashes needs the fewest cells for every difference above 1, which is why it is the
 default. When you do not know `d`, the difference in set sizes is a lower bound; past that, a
 failed decode is the signal to retry larger.
 
@@ -5403,7 +5412,11 @@ untrusted peer as untrusted input.
 Every key, `0` and `ulong.MaxValue` included, is an ordinary key. The filter models a *set* but
 stores net counts, so deduplicate each side's keys before adding them. A key added twice to one
 filter cannot decode on its own; after `Subtract`, only the difference in counts remains, so a
-key added twice on one side and once on the other decodes as held by the first side only. Counts are 32-bit and
+key added twice on one side and once on the other decodes as held by the first side only. A
+doubled key adds `+2` to its cells' counts but nothing to their XOR sums, so a cell it shares
+with one of the other side's keys reads exactly like that key alone with the opposite sign:
+decoding can then succeed with the key on the wrong side and the doubled key missing, and
+`IsEmpty` can report equal sets when colliding keys are doubled on both sides. Counts are 32-bit and
 wrap on overflow, which is harmless, because the subtraction and the `±1` test are both exact
 modulo `2^32`.
 

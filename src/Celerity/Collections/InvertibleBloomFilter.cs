@@ -14,7 +14,8 @@ namespace Celerity.Collections;
 /// Two replicas holding a million IDs each that differ by a hundred can find those hundred without either
 /// one sending its million. <see cref="HashSet{T}.SymmetricExceptWith"/> computes the same answer only
 /// once both sets are in one place, so one side ships <c>8&#160;·&#160;n</c> bytes; this table ships
-/// about <c>30&#160;·&#160;d</c> bytes (20 bytes a cell, about <c>1.5·d</c> cells) for a difference of <c>d</c> keys, whatever <c>n</c> is.
+/// about <c>30&#160;·&#160;d&#160;+&#160;660</c> bytes for a difference of <c>d</c> keys, whatever <c>n</c> is (20 bytes a cell, and
+/// <see cref="RecommendedCellCount"/> asks for about <c>1.5·d&#160;+&#160;32</c> cells at the default four hashes).
 /// Each side builds a filter with the same <see cref="CellCount"/>, <see cref="HashCount"/> and
 /// <see cref="Seed"/>, one side sends its filter (<see cref="WriteTo"/> / <see cref="ReadFrom"/>), the
 /// receiver calls <see cref="Subtract"/> and then <see cref="TryDecode"/>.
@@ -31,9 +32,9 @@ namespace Celerity.Collections;
 /// removed from its other cells, exposing more such cells.
 /// </para>
 /// <para>
-/// Decoding either lists the whole difference or returns <c>false</c>; it does not return a partial or
-/// wrong list. A wrong answer needs a cell holding several keys to pass the 64-bit check-hash test,
-/// about a <c>2^-64</c> event a cell. It fails when the difference has outgrown the table: size the table
+/// Decoding either lists the whole difference or returns <c>false</c>; as long as each side added each key
+/// at most once, it does not return a partial or wrong list. A wrong answer then needs a cell holding
+/// several keys to pass the 64-bit check-hash test, about a <c>2^-64</c> event a cell. It fails when the difference has outgrown the table: size the table
 /// with <see cref="RecommendedCellCount"/>, and on failure rebuild both sides at a larger size. The keys
 /// themselves are not stored anywhere, so the filter cannot answer membership or enumerate its contents.
 /// </para>
@@ -42,7 +43,10 @@ namespace Celerity.Collections;
 /// Reconcile richer items by their 64-bit IDs or hashes. The filter models a <em>set</em> but stores net
 /// counts, so add each key at most once per side. A key added twice to one filter cannot decode on its
 /// own, but after <see cref="Subtract"/> only the difference in counts remains: added twice on one side
-/// and once on the other, it decodes as held only by the first side. Every key,
+/// and once on the other, it decodes as held only by the first side. A doubled key also adds nothing to
+/// its cells' key and check-hash sums, so it can hide a key the other side holds in the same cells:
+/// decoding can then succeed with that key listed on the wrong side, and <see cref="IsEmpty"/> can
+/// report equal sets that are not. Every key,
 /// <c>0</c> included, is an ordinary key. Counts wrap on overflow, which is harmless: the subtraction
 /// and the <c>±1</c> test are both exact modulo <c>2^32</c>.
 /// </para>
@@ -167,7 +171,7 @@ public sealed class InvertibleBloomFilter
     /// <summary>
     /// Gets a value indicating whether every cell is empty: nothing was added, or everything added was
     /// removed or subtracted away. After <see cref="Subtract"/>, <c>true</c> means the two sets were
-    /// equal (barring the <c>2^-64</c> check-hash collision).
+    /// equal (barring the <c>2^-64</c> check-hash collision, and provided neither side added a key twice).
     /// </summary>
     /// <remarks>This is an <c>O(CellCount)</c> scan.</remarks>
     public bool IsEmpty
@@ -239,8 +243,9 @@ public sealed class InvertibleBloomFilter
     /// <remarks>
     /// The filter cannot tell whether <paramref name="key"/> is already present. Adding it a second time
     /// leaves its cells holding it twice, which does not decode on its own; after <see cref="Subtract"/>
-    /// only the net count is left, so a duplicate can decode as a key the other side lacks. Deduplicate
-    /// each side's keys before adding them.
+    /// only the net count is left, so a duplicate can decode as a key the other side lacks, or hide one of
+    /// the other side's keys so that it decodes on the wrong side. Deduplicate each side's keys before
+    /// adding them.
     /// </remarks>
     public void Add(ulong key) => Apply(key, 1);
 
@@ -249,7 +254,8 @@ public sealed class InvertibleBloomFilter
     /// <remarks>
     /// The filter cannot check that <paramref name="key"/> was added. Removing a key that was never
     /// added records it as a <em>negative</em> key, which <see cref="TryDecode"/> later reports among the
-    /// keys only the other side holds.
+    /// keys only the other side holds. Removing a key more times than it was added has the hazards of
+    /// adding one twice (see <see cref="Add"/>).
     /// </remarks>
     public void Remove(ulong key) => Apply(key, -1);
 
@@ -302,8 +308,9 @@ public sealed class InvertibleBloomFilter
     /// <c>true</c> if the whole content was listed; <c>false</c> if decoding stalled, in which case
     /// neither collection is modified. A failure usually means the difference is too large for
     /// <see cref="CellCount"/>; it also happens at the recommended size well under 1% of the time,
-    /// and when a key's net count is not -1, 0 or +1 (for example, added twice to one filter and not
-    /// to the other) or the filter was tampered with.
+    /// and when the filter was tampered with. A key whose net count is not -1, 0 or +1 (added twice to
+    /// one filter and not to the other, for example) usually makes decoding fail, but it can instead
+    /// hide another key, and decoding then returns <c>true</c> with a wrong list.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="onlyInThis"/> or <paramref name="onlyInOther"/> is <c>null</c>.

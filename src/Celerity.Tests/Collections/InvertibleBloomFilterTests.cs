@@ -297,6 +297,35 @@ public class InvertibleBloomFilterTests
     }
 
     [Fact]
+    public void ADuplicateKey_CanHideAKeyTheOtherSideHolds()
+    {
+        // Documented, not detected: a doubled key adds +2 to its cells' counts and nothing to their XOR sums.
+        // With four cells and four hashes every key shares every cell, so key 5 added twice and key 9 removed
+        // leave each cell reading exactly like key 9 alone with count +1. Decoding succeeds, lists 9 on the
+        // wrong side, and loses 5.
+        var filter = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        filter.Add(5);
+        filter.Add(5);
+        filter.Remove(9);
+
+        var onlyInThis = new List<ulong>();
+        var onlyInOther = new List<ulong>();
+        Assert.True(filter.TryDecode(onlyInThis, onlyInOther));
+        Assert.Equal(new ulong[] { 9 }, onlyInThis);
+        Assert.Empty(onlyInOther);
+
+        // Colliding keys doubled on both sides cancel in every cell, so IsEmpty reports equal sets.
+        var a = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        a.Add(5);
+        a.Add(5);
+        var b = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        b.Add(9);
+        b.Add(9);
+        a.Subtract(b);
+        Assert.True(a.IsEmpty);
+    }
+
+    [Fact]
     public void TryDecode_OfAWholeSet_ListsEveryKey()
     {
         // Without a Subtract the filter decodes its own content, if the table is large enough.
