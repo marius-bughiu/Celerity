@@ -9,7 +9,7 @@ namespace Celerity.Collections;
 /// <summary>
 /// An <strong>approximate nearest-neighbour index</strong> over fixed-length <see cref="float"/> vectors —
 /// embeddings, feature vectors, fingerprints — built as a <em>Hierarchical Navigable Small World</em> graph
-/// (Malkov &amp; Yashunin, <em>IEEE TPAMI</em> 2018). A query for the <c>k</c> nearest vectors visits a few
+/// (Malkov &amp; Yashunin, <em>IEEE TPAMI</em> 2018). A query for the <c>k</c> nearest vectors visits several
 /// hundred of them instead of measuring all <c>n</c>.
 /// </summary>
 /// <remarks>
@@ -54,7 +54,8 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// Each vector costs <c>4 · Dimension</c> bytes, plus about <c>4 · (2 · M + 1)</c> bytes of base-layer links,
-/// a few bytes of bookkeeping and its value; about one node in <c>M</c> also holds upper-layer links. The index
+/// 18 bytes of bookkeeping in a 64-bit process (an upper-layer row reference, a visit stamp, a spanning-tree
+/// parent and a child count) and its value; about one node in <c>M</c> also holds upper-layer links. The index
 /// is not thread-safe, and a query is a write: it reuses the index's own search buffers, so even concurrent
 /// searches with no writer need external locking.
 /// </para>
@@ -599,10 +600,12 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     // if it is nearer to the base node than to every neighbour already kept, which spreads the links in
     // different directions. A candidate at distance zero from a kept neighbour is the same point again: it adds
     // no direction, so it is passed over too, but marked as a duplicate. Only SquaredEuclideanDistance puts an
-    // exact copy at zero every time; CosineDistance and DotProductDistance can leave it a rounding error away,
-    // and such a copy is passed over as redundant instead. Then top the row up to `limit` with the nearest of
-    // the passed-over candidates: every one of them when `topUpAll` is set, otherwise only the duplicates.
-    // Writes the ids to `output` and returns how many; `sorted` must be in ascending distance from the base node.
+    // exact copy at zero every time; CosineDistance and DotProductDistance can leave it a rounding error away.
+    // Such a copy is then passed over as redundant, unless the base node is itself a copy: its copies sit as far
+    // from it as from each other, so neither test fires, and they are all kept and fill its row. Then top the row
+    // up to `limit` with the nearest of the passed-over candidates: every one of them when `topUpAll` is set,
+    // otherwise only the duplicates. Writes the ids to `output` and returns how many; `sorted` must be in
+    // ascending distance from the base node.
     //
     // The top-up keeps rows full: without it, re-selecting a full row can shrink it to its diverse core and drop
     // several links at once, thinning the graph (the spanning tree, not this, is what guarantees reachability);
