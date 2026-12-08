@@ -49,8 +49,9 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// <b>Exactness.</b> Both channels are lossless: timestamps round-trip exactly for any non-decreasing sequence
-/// of <see cref="long"/>s, including the full range, and values round-trip bit for bit — a <c>NaN</c> keeps its
-/// payload and <c>-0.0</c> stays distinct from <c>0.0</c>.
+/// of <see cref="long"/>s, including the full range, and values round-trip bit for bit — <c>-0.0</c> stays
+/// distinct from <c>0.0</c>, and a <c>NaN</c> keeps its payload because it is always stored as is, never through
+/// the decimal restore, whose arithmetic need not preserve a payload on every platform.
 /// </para>
 /// <para>
 /// Timestamps must be non-decreasing; equal timestamps are allowed and keep their append order. Like the
@@ -81,6 +82,7 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     private const int MaxLeading = 31;   // the leading-zero count is stored in five bits
     private const int Verbatim = 15;     // the storage mode of a value kept as is; modes 0..14 are decimal-place counts
     private const int MinErasedBits = 8; // erasing fewer mantissa bits than this does not pay for its header
+    private const ulong InfinityBits = 0x7FF0_0000_0000_0000; // +infinity; with the sign cleared, every NaN is above it
 
     // 10^d for the decimal-place counts a four-bit mode can carry (15 means verbatim). Every entry is exact as a
     // double.
@@ -480,8 +482,20 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
 
     // Stores a value in the current decimal mode when it round-trips there, however few bits that clears — no
     // header is paid to stay — so 50.0 in a series of tenths keeps the mode rather than leaving it and coming back.
+    //
+    // A NaN never stays. Its restore would pass it through a multiply, a round and a divide, and the check below
+    // would only show that this one run of that arithmetic handed its payload back. x64 and ARM64 hand back a NaN
+    // operand's payload every time, but WebAssembly lets each NaN result carry a payload of its choosing, so the
+    // decoder's restore could return a different one. So a NaN leaves the mode and Erase stores it verbatim. An
+    // infinity stays: IEEE 754 arithmetic restores it exactly on every platform.
     private static bool TryEraseAt(ulong bits, int decimals, out ulong stored)
     {
+        if ((bits & ~(1UL << 63)) > InfinityBits)
+        {
+            stored = bits;
+            return false;
+        }
+
         int ulpLog = Math.Max((int)((bits >> 52) & 0x7FF), 1) - 1075;
         int erasable = Math.Clamp(ErasableMagnitude[decimals] - ulpLog, 0, 52);
         stored = bits & ~((1UL << erasable) - 1);

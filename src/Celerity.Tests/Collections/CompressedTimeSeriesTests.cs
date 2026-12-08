@@ -224,6 +224,49 @@ public class CompressedTimeSeriesTests
             pointsPerBlock: 64);
     }
 
+    private static readonly FieldInfo ModeField =
+        typeof(CompressedTimeSeries).GetField("_mode", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("CompressedTimeSeries no longer has a _mode field.");
+
+    private static readonly FieldInfo EnumeratorModeField =
+        typeof(CompressedTimeSeries.Enumerator).GetField("_mode", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("CompressedTimeSeries.Enumerator no longer has a _mode field.");
+
+    [Fact]
+    public void NaN_ShouldLeaveADecimalMode_AndBeStoredVerbatim_WhileAnInfinityStays()
+    {
+        // In a decimal mode the decoder restores a value as Math.Round(stored * 10^d) / 10^d. A NaN would come
+        // back through that only if the arithmetic handed its payload back unchanged, which x64 and ARM64 do and
+        // WebAssembly does not promise, so a NaN leaves the mode and is stored verbatim: the decoder reads its bits
+        // back as they are. An infinity restores exactly on every IEEE 754 platform and stays in the mode. The
+        // block opens on an integer, which has nothing to erase, so the series starts in the verbatim mode.
+        const int Verbatim = 15;
+        double quiet = BitConverter.Int64BitsToDouble(0x7FF8_0000_DEAD_BEEF);
+        double negativeQuiet = BitConverter.Int64BitsToDouble(unchecked((long)0xFFF8_0000_0000_0042UL));
+        (long, double)[] points =
+        [
+            (0, 50.0), (1, 50.4), (2, double.PositiveInfinity), (3, quiet), (4, 50.6), (5, negativeQuiet), (6, 50.7),
+        ];
+        int[] modes = [Verbatim, 1, 1, Verbatim, 1, Verbatim, 1];
+
+        var series = new CompressedTimeSeries();
+        for (int i = 0; i < points.Length; i++)
+        {
+            series.Append(points[i].Item1, points[i].Item2);
+            Assert.Equal(modes[i], (int)ModeField.GetValue(series)!);
+        }
+
+        AssertSeriesEquals(series, points);
+
+        // The decoder reads the mode change from the stream, so it hands each NaN back from its stored bits.
+        CompressedTimeSeries.Enumerator enumerator = series.GetEnumerator();
+        for (int i = 0; i < points.Length; i++)
+        {
+            Assert.True(enumerator.MoveNext());
+            Assert.Equal(modes[i], (int)EnumeratorModeField.GetValue(enumerator)!);
+        }
+    }
+
     [Fact]
     public void Values_ShouldRoundTrip_AcrossEveryStorageModeTransition()
     {
