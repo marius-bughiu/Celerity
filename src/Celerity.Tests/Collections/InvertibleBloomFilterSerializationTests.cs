@@ -7,18 +7,22 @@ namespace Celerity.Tests.Collections;
 /// The wire format of <see cref="InvertibleBloomFilter"/>: the type exists to be sent to another process,
 /// so the bytes are a contract. A golden vector pins the layout <em>and</em> the cell routing and check
 /// hash, since a filter written by one release must subtract correctly from a filter built by the next.
+/// The vectors also pin what the third field of a cell means: the check-hash sum weighted by count, so a
+/// cell holding keys 1 and 3 (+1 and −1) stores <c>c(1) − c(3)</c>, and key 3 alone at −1 stores
+/// <c>−c(3)</c>.
 /// </summary>
 public class InvertibleBloomFilterSerializationTests
 {
-    // new InvertibleBloomFilter(6, 3, seed: 1) after Add(1), Add(2), Remove(3).
+    // new InvertibleBloomFilter(6, 3, seed: 1) after Add(1), Add(2), Remove(3). Cells 0 and 3 hold keys 1
+    // and 3, cells 1 and 2 key 2 alone, and cell 5 all three.
     private const string GoldenHex =
         "49424601" + "03000000" + "06000000" + "0100000000000000"
-        + "00000000" + "0200000000000000" + "2299908AD383CFAA"
+        + "00000000" + "0200000000000000" + "E2788F7A5383B8AA"
         + "01000000" + "0200000000000000" + "76C1498238ECF54D"
         + "01000000" + "0200000000000000" + "76C1498238ECF54D"
-        + "00000000" + "0200000000000000" + "2299908AD383CFAA"
+        + "00000000" + "0200000000000000" + "E2788F7A5383B8AA"
         + "00000000" + "0000000000000000" + "0000000000000000"
-        + "01000000" + "0000000000000000" + "5458D908EB6F3AE7";
+        + "01000000" + "0000000000000000" + "583AD9FC8B6FAEF8";
 
     private static InvertibleBloomFilter GoldenFilter()
     {
@@ -48,20 +52,21 @@ public class InvertibleBloomFilterSerializationTests
     }
 
     // The same three keys at four and five hashes, which pins the fourth and fifth partitions' routing:
-    // the three-hash vector above never reaches them.
+    // the three-hash vector above never reaches them. Their cell 7 holds key 3 alone at −1, whose
+    // check-hash sum is −c(3): the vector pins the sign, which a single-key cell at +1 cannot.
     [Theory]
     [InlineData(4, 8,
-        "49424601040000000800000001000000000000000000000002000000000000002299908AD383CFAA"
+        "4942460104000000080000000100000000000000000000000200000000000000E2788F7A5383B8AA"
         + "01000000020000000000000076C1498238ECF54D01000000020000000000000076C1498238ECF54D"
-        + "0000000002000000000000002299908AD383CFAA0000000000000000000000000000000000000000"
-        + "0100000000000000000000005458D908EB6F3AE702000000030000000000000069ACBD65ABE72173"
-        + "FFFFFFFF03000000000000003DF4646D40881B94")]
+        + "000000000200000000000000E2788F7A5383B8AA0000000000000000000000000000000000000000"
+        + "010000000000000000000000583AD9FC8B6FAEF8020000000300000000000000952E3E6ACCF7C98C"
+        + "FFFFFFFF0300000000000000C30B9B92BF77E46B")]
     [InlineData(5, 10,
-        "49424601050000000A00000001000000000000000000000002000000000000002299908AD383CFAA"
+        "49424601050000000A0000000100000000000000000000000200000000000000E2788F7A5383B8AA"
         + "01000000020000000000000076C1498238ECF54D01000000020000000000000076C1498238ECF54D"
-        + "0000000002000000000000002299908AD383CFAA0000000000000000000000000000000000000000"
-        + "0100000000000000000000005458D908EB6F3AE702000000030000000000000069ACBD65ABE72173"
-        + "FFFFFFFF03000000000000003DF4646D40881B940000000002000000000000002299908AD383CFAA"
+        + "000000000200000000000000E2788F7A5383B8AA0000000000000000000000000000000000000000"
+        + "010000000000000000000000583AD9FC8B6FAEF8020000000300000000000000952E3E6ACCF7C98C"
+        + "FFFFFFFF0300000000000000C30B9B92BF77E46B000000000200000000000000E2788F7A5383B8AA"
         + "01000000020000000000000076C1498238ECF54D")]
     public void GoldenVectors_PinEveryPartitionsRouting(int hashCount, int cellCount, string hex)
     {

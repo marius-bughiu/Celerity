@@ -25,33 +25,36 @@ namespace Celerity.Collections;
 /// Efficient Set Reconciliation without Prior Context"</em> (SIGCOMM&#160;2011), a specialization of
 /// Goodrich &amp; Mitzenmacher's invertible Bloom lookup table. The table is split into
 /// <see cref="HashCount"/> equal partitions, and every key touches one cell in each. A cell holds a
-/// count, the XOR of the keys in it, and the XOR of those keys' 64-bit check hashes. A key present on
-/// both sides cancels out of every cell it touches when the filters are subtracted, so only the
-/// difference remains. Decoding <em>peels</em> it: a cell whose count is <c>±1</c>, whose check hash
-/// matches its key, and whose key routes to that cell holds exactly one key, which is reported and
-/// removed from its other cells, exposing more such cells.
+/// count, the XOR of the keys in it, and a check-hash sum: each key's 64-bit check hash times its count,
+/// summed modulo <c>2^64</c>. A key present on both sides cancels out of every cell it touches when the
+/// filters are subtracted, so only the difference remains. Decoding <em>peels</em> it: a cell whose
+/// count is <c>±1</c>, whose check-hash sum is its key's check hash times that count, and whose key
+/// routes to that cell holds exactly one key, which is reported and removed from its other cells,
+/// exposing more such cells.
 /// </para>
 /// <para>
-/// Decoding either lists the whole difference or returns <c>false</c>; as long as each side added each key
-/// at most once and removed only keys it held, it does not return a partial or wrong list. A wrong
-/// answer then needs a cell holding several keys to pass the 64-bit check-hash test, about a
-/// <c>2^-64</c> event a cell. It fails when the difference has outgrown the table: size the table with
-/// <see cref="RecommendedCellCount"/>, and on failure rebuild both sides at a larger size. The keys
-/// themselves are not stored anywhere, so the filter cannot answer membership or enumerate its contents.
+/// Decoding either lists the whole difference (every key at a net count of <c>+1</c> or <c>−1</c>) or
+/// returns <c>false</c>; it does not return a partial or wrong list. A wrong answer needs a cell holding
+/// several keys to pass the 64-bit check-hash test, about a <c>2^-64</c> event a cell. It fails when the
+/// difference has outgrown the table: size the table with <see cref="RecommendedCellCount"/>, and on
+/// failure rebuild both sides at a larger size. The keys themselves are not stored anywhere, so the
+/// filter cannot answer membership or enumerate its contents.
 /// </para>
 /// <para>
 /// Keys are <see cref="ulong"/> because a cell XORs them together, which only a fixed-width key survives.
 /// Reconcile richer items by their 64-bit IDs or hashes. The filter models a <em>set</em> but stores net counts,
-/// so add each key at most once per side and remove only keys that side holds. A key added twice to one filter
-/// cannot decode on its own, but after <see cref="Subtract"/> only the difference in counts remains: added twice
-/// on one side and once on the other, it decodes as held only by the first side. A doubled key also adds nothing
-/// to its cells' key and check-hash sums, so it can hide a key the other side holds in the same cells: decoding
-/// can then succeed with that key listed on the wrong side, and <see cref="IsEmpty"/> can report equal sets that
-/// are not. A key removed from a side that does not hold it (never added there, or removed once more than it was
-/// added) nets <c>−1</c> there: it decodes as held only by the other side, and if the other side does hold it, its
-/// net count after <see cref="Subtract"/> is <c>±2</c>, with a doubled key's hazards. Every key, <c>0</c> included, is an
-/// ordinary key. Counts wrap on overflow, which is harmless: the subtraction and the <c>±1</c> test are both
-/// exact modulo <c>2^32</c>.
+/// so add each key at most once per side and remove only keys that side holds: the net counts after
+/// <see cref="Subtract"/> are then exactly the set difference. A side that breaks the rule cannot make another
+/// key decode wrongly. A key left at a net count of <c>±2</c> (added twice to one side and not to the other, or
+/// removed from a side that does not hold it while the other side holds it) makes <see cref="TryDecode"/> return
+/// <c>false</c> and <see cref="IsEmpty"/> return <c>false</c>, except with a probability of about <c>2^-63</c> a
+/// cell: the check-hash sum weighs it by its count, so it cannot pass for a single key or cancel another doubled
+/// key. What no check can see is a misuse that leaves a key at <c>±1</c>: added twice on one side and once on the
+/// other, a key decodes as held only by the first side, and removed from a side that does not hold it (never
+/// added there, or removed once more than it was added) while the other side does not hold it either, as held only
+/// by the other side. Every key, <c>0</c> included, is an ordinary key. Counts wrap on overflow, which is harmless:
+/// the subtraction and the <c>±1</c> test are both exact modulo <c>2^32</c>, as the check-hash sums are modulo
+/// <c>2^64</c>.
 /// </para>
 /// <para>
 /// Cell positions and check hashes come from a SplitMix64-style mix keyed by <see cref="Seed"/>. The
@@ -173,9 +176,11 @@ public sealed class InvertibleBloomFilter
 
     /// <summary>
     /// Gets a value indicating whether every cell is empty: nothing was added, or everything added was
-    /// removed or subtracted away. After <see cref="Subtract"/>, <c>true</c> means the two sets were
-    /// equal (barring the <c>2^-64</c> check-hash collision, and provided each side added each key at most once
-    /// and removed only keys it held).
+    /// removed or subtracted away. After <see cref="Subtract"/>, <c>true</c> means every key's net count is
+    /// zero, so the two sets were equal if each side added each key at most once and removed only keys it
+    /// held (barring a check-hash collision, about <c>2^-64</c> a cell). Keys left at <c>+2</c> and
+    /// <c>−2</c> by breaking that rule (colliding keys added twice on opposite sides, for example) do not
+    /// cancel into an empty filter, except with a probability of about <c>2^-63</c> a cell.
     /// </summary>
     /// <remarks>This is an <c>O(CellCount)</c> scan.</remarks>
     public bool IsEmpty
@@ -246,10 +251,11 @@ public sealed class InvertibleBloomFilter
     /// <param name="key">The key to add. It should not already be in the filter.</param>
     /// <remarks>
     /// The filter cannot tell whether <paramref name="key"/> is already present. Adding it a second time
-    /// leaves its cells holding it twice, which does not decode on its own; after <see cref="Subtract"/>
-    /// only the net count is left, so a duplicate can decode as a key the other side lacks, or hide one of
-    /// the other side's keys so that it decodes on the wrong side. Deduplicate each side's keys before
-    /// adding them.
+    /// leaves its cells holding it twice, and after <see cref="Subtract"/> only the net count is left. If
+    /// the other side added it once, it nets <c>+1</c> and decodes as a key the other side lacks; if not,
+    /// it sits at <c>+2</c>, which makes <see cref="TryDecode"/> return <c>false</c> and
+    /// <see cref="IsEmpty"/> return <c>false</c> rather than hide one of the other side's keys.
+    /// Deduplicate each side's keys before adding them.
     /// </remarks>
     public void Add(ulong key) => Apply(key, 1);
 
@@ -258,9 +264,10 @@ public sealed class InvertibleBloomFilter
     /// <remarks>
     /// The filter cannot check that <paramref name="key"/> was added. Removing a key that was never
     /// added records it as a <em>negative</em> key, which <see cref="TryDecode"/> later reports among the
-    /// keys only the other side holds; if the other side holds it, the key's net count after
-    /// <see cref="Subtract"/> is <c>±2</c>, with the hazards of adding one twice (see <see cref="Add"/>).
-    /// Removing a key more times than it was added has those hazards too.
+    /// keys only the other side holds. If the other side holds it, the key's net count after
+    /// <see cref="Subtract"/> is <c>±2</c>, which makes <see cref="TryDecode"/> return <c>false</c> and
+    /// <see cref="IsEmpty"/> return <c>false</c>, as a key added twice does (see <see cref="Add"/>).
+    /// Removing a key more times than it was added does the same.
     /// </remarks>
     public void Remove(ulong key) => Apply(key, -1);
 
@@ -293,7 +300,7 @@ public sealed class InvertibleBloomFilter
             Cell theirs = otherCells[i];
             cell.Count = unchecked(cell.Count - theirs.Count);
             cell.KeySum ^= theirs.KeySum;
-            cell.HashSum ^= theirs.HashSum;
+            cell.HashSum = unchecked(cell.HashSum - theirs.HashSum);
         }
     }
 
@@ -313,9 +320,10 @@ public sealed class InvertibleBloomFilter
     /// <c>true</c> if the whole content was listed; <c>false</c> if decoding stalled, in which case
     /// neither collection is modified. A failure usually means the difference is too large for
     /// <see cref="CellCount"/>; it also happens at the recommended size well under 1% of the time,
-    /// and when the filter was tampered with. A key whose net count is not -1, 0 or +1 (added twice to
-    /// one filter and not to the other, for example) usually makes decoding fail, but it can instead
-    /// hide another key, and decoding then returns <c>true</c> with a wrong list.
+    /// when the filter was tampered with, and when a key's net count is not −1, 0 or +1 (added twice to
+    /// one filter and not to the other, for example). Such a key cannot be listed, and because the
+    /// check-hash sum weighs each key by its count it cannot pass for another key either, except with a
+    /// probability of about <c>2^-63</c> a cell.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="onlyInThis"/> or <paramref name="onlyInOther"/> is <c>null</c>.
@@ -386,7 +394,8 @@ public sealed class InvertibleBloomFilter
     /// </exception>
     /// <remarks>
     /// The format is a 20-byte header (a magic number and format version, the hash count, the cell
-    /// count and the seed) followed by 20 bytes a cell: the count, the key XOR and the check-hash XOR.
+    /// count and the seed) followed by 20 bytes a cell: the count, the key XOR and the check-hash sum
+    /// (each key's check hash times its count, modulo <c>2^64</c>).
     /// </remarks>
     public int WriteTo(Span<byte> destination)
     {
@@ -510,14 +519,14 @@ public sealed class InvertibleBloomFilter
             peeledCount++;
 
             ulong hash = RouteHash(key);
-            ulong check = CheckHash(key);
+            ulong weighted = Weighted(CheckHash(key), sign);
             for (int j = 0; j < _hashCount; j++)
             {
                 int target = CellIndex(hash, j);
                 ref Cell touched = ref cells[target];
                 touched.Count = unchecked(touched.Count - sign);
                 touched.KeySum ^= key;
-                touched.HashSum ^= check;
+                touched.HashSum = unchecked(touched.HashSum - weighted);
 
                 if (!queued[target] && IsPure(touched, target))
                 {
@@ -536,9 +545,10 @@ public sealed class InvertibleBloomFilter
         return peeledCount;
     }
 
-    // A cell holds exactly one key when its count is ±1, its check-hash sum is that key's check hash,
-    // and that key routes to this cell in this cell's partition. The routing test rejects a tampered
-    // cell holding a key that belongs elsewhere, and divides the false-pure rate by the partition length.
+    // A cell holds exactly one key when its count is ±1, its check-hash sum is that key's check hash
+    // times that count, and that key routes to this cell in this cell's partition. The routing test
+    // rejects a tampered cell holding a key that belongs elsewhere, and divides the false-pure rate by
+    // the partition length.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsPure(in Cell cell, int index)
     {
@@ -546,7 +556,7 @@ public sealed class InvertibleBloomFilter
             return false;
 
         ulong key = cell.KeySum;
-        return cell.HashSum == CheckHash(key)
+        return cell.HashSum == Weighted(CheckHash(key), cell.Count)
             && CellIndex(RouteHash(key), index / _partitionLength) == index;
     }
 
@@ -554,16 +564,24 @@ public sealed class InvertibleBloomFilter
     private void Apply(ulong key, int delta)
     {
         ulong hash = RouteHash(key);
-        ulong check = CheckHash(key);
+        ulong weighted = Weighted(CheckHash(key), delta);
         Cell[] cells = _cells;
         for (int j = 0; j < _hashCount; j++)
         {
             ref Cell cell = ref cells[CellIndex(hash, j)];
             cell.Count = unchecked(cell.Count + delta);
             cell.KeySum ^= key;
-            cell.HashSum ^= check;
+            cell.HashSum = unchecked(cell.HashSum + weighted);
         }
     }
+
+    // A key's check hash weighted by a count of +1 or -1, modulo 2^64. A cell's check-hash sum is the sum
+    // of its keys' weighted check hashes, so a key at a net count of n contributes n times its check hash.
+    // An XOR would keep only n's parity: a key x at +2 would vanish from the sum, so beside a key y at -1
+    // the cell would read exactly like y alone at +1, and keys at +2 and -2 would cancel. Summed, x and y
+    // leave 2·c(x) − c(y), which equals c(y) only when c(x) ≡ c(y) (mod 2^63).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Weighted(ulong check, int sign) => sign > 0 ? check : unchecked(0 - check);
 
     // The cell of `hash` in partition `partition`: the top 32 bits of `hash` times a per-partition odd
     // constant (mod 2^64), reduced onto the partition by Lemire's multiply-shift. Each partition needs its own
@@ -593,7 +611,8 @@ public sealed class InvertibleBloomFilter
     private static ulong DeriveCheckSeed(ulong seed) => Mix64(seed + 0x9E3779B97F4A7C15UL);
 
     // The SplitMix64 finalizer applied after a golden-ratio increment: a bijection on 64 bits whose
-    // multiplications make it non-linear over XOR, which the check-hash test depends on.
+    // multiplications and shifts make it non-linear over both XOR (the key sum) and addition (the
+    // check-hash sum), which the check-hash test depends on.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong Mix64(ulong x)
     {

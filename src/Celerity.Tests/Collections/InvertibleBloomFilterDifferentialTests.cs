@@ -15,7 +15,9 @@ namespace Celerity.Tests.Collections;
 /// decode contract: a decode that succeeds lists exactly the oracle's two one-sided differences. A
 /// decode at the recommended size may fail by design (under 1% of the time), so failures are counted
 /// across the run and bounded rather than asserted absent, and a failure must leave both outputs
-/// untouched.
+/// untouched. The last property drops the set model for a signed-count map, so the decode contract
+/// is checked on misuse too: keys left at any net count, in tables small enough that keys share
+/// every cell.
 /// </para>
 /// </summary>
 public class InvertibleBloomFilterDifferentialTests
@@ -120,5 +122,46 @@ public class InvertibleBloomFilterDifferentialTests
         }, iter: 300);
 
         Assert.True(failures * 20 <= runs, $"{failures} of {runs} decodes failed");
+    }
+
+    [Fact]
+    public void AnyNetCounts_DecodeExactlyOrFail()
+    {
+        // Unclamped adds and removes over a narrow domain leave keys at any net count, misuse included (a key
+        // added twice, or removed more often than it was added), in tables down to one cell a partition, where
+        // every key shares every cell. Whatever the counts, the oracle is a signed-count map: IsEmpty holds
+        // exactly when every count is zero, and a decode that succeeds implies every count is -1, 0 or +1 and
+        // lists exactly the keys at +1 and -1. An XOR check sum broke both: a key at +2 sharing every cell with
+        // one at -1 read as that key at +1, and keys at +2 and -2 cancelled.
+        Gen.Select(
+            Gen.ULong[0, 40].Array[0, 60],
+            Gen.Bool.Array[60],
+            Gen.Int[InvertibleBloomFilter.MinHashCount, InvertibleBloomFilter.MaxHashCount],
+            Gen.Int[1, 12],
+            Gen.ULong).Sample((keys, adds, hashCount, partitionLength, seed) =>
+        {
+            var net = new Dictionary<ulong, int>();
+            var filter = new InvertibleBloomFilter(hashCount * partitionLength, hashCount, seed);
+            for (int i = 0; i < keys.Length; i++)
+            {
+                if (adds[i]) filter.Add(keys[i]); else filter.Remove(keys[i]);
+                net[keys[i]] = net.GetValueOrDefault(keys[i]) + (adds[i] ? 1 : -1);
+            }
+
+            Assert.Equal(net.Values.All(n => n == 0), filter.IsEmpty);
+
+            var plus = new List<ulong> { ulong.MaxValue };
+            var minus = new List<ulong> { ulong.MaxValue };
+            if (!filter.TryDecode(plus, minus))
+            {
+                Assert.Equal(new[] { ulong.MaxValue }, plus);
+                Assert.Equal(new[] { ulong.MaxValue }, minus);
+                return;
+            }
+
+            Assert.All(net.Values, n => Assert.InRange(n, -1, 1));
+            Assert.Equal(net.Where(p => p.Value == 1).Select(p => p.Key).Order(), plus.Skip(1).Order());
+            Assert.Equal(net.Where(p => p.Value == -1).Select(p => p.Key).Order(), minus.Skip(1).Order());
+        }, iter: 20_000);
     }
 }
