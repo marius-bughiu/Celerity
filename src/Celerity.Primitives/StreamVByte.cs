@@ -1,6 +1,5 @@
 using System;
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -466,7 +465,8 @@ public static class StreamVByte
             Unsafe.Add(ref dst, i) = x;
         }
 
-        Debug.Assert(d == total);
+        // d equals total unless the control bytes changed after the length check, in which case the values are
+        // unspecified but every read stayed inside source; the call still reports the length it validated.
         return total;
     }
 

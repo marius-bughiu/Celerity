@@ -557,6 +557,45 @@ public class StreamVByteTests
         }
     }
 
+    [Fact]
+    public async Task Decode_ShouldReturnTheValidatedLength_WhenTheControlBytesChangeWithinTheSource()
+    {
+        // The reverse of the race above: the source is long enough for both forms of the last group, so the
+        // decoder can consume more or fewer bytes than the length check validated without leaving the span. The
+        // call then returns the validated length with unspecified values. A Debug build used to assert that the
+        // two lengths agree, and a failed assertion terminates the process (#693 review).
+        uint[] wide = new uint[64];
+        wide.AsSpan().Fill(uint.MaxValue);
+        int length = StreamVByte.GetEncodedLength(wide);    // 16 control bytes and 64 four-byte values
+        int shorter = length - 12;                           // the last group as one-byte values
+        byte[] buffer = new byte[length];
+        StreamVByte.Encode(wide, buffer);
+        int[] validated = [length, shorter];
+        uint[] output = new uint[64];
+        using var stop = new CancellationTokenSource();
+        Task writer = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                buffer[15] = 0;
+                buffer[15] = 0xFF;
+            }
+        });
+
+        try
+        {
+            for (int call = 0; call < 100_000; call++)
+            {
+                Assert.Contains(StreamVByte.Decode(buffer, output), validated);
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await writer;
+        }
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────────────
 
     internal static void AssertRoundTrip(uint[] values)
