@@ -4327,13 +4327,14 @@ threads.
 using Celerity.Collections;
 
 // One filter per sorted segment of a log-structured store, kept in memory while the
-// segments stay on disk. Queries ask about ranges of up to 64 keys.
+// segments stay on disk. Queries ask about ranges of up to 64 values.
 var filter = new RangeFilter(segmentKeys, maxRangeLength: 64, falsePositiveRate: 0.01);
 
 IEnumerable<Record> Scan(ulong low, ulong high)
 {
-    // A false skips the segment's I/O and is always right; a true reads it, and about
-    // one time in a hundred finds nothing.
+    // A false skips the segment's I/O and is always right; a true reads it. Of the empty
+    // ranges, about one in a hundred also answers true (fewer if shorter than 64 values),
+    // and that read finds nothing.
     if (!filter.MayContainRange(low, high))
         return [];
     return ReadSegment(low, high);
