@@ -50,18 +50,20 @@ namespace Celerity.Collections;
 /// the other side holds it), which makes <see cref="TryDecode"/> return <c>false</c> and <see cref="IsEmpty"/>
 /// return <c>false</c>, except with a probability of about <c>2^-63</c> a cell: the check-hash sum weighs the key
 /// by its count, so it cannot pass for a single key or cancel another doubled key. The sums are modulo
-/// <c>2^64</c>, so higher powers of two weaken that bound. In general, when a cell's count and key sum fit a wrong
-/// reading (empty, or one key at <c>±1</c>), the check-hash sum lets it through with a probability of about
-/// <c>2^(r−64)</c>, where <c>2^r</c> is the largest power of two dividing every key's gap between its net count
-/// and the count that reading gives it. Keys at <c>+n</c> and <c>−n</c> that share every cell therefore cancel
-/// with <c>2^r</c> the largest power of two dividing <c>n</c> (keys at <c>±6</c> no more often than keys at
-/// <c>±2</c>), and a key at <c>+9</c> beside one at <c>−8</c> reads as the first key at <c>+1</c>, with gaps of
-/// <c>8</c>, about <c>2^-61</c> of the time. What no check can see is a misuse that leaves a key at <c>±1</c>:
-/// added twice on one side and once on the other, a key decodes as held only by the first side, and removed from a
-/// side that does not hold it (never added there, or removed once more than it was added) while the other side does
-/// not hold it either, as held only by the other side. Every key, <c>0</c> included, is an ordinary key. Counts wrap
-/// on overflow, which is harmless under the rule: the subtraction and the <c>±1</c> test are both exact modulo
-/// <c>2^32</c>, as the check-hash sums are modulo <c>2^64</c>.
+/// <c>2^64</c>, so counts divisible by a higher power of two weaken that bound. In general, when a cell's count
+/// and key sum fit a wrong reading (empty, or one key at <c>±1</c>), the check-hash sum lets it through with a
+/// probability of about <c>2^(r−64)</c>, where <c>2^r</c> is the largest power of two dividing every key's gap
+/// between its count in that cell when it is checked (its net count, unless a wrong peel has already changed it)
+/// and the count that reading gives it. Keys at <c>+n</c> and <c>−n</c> that share every cell therefore cancel,
+/// for even <c>n</c>, with <c>2^r</c> the largest power of two dividing <c>n</c> (keys at <c>±6</c> no more often
+/// than keys at <c>±2</c>); at odd <c>n</c> their key sum is never zero, so they never cancel. A key at <c>+9</c>
+/// beside one at <c>−8</c> reads as the first key at <c>+1</c>, with gaps of <c>8</c>, about <c>2^-61</c> of the
+/// time. What no check can see is a misuse that leaves a key at <c>±1</c>: added twice on one side and once on the
+/// other, a key decodes as held only by the first side, and removed from a side that does not hold it (never added
+/// there, or removed once more than it was added) while the other side does not hold it either, as held only by
+/// the other side. Every key, <c>0</c> included, is an ordinary key. Counts wrap on overflow, which is harmless
+/// under the rule: the subtraction and the <c>±1</c> test are both exact modulo <c>2^32</c>, as the check-hash
+/// sums are modulo <c>2^64</c>.
 /// </para>
 /// <para>
 /// Cell positions and check hashes come from a SplitMix64-style mix keyed by <see cref="Seed"/>. The
@@ -183,11 +185,14 @@ public sealed class InvertibleBloomFilter
 
     /// <summary>
     /// Gets a value indicating whether every cell is empty: nothing was added, or everything added was
-    /// removed or subtracted away. After <see cref="Subtract"/>, <c>true</c> means every key's net count is
-    /// zero, so the two sets were equal if each side added each key at most once and removed only keys it
-    /// held (barring a check-hash collision, about <c>2^-64</c> a cell). Keys left at <c>+2</c> and
-    /// <c>−2</c> by breaking that rule (colliding keys added twice on opposite sides, for example) do not
-    /// cancel into an empty filter, except with a probability of about <c>2^-63</c> a cell.
+    /// removed or subtracted away. After <see cref="Subtract"/>, <c>true</c> means every key's net
+    /// count is zero, so the two sets were equal if each side added each key at most once and removed
+    /// only keys it held (barring a check-hash collision, about <c>2^-64</c> a cell). Keys left at
+    /// <c>+2</c> and <c>−2</c> by breaking that rule (colliding keys added twice on opposite sides, for
+    /// example) do not cancel into an empty filter, except with a probability of about <c>2^-63</c> a
+    /// cell. Counts divisible by a higher power of two cancel more often: keys at <c>+4</c> and
+    /// <c>−4</c> that share every cell, about <c>2^-62</c> of the time. The remarks on
+    /// <see cref="InvertibleBloomFilter"/> give the general rule.
     /// </summary>
     /// <remarks>This is an <c>O(CellCount)</c> scan.</remarks>
     public bool IsEmpty
@@ -326,13 +331,14 @@ public sealed class InvertibleBloomFilter
     /// <returns>
     /// <c>true</c> if the whole content was listed; <c>false</c> if decoding stalled, in which case
     /// neither collection is modified. A failure usually means the difference is too large for
-    /// <see cref="CellCount"/>; it also happens at the recommended size well under 1% of the time,
-    /// when the filter was tampered with, and when a key's net count is not −1, 0 or +1 (added twice to
-    /// one filter and not to the other, for example). Because the check-hash sum weighs each key by its
+    /// <see cref="CellCount"/>; it also happens at the recommended size well under 1% of the time, when
+    /// the filter was tampered with, and when a key's net count is not −1, 0 or +1 (added twice to one
+    /// filter and not to the other, for example). Because the check-hash sum weighs each key by its
     /// count, decoding such a filter succeeds only on a check-hash collision: about <c>2^-63</c> a cell
-    /// for a key at <c>±2</c>; about <c>2^(r−64)</c> for keys at <c>+n</c> and <c>−n</c> that share every
-    /// cell, where <c>2^r</c> is the largest power of two dividing <c>n</c>; and about <c>2^-61</c> for a
-    /// key at <c>+9</c> beside one at <c>−8</c>, which is then listed at <c>+1</c>. The remarks on
+    /// for a key at <c>±2</c>; about <c>2^(r−64)</c> for keys at <c>+n</c> and <c>−n</c> that share
+    /// every cell, for even <c>n</c>, where <c>2^r</c> is the largest power of two dividing <c>n</c>
+    /// (at odd <c>n</c> their key sum rules it out); and about <c>2^-61</c> for a key at <c>+9</c>
+    /// beside one at <c>−8</c>, which is then listed at <c>+1</c>. The remarks on
     /// <see cref="InvertibleBloomFilter"/> give the general rule.
     /// </returns>
     /// <exception cref="ArgumentNullException">

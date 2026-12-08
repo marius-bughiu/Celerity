@@ -5920,7 +5920,9 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
 - `bool IsEmpty { get; }` — whether every cell is empty. After `Subtract`, `true` means every
   key's net count is zero, so the two sets were equal if each side adds each key at most once and
   removes only keys it holds. Keys left at `+2` and `−2` by breaking that rule do not cancel into
-  an empty filter, except with a probability of about `2^-63`. An `O(CellCount)` scan.
+  an empty filter, except with a probability of about `2^-63`. Counts divisible by a higher power
+  of two cancel more often: keys at `+4` and `−4` that share every cell, about `2^-62` of the
+  time (*Keys and seeds* below gives the general rule). An `O(CellCount)` scan.
 - `int CellCount`, `int HashCount`, `ulong Seed { get; }` — the shape both sides must share.
 - `int SerializedSize { get; }` — `HeaderSize + SerializedCellSize · CellCount` bytes.
 
@@ -5980,15 +5982,19 @@ that rule does depends on the net count it leaves:
   returns `false`, because the check-hash sum weighs each key by its count. A doubled key `x`
   that shares a cell with a key `y` at `−1` leaves `2·c(x) − c(y)` there, not the `c(y)` of `y`
   alone at `+1`; colliding keys doubled on opposite sides leave `2·(c(x) − c(y))`, not zero.
-  Either passes only if `c(x) ≡ c(y)` modulo `2^63`, about a `2^-63` event per cell. Higher
-  powers of two weaken that bound, because the sums are modulo `2^64`. When a cell's count and
-  key sum fit a wrong reading (empty, or one key at `±1`), the check-hash sum lets it through
-  with a probability of about `2^(r−64)`, where `2^r` is the largest power of two dividing every
-  key's gap between its net count and the count that reading gives it. So keys at `+n` and `−n`
-  that share every cell cancel whenever `c(x) ≡ c(y)` modulo `2^(64−r)`, with `2^r` the largest
-  power of two dividing `n`: keys at `±6` as rarely as keys at `±2`, keys at `±12` as often as
-  keys at `±4`. A key at `+9` beside one at `−8` leaves `9·c(x) − 8·c(y)`, which reads as `x`
-  alone at `+1` when `8·(c(x) − c(y)) ≡ 0`, about a `2^-61` event.
+  Either passes only if `c(x) ≡ c(y)` modulo `2^63`, about a `2^-63` event per cell. Counts
+  divisible by a higher power of two weaken that bound, because the sums are modulo `2^64`. When
+  a cell's count and key sum fit a wrong reading (empty, or one key at `±1`), the check-hash sum
+  lets it through with a probability of about `2^(r−64)`, where `2^r` is the largest power of two
+  dividing every key's gap between its count in that cell when it is checked (its net count,
+  unless a wrong peel has already changed it) and the count that reading gives it. So keys at
+  `+n` and `−n` that share every cell, for even `n`, cancel whenever `c(x) ≡ c(y)` modulo
+  `2^(64−r)`, with `2^r` the largest power of two dividing `n`: keys at `±6` as rarely as keys at
+  `±2`, keys at `±12` as often as keys at `±4`. At odd `n` their key sum `x ⊕ y` is never zero,
+  so they never cancel. A key at `+9` beside one at `−8` leaves `9·c(x) − 8·c(y)`, which reads as
+  `x` alone at `+1` when `8·(c(x) − c(y)) ≡ 0`, about a `2^-61` event. Peeling that `x` leaves
+  `x` at `+8` beside `y` at `−8` in the other cells they share, which then read as empty under
+  the same condition: gaps of `8`, not the `9` of `x`'s net count.
 - **A misuse that leaves a key at `±1` decodes by its net count.** No check can tell it from a
   real difference: a key added twice on one side and once on the other decodes as held by the
   first side only, and a key removed from a side that does not hold it, while the other side
