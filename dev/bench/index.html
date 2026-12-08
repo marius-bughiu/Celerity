@@ -769,6 +769,11 @@ function escapeHtml(s) {
     // pool. The reused-List-field arm carries its own op name (CollectReused) so it does not displace the
     // new-List series on the Collect card.
     { key: 'ValueListBuilder',    title: 'ValueListBuilder<int> (stack-then-pooled list)', vs: 'new List<int>()', ops: ['Collect', 'ToArray'], items: [16, 1000, 100000] },
+    // StreamVByte is a bulk integer codec (Celerity.Primitives), against the BCL's only varint: BinaryReader /
+    // BinaryWriter 7-bit (LEB128) over a MemoryStream. Encode / Decode use values of random byte width, DecodeSmall
+    // plain values below 200, and DecodeDelta a sorted sequence with small gaps. The span VarInt arms carry their own op names (EncodeVarInt,
+    // DecodeVarInt, DecodeDeltaVarInt) so they stay in the report without displacing the BCL series.
+    { key: 'StreamVByte',         title: 'StreamVByte (SIMD bulk integer codec)',    vs: 'BinaryReader / BinaryWriter 7-bit varint', ops: ['Decode', 'DecodeSmall', 'DecodeDelta', 'Encode'] },
     // The three Celerity.Statistics cards summarize a stream in bounded memory, and none of them has a
     // BCL counterpart — the baselines are the idioms that fill the gap, so the reference series are
     // List / Array / Linq rather than a type name.
@@ -813,7 +818,7 @@ function escapeHtml(s) {
   // Baseline (non-Celerity) type names, as they appear in the `<TypeName>_<Op>` benchmark method names.
   // 'Array' is the plain-array reference the FenwickTree benchmark measures against — the BCL has no
   // prefix-sum type, so a raw long[] is the honest baseline there.
-  var BCL_TYPES = new Set(['Dictionary', 'OrderedDictionary', 'HashSet', 'FrozenDictionary', 'FrozenSet', 'BitArray', 'LinkedList', 'PriorityQueue', 'Queue', 'Array', 'List', 'SortedDictionary', 'SortedList', 'SortedSet', 'Linq', 'String', 'StringBuilder', 'Regex', 'ImmutableList', 'ImmutableArray', 'ImmutableDictionary', 'ImmutableSortedDictionary', 'ImmutableSortedSet', 'ImmutableHashSet']);
+  var BCL_TYPES = new Set(['Dictionary', 'OrderedDictionary', 'HashSet', 'FrozenDictionary', 'FrozenSet', 'BitArray', 'LinkedList', 'PriorityQueue', 'Queue', 'Array', 'List', 'SortedDictionary', 'SortedList', 'SortedSet', 'Linq', 'String', 'StringBuilder', 'Regex', 'ImmutableList', 'ImmutableArray', 'ImmutableDictionary', 'ImmutableSortedDictionary', 'ImmutableSortedSet', 'ImmutableHashSet', 'BinaryReader', 'BinaryWriter']);
   var ITEM_COUNT_FOR_HEADLINE = 100000;
 
   var data = window.BENCHMARK_DATA;
