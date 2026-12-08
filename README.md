@@ -42,11 +42,11 @@ if (byName.TryGetValue("bob", out int id))
 | [Span-keyed string lookups](docs/collections.md#span-keyed-string-lookups) | `StringInternTable` |
 | [Sorted collections](docs/collections.md#sorted-ordered-collections) | `BTreeDictionary`, `BTreeSet`, `RankedSet`, `RankedDictionary`, `RankedMultiSet`, `FrozenSortedSet`, `FrozenSortedMap` |
 | [Range aggregates](docs/collections.md#range-aggregates) | `FenwickTree`, `SegmentTree`, `LazySegmentTree`, `SparseTable`, `AggregatingQueue`, `WaveletTree` |
-| [Spatial & interval indexes](docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `IntervalTree`, `RangeMap` |
+| [Spatial & interval indexes](docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `HnswIndex`, `IntervalTree`, `RangeMap` |
 | [Graphs](docs/collections.md#graphs) | `CompressedGraph`, `AncestryIndex` |
 | [Text](docs/collections.md#text) | `SuffixArray`, `AhoCorasick`, `EditDistanceIndex`, `Rope` |
 | [Timers](docs/collections.md#timers) | `TimerWheel` |
-| [Probabilistic & bit-level](docs/collections.md#probabilistic--bit-level) | `BloomFilter`, `CuckooFilter`, `XorFilter`, `BinaryFuseFilter`, `RangeFilter`, `MinimalPerfectHash`, `HyperLogLog`, `SlidingHyperLogLog`, `MinHashSketch`, `MinHashLshIndex`, `ThetaSketch`, `CountMinSketch`, `TopKSketch`, `BitSet`, `BitPackedArray`, `RankSelectBitVector`, `EliasFanoSequence` |
+| [Probabilistic & bit-level](docs/collections.md#probabilistic--bit-level) | `BloomFilter`, `CuckooFilter`, `XorFilter`, `BinaryFuseFilter`, `RangeFilter`, `MinimalPerfectHash`, `HyperLogLog`, `SlidingHyperLogLog`, `MinHashSketch`, `MinHashLshIndex`, `ThetaSketch`, `InvertibleBloomFilter`, `CountMinSketch`, `TopKSketch`, `BitSet`, `BitPackedArray`, `RankSelectBitVector`, `EliasFanoSequence`, `CompressedTimeSeries` |
 
 ## Choosing a collection
 
@@ -60,7 +60,7 @@ The [decision table](docs/choosing-a-collection.md) maps a workload to a type in
 |---|---|
 | [`Celerity.Collections`](https://www.nuget.org/packages/Celerity.Collections/) | the collections above |
 | [`Celerity.Hashing`](https://www.nuget.org/packages/Celerity.Hashing/) | `IHashProvider<T>`, the struct hashers, `HashQualityEvaluator` — [API](docs/api/hashing.md) |
-| [`Celerity.Primitives`](https://www.nuget.org/packages/Celerity.Primitives/) | `FastUtils`, struct PRNGs, `VarInt`, `FastGuid`, `SortedSpan`, `ValueListBuilder`, `MortonCurve` / `HilbertCurve` — [API](docs/api/utilities.md) |
+| [`Celerity.Primitives`](https://www.nuget.org/packages/Celerity.Primitives/) | `FastUtils`, struct PRNGs, `VarInt`, `StreamVByte`, `FastGuid`, `SortedSpan`, `ValueListBuilder`, `MortonCurve` / `HilbertCurve` — [API](docs/api/utilities.md) |
 | [`Celerity.Sorting`](https://www.nuget.org/packages/Celerity.Sorting/) | `RadixSort`, `CountingSort`, `PartialSort`, `StringSort`, `KWayMerge`, `StableSort` — [API](docs/api/sorting.md) |
 | [`Celerity.Statistics`](https://www.nuget.org/packages/Celerity.Statistics/) | `DDSketch`, `KllSketch`, `ReservoirSampler`, `WeightedReservoirSampler`, `RunningStatistics`, `RunningCovariance`, `RollingQuantile`, `AliasTable`, `DynamicWeightedSampler` — [API](docs/api/statistics.md) |
 

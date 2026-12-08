@@ -29,8 +29,8 @@ namespace Celerity.Collections;
 /// test suites.
 /// </description></item>
 /// <item><description>
-/// <b>There is no portable serialization format.</b> Celerity does not ship serializers, so this
-/// type cannot read or write the portable Roaring format — the Lucene / Druid / Spark posting-list
+/// <b>There is no portable serialization format.</b> Celerity ships no serializer for this type, so
+/// it cannot read or write the portable Roaring format — the Lucene / Druid / Spark posting-list
 /// interop that is the single most common reason to reach for Roaring is <em>not</em> available
 /// here. The type is deliberately named for what it is, a compressed integer set, and is worth using
 /// for its in-process memory and set-algebra behaviour alone.

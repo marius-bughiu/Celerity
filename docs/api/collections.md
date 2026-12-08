@@ -2791,7 +2791,7 @@ public sealed class CompressedIntSet : ISet<int>, IReadOnlySet<int>
 
 **Two caveats first, because they decide whether this type is for you.**
 
-1. **There is no portable serialization format.** Celerity does not ship serializers, so
+1. **There is no portable serialization format.** Celerity ships no serializer for this type, so
    `CompressedIntSet` cannot read or write the portable **Roaring** format. The Lucene / Druid /
    Spark posting-list interop that is the most common reason to reach for a Roaring bitmap is
    **not available here**. This is an in-process data structure, not an interop codec — which is
@@ -5800,6 +5800,251 @@ Console.WriteLine($"{pricingOnly.EstimateCardinality():F0} visited /pricing but 
 
 // Per-shard sketches merge into one.
 pricing.UnionWith(pricingFromOtherShard);
+```
+
+## InvertibleBloomFilter
+
+An **invertible Bloom filter** over 64-bit keys, for **set reconciliation**: two parties each
+summarize their set in a table sized for how much the sets *differ*, not for how large they
+are, and subtracting one table from the other lists every key that only one side holds.
+
+```csharp
+public sealed class InvertibleBloomFilter
+```
+
+Two replicas holding a million IDs each that differ by a hundred can find those hundred
+without either one sending its million. `HashSet<T>.SymmetricExceptWith` computes the same
+answer only once both sets are in one place, so one side ships `8 · n` bytes. This table ships
+about `30 · d + 660` bytes for a difference of `d` keys, whatever `n` is: 20 bytes a cell, and
+about `1.5 · d + 32` cells at the default four hashes. That is 980 bytes for 10 differing keys,
+3,700 for 100, and close to 30 bytes a key from a few hundred keys up.
+
+The contract:
+
+- **Sized for the difference.** Pick the cell count with `RecommendedCellCount(d)`. Both
+  sides must use the same cell count, hash count and seed.
+- **All or nothing.** `TryDecode` lists the whole difference or returns `false` and touches
+  neither output. While each side adds each key at most once and removes only keys it holds, it
+  does not return a partial or wrong list; a wrong answer then needs a cell holding several keys
+  to pass a 64-bit check-hash test, about a `2^-64` event per cell. A key added twice to one side,
+  or removed from a side that does not hold it, can make it succeed with a wrong list (see *Keys
+  and seeds* below).
+- **Failure means rebuild.** A difference larger than the table was sized for fails to
+  decode. Rebuild both sides at a larger size and retry.
+- **Keys only.** It stores no keys, so it cannot answer membership or enumerate its contents.
+  Keys are `ulong` because a cell XORs them together; reconcile richer items by their 64-bit
+  IDs or hashes.
+
+### How it works
+
+This is the structure of Eppstein, Goodrich, Uyeda &amp; Varghese, *"What's the Difference?
+Efficient Set Reconciliation without Prior Context"* (SIGCOMM 2011), a specialization of
+Goodrich &amp; Mitzenmacher's invertible Bloom lookup table. The table is split into
+`HashCount` equal partitions, and every key touches one cell in each. A cell holds a count,
+the XOR of the keys in it, and the XOR of those keys' 64-bit check hashes. `Add` increments
+the count and XORs the key and its check hash into each of its cells; `Remove` does the same
+with a decrement.
+
+A key present on both sides cancels out of every cell it touches when the filters are
+subtracted, so only the difference remains. Decoding *peels* it. A cell whose count is
+`±1`, whose check-hash sum is its key's check hash, and whose key routes to that cell holds
+exactly one key. That key is reported (`+1`: only in this filter, `−1`: only in the other)
+and removed from its other cells, which exposes more such cells. Decoding succeeds when every
+cell ends empty. A table past its *peeling threshold* stalls with cells that each hold
+several keys, and `TryDecode` reports the failure.
+
+Cell positions and check hashes come from a SplitMix64-style mix keyed by `Seed`. Each
+partition reduces the hash with its own multiplier, so two keys that share a cell in one
+partition are no more likely to share one in the next.
+
+### Constructors
+
+```csharp
+public InvertibleBloomFilter(int cellCount, int hashCount = 4, ulong seed = DefaultSeed)
+
+public InvertibleBloomFilter(
+    IEnumerable<ulong> keys,
+    int cellCount,
+    int hashCount = 4,
+    ulong seed = DefaultSeed)
+```
+
+The first overload creates an empty filter. The `IEnumerable<ulong>` overload adds every key
+of the source; each key should appear once.
+
+`cellCount` is rounded up to a multiple of `hashCount`, so `CellCount` can be up to
+`hashCount − 1` larger. It must be between `hashCount` and `MaxCellCount` (67,108,860, the
+largest multiple of every supported hash count below `2^26`). `hashCount` must be between
+`MinHashCount` (3) and `MaxHashCount` (5). `seed` must match on both sides.
+
+**Throws:**
+
+- `ArgumentOutOfRangeException` if `hashCount` or `cellCount` is out of range.
+- `ArgumentNullException` if `keys` is `null` (enumerable overload). This check beats the
+  shape validation.
+
+### Methods and properties
+
+- `void Add(ulong key)` — adds a key. The filter cannot tell whether it is already present;
+  adding a key twice leaves cells that will not decode on their own, and after `Subtract` a key
+  added twice on one side and once on the other decodes as held by the first side only. A doubled
+  key can also hide one of the other side's keys, which then decodes on the wrong side.
+- `void Remove(ulong key)` — removes a key. Removing a key that was never added records it as
+  a negative key, which `TryDecode` reports among the keys only the other side holds; if the
+  other side holds it, its net count is `±2`, with the hazards of a key added twice. Removing a
+  key more times than it was added has those hazards too.
+- `void Subtract(InvertibleBloomFilter other)` — subtracts `other` in place, cell by cell, so
+  this filter afterwards holds the difference: keys only this side added count `+1`, keys only
+  `other` added count `−1`, and shared keys cancel. `other` is left unchanged (unless it is
+  this filter, which empties it). Throws `ArgumentNullException` on `null` and
+  `ArgumentException` if the cell count, hash count or seed differ.
+- `bool TryDecode(ICollection<ulong> onlyInThis, ICollection<ulong> onlyInOther)` — lists every
+  key with a net count of `+1` into `onlyInThis` and of `−1` into `onlyInOther` (they may be
+  the same collection), or returns `false` and leaves both untouched. The filter itself is not
+  changed: decoding peels a copy rented from `ArrayPool<T>`. `O(CellCount + d · HashCount)`.
+  The keys are added in peel order, which is unspecified.
+- `static int RecommendedCellCount(int expectedDifference, int hashCount = 4)` — a cell count
+  at which a difference of that many keys decodes at least 99% of the time (see
+  [Sizing the table](#sizing-the-table)). Throws `ArgumentOutOfRangeException` for a negative difference, an
+  out-of-range hash count, or a result above `MaxCellCount`.
+- `int WriteTo(Span<byte> destination)` / `byte[] ToArray()` — serialize the filter (see
+  [Wire format](#wire-format)). `WriteTo` throws `ArgumentException` if `destination` is
+  shorter than `SerializedSize`, and returns the bytes written.
+- `static InvertibleBloomFilter ReadFrom(ReadOnlySpan<byte> source)` — reads a serialized
+  filter. Throws `ArgumentException` if `source` is not one: too short, an unknown magic
+  number or version, a hash count or cell count out of range or not a multiple of the hash
+  count, or a length that does not match the cell count.
+- `void Clear()` — empties every cell; keeps the shape and seed.
+- `bool IsEmpty { get; }` — whether every cell is empty. After `Subtract`, `true` means the
+  two sets were equal, provided each side adds each key at most once and removes only keys it
+  holds. An `O(CellCount)` scan.
+- `int CellCount`, `int HashCount`, `ulong Seed { get; }` — the shape both sides must share.
+- `int SerializedSize { get; }` — `HeaderSize + SerializedCellSize · CellCount` bytes.
+
+### Sizing the table
+
+A large difference decodes almost surely once the table passes the peeling threshold of its
+hash count: about `1.22 · d` cells for 3 hashes, `1.30 · d` for 4 and `1.43 · d` for 5. Small
+differences need a larger relative margin, most of all with 3 hashes, where two keys sharing
+all three cells is likeliest. `RecommendedCellCount` uses:
+
+| Hash count | Cells | Cells for `d = 100` | Worst measured failure rate |
+| --- | --- | ---: | ---: |
+| 3 | `ceil(2.5 · d) + 64` | 314 | 0.65% |
+| **4 (default)** | `ceil(1.5 · d) + 32` | **182** | 0.37% |
+| 5 | `ceil(1.7 · d) + 32` | 202 | 0.08% |
+
+The failure rates are the worst over 10,000 seeded trials per size (1,000 for `d` of 2,000
+and up), at every `d` in {1, 2, 3, 5, 8, 10, 16, 20, 32, 50, 64, 100, 128, 200, 300, 500,
+1,000, 2,000, 5,000, 10,000}. A sweep of every `d` from 1 to 10,000 at the default four hashes
+(20,000 trials per size up to 300, 4,000 up to 1,000 and at least 400 beyond) found no size
+below 99%: the worst was about 0.34% failure, at `d` of 20 to 35, which matches an ideal random
+hypergraph of that shape. Three and five hashes held 99% at every `d` up to 1,000 and every
+ninth `d` beyond. Four hashes needs the fewest cells for every difference above 1, which is why it is the
+default. When you do not know `d`, the difference in set sizes is a lower bound; past that, a
+failed decode is the signal to retry larger.
+
+### Wire format
+
+The type exists to be sent, so its bytes are a contract. All integers are little-endian:
+
+| Offset | Size | Field |
+| ---: | ---: | --- |
+| 0 | 4 | Magic `"IBF"` and format version `1` (`49 42 46 01`) |
+| 4 | 4 | Hash count |
+| 8 | 4 | Cell count |
+| 12 | 8 | Seed |
+| 20 | 20 per cell | Count (4), key XOR (8), check-hash XOR (8) |
+
+`ReadFrom` validates the shape, not the cells. A tampered or corrupted body reads back as a
+filter that fails to decode or, with crafted cells, decodes to keys that were never added; a
+crafted table that would make peeling cycle fails rather than hangs. Treat a filter from an
+untrusted peer as untrusted input.
+
+### Keys and seeds
+
+Every key, `0` and `ulong.MaxValue` included, is an ordinary key. The filter models a *set* but
+stores net counts, so deduplicate each side's keys before adding them, and remove only keys a
+side holds. A key added twice to one
+filter cannot decode on its own; after `Subtract`, only the difference in counts remains, so a
+key added twice on one side and once on the other decodes as held by the first side only. A
+doubled key adds `+2` to its cells' counts but nothing to their XOR sums, so a cell it shares
+with one of the other side's keys reads exactly like that key alone with the opposite sign:
+decoding can then succeed with the key on the wrong side and the doubled key missing, and
+`IsEmpty` can report equal sets when colliding keys are doubled on both sides. A key removed from
+a side that does not hold it (never added there, or removed once more than it was added) nets `−1`
+there: it decodes as held only by the other side, and if the other side does hold it, it nets `±2`
+after `Subtract`, with a doubled key's hazards. Counts are 32-bit and
+wrap on overflow, which is harmless, because the subtraction and the `±1` test are both exact
+modulo `2^32`.
+
+The default seed is a fixed constant, so anyone who can choose the keys can choose keys that
+collide in every partition; two such keys in the difference stall decoding. If an adversary
+picks the keys, agree on a random seed per reconciliation.
+
+### Performance
+
+Two sets of `ItemCount` random keys each that differ by 1% of the set (at least 10 keys), half
+on each side, against `HashSet<ulong>`. Local default-job run on an Apple M4. The CI series on
+the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) is the contract.
+
+| Operation | 1,000 keys (`d = 10`) | 100,000 keys (`d = 1,000`) |
+| --- | ---: | ---: |
+| Reconcile (both filters built, subtracted, decoded vs `HashSet` built from A, then `SymmetricExceptWith(B)`) | 10.3 µs vs 10.7 µs (1.04x) | 1,010 µs vs 2,820 µs (2.8x) |
+| Build one side (`Add` × n vs pre-sized `HashSet<ulong>.Add` × n) | 4.83 µs vs 2.13 µs (2.3x **slower**) | 484 µs vs 494 µs (level) |
+| Allocated per reconcile | 2.7 KB vs 21.7 KB | 88 KB vs 2,147 KB |
+| Bytes one side sends | 980 B vs 8,000 B for its keys | 30,660 B vs 800,000 B |
+
+The win the type exists for is the last row: bytes on the wire scale with the difference, not
+the sets. The reconcile arm charges the filter for *both* builds and `HashSet` for no transfer
+at all, so it measures only whether that win costs CPU. It does not. The likely reason (not
+profiled) is that at 100,000 keys each `Add` touches four cells of a 37 KB table that stays in
+cache, while the hash set's 2 MB of buckets and entries do not; at 1,000 keys both fit, and the
+hash set's one probe beats four cell updates.
+
+### Choosing it
+
+Reach for `InvertibleBloomFilter` when two parties hold **large, mostly equal sets** of IDs and
+need the **keys** they differ by, and moving bytes costs more than CPU: replica anti-entropy,
+offline or mobile sync, block or mempool sync, deduplicated backup.
+
+Use something else when:
+
+- both sets are already in one process: `HashSet<T>.SymmetricExceptWith` is exact, needs no
+  sizing and cannot fail (the filter's reconcile measured faster at 100,000 keys above, but only
+  with a difference it was sized for);
+- the sets differ in most of their keys: the filter is then as large as the key list, and the
+  key list is simpler;
+- you need only *how much* two sets overlap, not which keys differ:
+  [`MinHashSketch`](#minhashsketcht-thasher);
+- you need to test **membership** of one key: [`BloomFilter`](#bloomfiltert-thasher) or
+  [`XorFilter`](#xorfiltert-thasher).
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// Both sides agree on the shape: here, sized for up to 100 differing IDs.
+int cells = InvertibleBloomFilter.RecommendedCellCount(expectedDifference: 100);
+
+// On the replica: summarize its IDs and send the bytes (3,700 here, for any number of IDs).
+byte[] wire = new InvertibleBloomFilter(replicaIds, cells).ToArray();
+
+// On the primary: subtract the replica's filter from its own and decode.
+var primary = new InvertibleBloomFilter(primaryIds, cells);
+primary.Subtract(InvertibleBloomFilter.ReadFrom(wire));
+
+var replicaIsMissing = new List<ulong>();
+var replicaHasExtra = new List<ulong>();
+if (primary.TryDecode(replicaIsMissing, replicaHasExtra))
+{
+    // Ship replicaIsMissing to the replica; delete replicaHasExtra there.
+}
+else
+{
+    // More than ~100 IDs differ: rebuild both sides with RecommendedCellCount(200) and retry.
+}
 ```
 
 ## CountMinSketch&lt;T, THasher&gt;
@@ -10722,6 +10967,149 @@ features.TryGetBounds(out double minX, out double minY, out double maxX, out dou
 Console.WriteLine($"{minX}, {minY} .. {maxX}, {maxY}");                // -8.6, 49.9 .. 1.8, 60.9
 ```
 
+## HnswIndex&lt;TValue, TDistance&gt;
+
+```csharp
+public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
+    where TDistance : struct, IVectorDistance
+```
+
+An **approximate nearest-neighbour index** over fixed-length `float` vectors: embeddings for retrieval and RAG, recommendation candidates, image or audio fingerprints, near-duplicate rows. Given a query vector it returns the `k` stored vectors nearest to it, after looking at several hundred of them rather than all `n`.
+
+.NET has no nearest-neighbour index at any dimension. [`KdTree<TValue>`](#kdtreetvalue) and the other spatial types here index only the plane, and a space-partitioning tree stops pruning past a dozen or so dimensions anyway, because every query box then touches nearly every cell. So at 64 to 1,536 dimensions the alternative is the **exact scan**: measure every stored vector, keep the best `k`. That is `O(n · d)` a query, which is about half a millisecond at 100,000 64-dimensional vectors.
+
+### How it works
+
+The index is a **Hierarchical Navigable Small World** graph (Malkov & Yashunin, *IEEE TPAMI* 2018), the structure behind hnswlib, FAISS's `IndexHNSW`, pgvector and Lucene's vector search. Every vector is a node linked to up to `M` near neighbours (`2 · M` on the base layer). Each node also gets a random top layer, drawn so that each layer holds about `1 / M` of the one below it, which makes the upper layers a sparse express network over the dense base.
+
+A query walks greedily down from the top layer, moving to whichever neighbour is nearer, and then runs a best-first search of the base layer that keeps the `EfSearch` nearest nodes it has seen and stops once no unexplored node can beat them. Adding a vector runs the same search with `EfConstruction` as its width, then links the new node to a diverse subset of what it found: a candidate is skipped when it is nearer to an already chosen neighbour than to the new node, so the links point in different directions.
+
+The textbook heuristic can cut nodes off: re-selecting a full row can drop a node's every way in, after which no search, however wide, returns it. The randomized suites found that within minutes, on small `M` and on duplicate-heavy data, so the index adds three things:
+
+- **A spanning tree whose links are never dropped.** Each new node takes a base-layer parent — the nearest node its search found that has fewer than `M` children, or, if none has, the node added just before it — and the links between a node and its parent, in both directions, survive every re-selection. Every node can walk up to the root and back down, so the base layer is strongly connected.
+- **A full neighbour row loses exactly one link.** Re-selection tops the row back up with the nearest of the candidates the heuristic passed over, rather than shrinking it to its diverse core.
+- **Under `SquaredEuclideanDistance`, a duplicate never costs a node links.** A candidate at distance zero from a neighbour already chosen is the same point again and adds no direction, so the heuristic passes over it; a new node's row is topped up with those duplicates, but not with candidates rejected for pointing the same way, which measurably cost recall. `CosineDistance` and `DotProductDistance` can leave a vector a rounding error away from its own copy. A copy of a neighbour already chosen then counts as pointing the same way and is passed over, so a new node can get fewer links; a new node that is itself a copy sits exactly as far from its copies as they sit from each other, so it keeps them all and fills its row with them. On duplicate-heavy data, narrow searches lose a little recall. Reachability does not depend on this: the spanning tree provides it.
+
+### The answer is approximate
+
+A search can miss a true neighbour, and nothing reports when it did. The measure is **recall**: the fraction of the true `k` nearest that a search returns. On the benchmark's embedding-shaped data (64 dimensions, 100 Gaussian clusters, 100,000 vectors), over 4,800 distinct queries per width, recall@10 measured:
+
+| `EfSearch` | Recall@10 | Query time vs. the exact scan |
+| --- | --- | --- |
+| 16 | 0.857 | 44x faster |
+| 32 | 0.956 | 28x faster |
+| **64 (default)** | **0.992** | **16x faster** |
+| 128 | 0.999 | 10x faster |
+
+These are a development machine's Stopwatch figures, with every query timed once, so no width reruns queries the caches have already seen; the benchmark section below has BDN's. Raise `EfSearch` for recall, lower it for speed; it can be changed between queries and does not change the graph. A higher `M` or `EfConstruction` builds a better graph, more slowly and, for `M`, with more memory.
+
+Because the spanning tree keeps every node reachable, a search whose width covers the index — `EfSearch` at least `Count` — keeps every node it can reach, which is all of them, and so returns the **exact** answer (with ties broken arbitrarily). That is a scan with extra steps, not a mode to run in; it is what the randomized suites check on every build, and what over 200,000 generated indexes, duplicate-heavy ones included, confirmed during development. At practical widths the answer is approximate as described above. When the exact answer matters, scan.
+
+### The metric: `IVectorDistance`
+
+```csharp
+public interface IVectorDistance
+{
+    float Compute(ReadOnlySpan<float> x, ReadOnlySpan<float> y);
+}
+```
+
+The metric is a struct passed as a generic argument, the same rule as the hashers: the JIT specializes the index for it and inlines the distance into the search loop. A smaller result is nearer. Three ship, each computed with `Vector<float>`:
+
+| Metric | Computes | Use it for |
+| --- | --- | --- |
+| `SquaredEuclideanDistance` | `Σ (xᵢ − yᵢ)²` | Raw feature vectors and coordinates. The root is skipped, since it does not change which vector is nearest. |
+| `CosineDistance` | `1 − (x · y) / (‖x‖ ‖y‖)` | Vectors whose length means nothing. A zero vector is at distance `1` from everything, itself included; vectors so small that their component products underflow a `float` are recomputed in `double`, so they keep their direction. |
+| `DotProductDistance` | `1 − x · y` | Embeddings already normalised to unit length, where it equals the cosine distance without the two norms. |
+
+`DotProductDistance` on vectors that are *not* unit length still orders by inner product, but the result can be negative and the graph's neighbour selection assumes something close to a metric, so recall suffers; normalise first or use `CosineDistance`. Each metric throws `ArgumentException` when the two spans differ in length.
+
+### The result: `HnswMatch<TValue>`
+
+```csharp
+public readonly struct HnswMatch<TValue>
+{
+    public int Id { get; }         // the id Add returned
+    public float Distance { get; } // under the index's metric
+    public TValue Value { get; }
+}
+```
+
+### Constructor
+
+```csharp
+public HnswIndex(int dimension, int capacity = 0, int m = 16, int efConstruction = 200, ulong seed = DefaultSeed)
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `dimension` | Components per vector, `1` to `MaxDimension` (`2^20`). |
+| `capacity` | Vectors to allocate room for up front. |
+| `m` | Links per node on the upper layers; the base layer keeps `2 · m`. `MinM` (2) to `MaxM` (512); 12–48 is the usual range. |
+| `efConstruction` | The search width used while adding. At least 1; raised to `m` if lower. |
+| `seed` | Seeds the generator that draws each node's top layer, so a given seed and insertion order build the same graph on one machine and runtime configuration. Across them the graph can differ, because the distance kernels sum `Vector<float>` lanes, whose width depends on the hardware. |
+
+**Throws** `ArgumentOutOfRangeException` for a `dimension` or `m` out of range, an `efConstruction` below 1, or a `capacity` that is negative or more vectors than an index of this shape can address — checked before anything is allocated.
+
+### Methods and properties
+
+| Member | Description |
+| --- | --- |
+| `Add(vector, value)` | Copies the vector in, links it into the graph, and returns its **id**: `0` for the first vector and one more for each after. Costs a search of width `EfConstruction` per layer the node joins. |
+| `Search(query, destination)` | Writes the `destination.Length` nearest matches, nearest first, and returns how many it wrote. Searches with width `max(EfSearch, k)`. Allocation-free once its scratch buffers have grown to the largest search the workload makes: the frontier of nodes still to expand is not bounded by the width, so a query that explores more of the graph than any before can still grow them. |
+| `Search(query, count)` | The `count` nearest, as a new array. |
+| `GetVector(id)` | The stored components, as a span over the index's own storage, valid until the next `Add` or `Clear`. |
+| `this[id]` | The value stored with that vector. |
+| `EfSearch` | The query's search width (default 64). Settable, at least 1. |
+| `Count`, `Dimension`, `M`, `EfConstruction` | As constructed. |
+| `Clear()` | Removes every vector and reseeds the level generator, so re-adding the same vectors in order rebuilds the same graph. A no-op on an empty index, which leaves enumerators valid. |
+| `GetEnumerator()` | Struct enumerator over the values in id order; fails fast if the index is modified. |
+
+**Throws** `ArgumentException` when a vector or query has the wrong length, or a component that is `NaN`, infinite, or larger than `MaxMagnitude` (`1e15`) in magnitude. That bound keeps every squared distance, dot product and squared norm finite at the largest dimension, so no comparison is ever between two infinities. `ArgumentOutOfRangeException` for an id not handed out or a negative `count`. `InvalidOperationException` from `Add` once the index holds as many vectors as an index of this shape can address.
+
+### Append-only, and a query is a write
+
+There is no `Remove`. Deleting a node from an HNSW graph without eroding its connectivity has no good answer; the tombstone schemes other libraries ship skip deleted nodes at query time and let recall decay as they accumulate. If vectors must go, rebuild.
+
+The index is not thread-safe, and that includes reads: a search reuses the index's own heaps and visited marks, so **two concurrent searches with no writer still need a lock**. Per vector it holds `4 · Dimension` bytes of components, `4 · (2 · M + 1)` bytes of base-layer links, 18 bytes of bookkeeping (in a 64-bit process) and the value; about one node in `M` also holds upper-layer links. At 100,000 64-dimensional vectors that came to 1.6x the flat `float[]` the scan needs.
+
+### Choosing it
+
+Reach for `HnswIndex` when you hold **tens of thousands of vectors or more** and query them repeatedly: semantic search and RAG over embedded chunks, "more like this" recommendations, fingerprint and near-duplicate lookup. Pair it with `DotProductDistance` for normalised embeddings, which most embedding models emit.
+
+Do not reach for it when the set is **small** — at 1,000 vectors the exact scan is more than twice as fast, and exact — when **every answer must be exact**, when vectors are **deleted often**, or when the data is **two-dimensional**, where [`KdTree<TValue>`](#kdtreetvalue) answers exactly. For near-duplicate *sets* rather than vectors, see [`MinHashLshIndex`](#minhashlshindextkey-t-thasher).
+
+### The documented BCL-beating workload
+
+Against the exact scan with the same `Vector<float>` distance kernel and a sorted top-10 buffer (the honest hand-roll), 100 queries for the 10 nearest, on an Apple M4 under BenchmarkDotNet. Each invocation takes the next 100 of 16,000 distinct queries, so none replays a batch the caches and the branch predictor have already learned:
+
+| Vectors (64-d) | Exact scan | `HnswIndex` at `EfSearch` 64 | |
+| --- | --- | --- | --- |
+| 100,000 | 52.2 ms | 3.37 ms | **15.5x faster**, recall@10 ≈ 0.99 |
+| 1,000 | 0.69 ms | 1.58 ms | **2.3x slower** |
+
+Neither side allocates per query in this benchmark. Building costs about **64 µs a vector** at 100,000 (6.4 s, against 2.2 ms to copy the vectors into a flat array) and 38 µs a vector at 1,000, so the index pays for itself only across many queries.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// 384-dimensional sentence embeddings, already normalised to unit length.
+var index = new HnswIndex<string, DotProductDistance>(dimension: 384, capacity: chunks.Count);
+foreach (var (text, embedding) in chunks)
+    index.Add(embedding, text);
+
+// The 5 passages nearest a question, nearest first.
+foreach (HnswMatch<string> match in index.Search(Embed(question), 5))
+    Console.WriteLine($"{1 - match.Distance:F3}  {match.Value}"); // cosine similarity, passage
+
+// Allocation-free form for a hot path (reuse the buffer), and a wider search for higher recall.
+index.EfSearch = 128;
+var top = new HnswMatch<string>[10];
+int found = index.Search(Embed(question), top);
+```
+
 ## IntervalTree&lt;TKey, TValue, TComparer&gt;
 
 ```csharp
@@ -11609,7 +11997,7 @@ A **compressed sparse row (CSR) graph**: a build-once, immutable directed graph 
 
 .NET ships nothing for this. There is no graph, no adjacency list, no adjacency matrix and no traversal anywhere in `System.Collections`, so the idiom that fills the vacuum is `Dictionary<int, List<int>>` — or, once a developer notices the ids are dense, `List<int>[]`. Both are benchmarked. What they pay is a hash lookup per vertex visited (the dictionary form only), one `List<int>` object plus its backing array per vertex, and an indirection through both on the one loop a traversal actually runs.
 
-The two shipped types that sit next to graphs do not replace this and are not replaced by it. [`SparseSet`](#sparseset) is the **visited set** a traversal needs — its own documentation says so — which is bookkeeping, not the graph. [`DisjointSet<T>`](#disjointsett) answers *are these two connected* after a sequence of unions, which is a connectivity oracle: it cannot enumerate a vertex's neighbours, and it is undirected by construction.
+The shipped types that sit next to graphs do not replace this and are not replaced by it. [`SparseSet`](#sparseset) is the **visited set** a traversal needs — its own documentation says so — which is bookkeeping, not the graph. [`DisjointSet<T>`](#disjointsett) answers *are these two connected* after a sequence of unions, which is a connectivity oracle: it cannot enumerate a vertex's neighbours, and it is undirected by construction. [`AncestryIndex`](#ancestryindex) answers *is `a` above `b`* and the lowest common ancestor in `O(1)`, but only over a **rooted forest** given as a parent array: at most one parent per node, and no cycles.
 
 ### The entry type: `GraphEdge`
 
@@ -12924,6 +13312,221 @@ int record = offsets.CountLessThan(7_000_000_001) - 1;
 
 // How many records start inside the first gigabyte?
 int inFirstGiB = offsets.CountLessThan(1L << 30);
+```
+
+## CompressedTimeSeries
+
+```csharp
+public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
+public readonly struct TimeSeriesPoint   // (long Timestamp, double Value)
+```
+
+An **append-only**, compressed series of `(timestamp, value)` samples: a gauge or counter sampled
+every few seconds, a sensor feed, per-request latencies. Points go in with `Append(timestamp, value)`
+in non-decreasing timestamp order and come back out bit for bit, in order, through the enumerator or
+a time-range query (`GetRange(from, to)`). On metric-shaped data a point costs **5 to 20 bits**
+instead of the 128 a `List<(long, double)>` spends.
+
+### The gap it fills
+
+.NET has no compressed numeric sequence of any kind. Samples held in memory sit in a
+`List<(long, double)>`, a `List` of a struct, or two parallel arrays, at **16 bytes a point however
+regular the timestamps and however slowly the value moves**. Nothing else in this library covers the
+shape:
+
+- [`EliasFanoSequence`](#eliasfanosequence) compresses monotone `long`s, but it is build-once (no
+  append) and has no value channel.
+- [`BitPackedArray`](#bitpackedarray) sizes every value to the widest one and has no notion of a
+  `double`.
+- [`CompressedIntSet`](#compressedintset) and [`CompressedLongSet`](#compressedlongset) are sets: no
+  duplicates and no payload.
+
+Prometheus's TSDB and InfluxDB both compress float samples with the scheme this type builds on,
+Facebook's Gorilla encoding (Pelkonen et al., VLDB 2015).
+
+### When *not* to use this — read first
+
+- **Every read is a decode.** Walking the series costs several times what walking a `List<T>` does,
+  and there is **no random access by position**: `GetRange` finds a time window through the block
+  index, but the `i`-th point is reached only by decoding up to it. If the samples are read far more
+  than they are kept, or read by index, keep the list.
+- **The win depends on the data.** Regular timestamps, repeated values, integers and short decimals
+  compress well. A value that jumps to an unrelated number every sample (random noise, a hash) costs
+  about as much as the raw eight bytes, slightly more with the header. `BitsPerPoint` reports what a
+  given series achieved.
+- **Append-only.** There is no insert, remove or in-place update, and timestamps must not go
+  backwards. `Clear` empties it.
+
+### Measured
+
+Compression on 100,000 points with millisecond timestamps at a 1,000 ms interval (one sample in ten
+jittered by up to 5 ms), after `TrimExcess`. `List` is 16 bytes a point.
+
+| Value shape | Bits a point | vs the `List` |
+| --- | --- | --- |
+| A tenths gauge that moves on 10% of samples | 5.3 | **24.1× smaller** |
+| An integer gauge that moves on half the samples | 7.5 | **17.1× smaller** |
+| A tenths gauge that moves on half the samples (the benchmark's data) | 9.7 | **13.2× smaller** |
+| A two-decimal price that moves by a cent on two samples in three | 11.2 | **11.5× smaller** |
+| A counter that grows by 0–50 every sample | 18.5 | **6.9× smaller** |
+| A two-decimal sine that changes every sample | 19.4 | **6.6× smaller** |
+| Uniformly random doubles | 61.4 | 2.1× smaller (timestamps only) |
+
+The benchmark's row is one draw of its generator (seed 42). Thirty other draws land between 9.6 and
+10.6 bits a point, 12.1× to 13.3× smaller.
+
+Timing, BenchmarkDotNet default job, .NET 10, Apple Silicon (M4), `CompressedTimeSeriesBenchmark`. The
+data is the tenths gauge that moves on half the samples. The baseline is a
+`List<TimeSeriesPoint>`: `List.Add` for `Append` (neither side pre-sized), a `foreach` for
+`Enumerate`, a binary search plus a walk for `Range`, sixteen windows each holding 1% of the
+points, and a full scan with the window as a filter for `RangeScan`, over the same windows.
+
+| Arm | `ItemCount` | `List<TimeSeriesPoint>` | `CompressedTimeSeries` | Ratio |
+| --- | --- | --- | --- | --- |
+| `Append` | 100,000 | 396.3 µs | 760.4 µs | 1.92× *slower* |
+| `Enumerate` | 100,000 | 65.2 µs | 873.1 µs | 13.4× *slower* |
+| `Range` | 100,000 | 9.28 µs | 146.9 µs | 15.8× *slower* |
+| `RangeScan` | 100,000 | 428.3 µs | 147.0 µs | **2.91× faster** |
+| `Append` | 1,024 | 2.16 µs | 6.04 µs | 2.80× *slower* |
+| `Enumerate` | 1,024 | 620.2 ns | 7.19 µs | 11.6× *slower* |
+| `Range` | 1,024 | 169.0 ns | 10.02 µs | 59.3× *slower* |
+| `RangeScan` | 1,024 | 4.64 µs | 10.03 µs | 2.16× *slower* |
+
+The `Range` and `RangeScan` rows come from a second run on the same machine. Each invocation takes
+the next sixteen of 512 windows drawn at setup. A window decodes from the start of its block, so at
+100,000 points the pool decodes every block of the series about six times before the windows
+repeat: the branch predictor sees the whole series' decode, as in `Enumerate`, rather than the
+roughly 20,000 points one replayed set of sixteen decodes. That replay let it learn the series'
+decode branches and made the series about a fifth faster. At 1,024 points every window decodes
+from one of the series' two blocks, so the decode repeats whatever the windows.
+
+A sequential pass decodes about 8.7 ns a point against the list's 0.65. Roughly a third of that is
+the decimal restore (a multiply, a round and a divide per changed value); the rest is the bit-level
+decode, whose branches follow the data, so a series whose values change at random mispredicts on
+about half its points.
+
+**Footprint is the number the type exists for, and the timing table does not show it.**
+`[MemoryDiagnoser]` reports bytes allocated during a run, not bytes a structure retains. On the
+benchmark's 100,000 points the series retains **121,312 bytes after `TrimExcess`, against the list's 1,600,000: 13.2× smaller**, or 9.7 bits a
+point against 128. Untrimmed, with the doubling arrays' spare capacity, it holds 135,168 bytes against
+the untrimmed list's 2,097,152 (15.5×). `Append`'s allocation column shows the growth garbage of each:
+271,041 B against 4,195,293 B.
+
+**`Range` is where the block index matters, and where it shows its limit.** The series
+binary-searches its block index and decodes from the last block that starts before the window, so a
+narrow window costs up to `PointsPerBlock` (512) decoded points before it, plus the first point after
+it, which ends the scan. The list's binary search lands on the window directly. A smaller
+`PointsPerBlock` narrows the gap, at a price beyond the 192 bits of header and index a block: each
+block also restarts the interval and the value window, so this data takes 12.2 bits a point in
+128-point blocks against 9.7 at 512. Against a full scan of the list,
+the `RangeScan` rows, the index is what wins at 100,000 points: the scan compares every point for
+each window, while the series starts decoding near it. At 1,024 points scanning the whole list
+costs less than decoding from the start of a block.
+
+The kill criteria filed with [#686](https://github.com/marius-bughiu/Celerity/issues/686) were:
+
+- retained memory at least **5×** smaller than `List<(long, double)>` on a slowly varying gauge at
+  100,000 points: **13.2×**, cleared. Plain Gorilla reached only **4.4×** on this tenths data, because
+  the binary noise of each decimal costs ~50 bits a changed value; decimal erasure is what cleared it;
+- `Append` within **4×** of `List.Add`: **1.92×** at 100,000 points and **2.80×** at 1,024, cleared;
+- a 1% `GetRange` faster than a full `List` scan with a filter at 100,000 points: **2.91×
+  faster**, cleared. The `RangeScan` arm measures that shape over the same windows: the list,
+  compared point by point and summing only the points inside each window, took 428.3 µs against
+  the series' 147.0 µs. At 1,024 points the scan wins, by 2.16×. Against the stronger baseline, a
+  binary search over the list (the `Range` arm), the series is **15.8× slower**.
+
+The issue made only the footprint criterion a ship blocker, because footprint is the type's case.
+
+These are local figures. The CI series on the dashboard is the contract.
+
+### How it works
+
+Points are grouped into blocks of `PointsPerBlock` (512 by default). A block opens with its first
+value stored raw; the series keeps its first timestamp and its bit offset in a block index, two
+`long`s a block. Every other point is written as a timestamp code followed by a value code, most
+significant bit first, into one growable `ulong[]` bit stream. Each block restarts the interval and
+the value window, so it decodes on its own; that restart, as well as the header and index, is what a
+block costs. Larger blocks pay for themselves only up to a few thousand points: a value window stays
+in use while later values fit it (below), and only a new block resets it, so one draw of the
+benchmark's generator took 16.5 bits a point in 16,384-point blocks against 10.0 at 512.
+
+**Timestamps** are stored as the *delta of the delta*: the change in the interval since the previous
+sample. A perfectly regular interval is `0`, written as a single bit; otherwise a prefix picks a
+bucket of 7, 9, 12, 32 or 64 payload bits (`10`, `110`, `1110`, `11110`, `11111`). Two's-complement
+arithmetic carries it through intervals wider than `long.MaxValue`, so any non-decreasing sequence of
+`long`s round-trips.
+
+**Values** are XORed with the previous stored value. An unchanged value is one bit. A changed one
+pays a bit to say so and a bit for its storage mode (below), then stores only the run of bits that
+differ, as Gorilla does: reusing the previous run's position costs one more bit of header, describing
+a new run costs twelve. A run is reused whenever the new bits fit inside it, however much wider it is.
+
+**Decimal erasure.** A decimal like `50.3` is not exact in binary (it is
+`50.29999999999999715…`), so the low mantissa bits of consecutive decimals differ almost at random,
+and plain XOR compression pays for that noise on every changed sample. Following Elf (Li et al.,
+ICDE 2023), each value is checked for the smallest number of decimal places `d` at which it rounds
+back to itself, and the mantissa bits worth less than a quarter of one unit in the `d`-th place are
+cleared before the XOR. The decoder restores the value as `Math.Round(stored * 10^d) / 10^d`. An
+erasure is kept only if that restore reproduces every bit of the original, so a value the arithmetic
+cannot round-trip is stored as is and **nothing is ever lost**: `NaN` payloads, `-0.0`, infinities and
+subnormals come back exactly. The decimal mode is sticky: a series of tenths stays in "one decimal
+place" and pays one bit for it; switching costs six.
+
+### Constructors
+
+```csharp
+public CompressedTimeSeries()
+public CompressedTimeSeries(int pointsPerBlock)
+```
+
+The parameterless form uses `DefaultPointsPerBlock` (512). `pointsPerBlock` below 1 throws
+`ArgumentOutOfRangeException`. Neither allocates; the arrays grow on the first append.
+
+### Methods and properties
+
+| Member | Description |
+| --- | --- |
+| `void Append(long timestamp, double value)` | Appends a sample, amortized `O(1)`. `timestamp` must be at least the last one appended (equal is allowed), or `ArgumentOutOfRangeException` is thrown and nothing changes. A point the bit stream cannot reserve room for without passing `Array.MaxLength` words, about 16 GiB of encoded points, throws `InvalidOperationException`, and one past `int.MaxValue` points throws `OverflowException`, again with nothing changed. |
+| `int Count { get; }` | The number of points. |
+| `int PointsPerBlock { get; }` | How many points share a block. |
+| `double BitsPerPoint { get; }` | The average encoded size of a point: bit stream plus block index, without spare capacity. Compare against 128. `0` when empty. |
+| `long MemoryUsageInBytes { get; }` | The payload of the arrays held, spare capacity included, excluding CLR array headers, the same accounting `EliasFanoSequence.MemoryUsageInBytes` uses. |
+| `bool TryGetFirst(out TimeSeriesPoint point)` / `TryGetLast(...)` | The first or last point in `O(1)`, without decoding. `false` when empty. |
+| `RangeEnumerable GetRange(long fromInclusive, long toInclusive)` | The points with `fromInclusive <= Timestamp <= toInclusive`, in order, allocation-free: `O(log b + k + PointsPerBlock)` for `b` blocks and `k` points returned. An inverted range yields nothing. The block search runs when enumeration starts, so a range taken before further appends sees them. |
+| `Enumerator GetEnumerator()` | Decodes every point in order, allocation-free. |
+| `void Clear()` | Removes every point and keeps the arrays. The next append may use any timestamp. A clear of an empty series changes nothing and leaves enumerators valid. |
+| `void TrimExcess()` | Shrinks the arrays to what the points use, plus one zero word the decoder reads past the last bit. Does not invalidate enumerators. |
+
+`TimeSeriesPoint` is a `readonly struct` with `Timestamp`, `Value`, a constructor, `Deconstruct` and
+`ToString`. Enumerators fail fast: an `Append`, or a `Clear` that removes points, makes the next
+`MoveNext` or `Reset` throw `InvalidOperationException`. The type is not thread-safe.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// An hour of a per-second CPU gauge at 0.1% resolution, with millisecond timestamps.
+var cpu = new CompressedTimeSeries();
+for (int i = 0; i < 3_600; i++)
+    cpu.Append(start + i * 1_000L, ReadCpuPercent());
+
+cpu.TrimExcess();
+Console.WriteLine($"{cpu.Count} points in {cpu.MemoryUsageInBytes:N0} bytes " +
+                  $"({cpu.BitsPerPoint:F1} bits a point; a List would take {cpu.Count * 16:N0})");
+
+// The last five minutes, decoded from the block that holds them rather than from the front.
+double sum = 0;
+int samples = 0;
+foreach ((long timestamp, double percent) in cpu.GetRange(start + 3_300_000, long.MaxValue))
+{
+    sum += percent;
+    samples++;
+}
+
+Console.WriteLine($"5-minute average over {samples} samples: {sum / samples:F1}%");   // 300 samples
+
+cpu.TryGetLast(out TimeSeriesPoint latest);   // O(1), nothing decoded
 ```
 
 ## FrozenSortedSet&lt;T&gt;

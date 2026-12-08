@@ -32,10 +32,12 @@ namespace Celerity.Collections;
 /// <c>docs/api/collections.md</c>.
 /// </para>
 /// <para>
-/// The two shipped types that sit next to graphs do not replace this and are not replaced by it.
+/// The shipped types that sit next to graphs do not replace this and are not replaced by it.
 /// <see cref="SparseSet"/> is the <i>visited set</i> a traversal needs — bookkeeping, not the graph.
 /// <see cref="DisjointSet{T}"/> answers <i>are these two connected</i> after a sequence of unions, which is a
 /// connectivity oracle: it cannot enumerate a vertex's neighbours and is undirected by construction.
+/// <see cref="AncestryIndex"/> answers <i>is <c>a</c> above <c>b</c></i> and the lowest common ancestor in
+/// <c>O(1)</c>, but only over a rooted forest given as a parent array: at most one parent per node, and no cycles.
 /// </para>
 /// <para>
 /// <b>Layout.</b> <c>_offsets</c> holds <c>VertexCount + 1</c> entries, where vertex <c>v</c>'s targets occupy

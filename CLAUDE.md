@@ -14,7 +14,7 @@ The core family:
 
 - `Celerity/` — the `Celerity.Collections` package (assembly `Celerity.dll`): dictionaries, sets, frozen/perfect-hash collections, sketches.
 - `Celerity.Hashing/` — `IHashProvider<T>` and the struct hashers.
-- `Celerity.Primitives/` — `FastUtils`, struct PRNGs, `VarInt`, `SpanBits`, `FastGuid`, `SortedSpan`, `ValueListBuilder`.
+- `Celerity.Primitives/` — `FastUtils`, struct PRNGs, `VarInt`, `StreamVByte`, `SpanBits`, `FastGuid`, `SortedSpan`, `ValueListBuilder`.
 - `Celerity.Sorting/` — `RadixSort`, `CountingSort`, `PartialSort`, `StringSort`, `KWayMerge`, `StableSort`.
 - `Celerity.Statistics/` — `DDSketch`, `ReservoirSampler`, `WeightedReservoirSampler`, `RunningStatistics`, `RunningCovariance`, `RollingQuantile`, `AliasTable`, `DynamicWeightedSampler`, `KllSketch`.
 

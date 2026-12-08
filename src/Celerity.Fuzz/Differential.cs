@@ -87,6 +87,7 @@ internal static class Differential
         ("SpatialGrid", SpatialGridCase),
         ("TimerWheel", TimerWheelCase),
         ("RTree", RTreeCase),
+        ("HnswIndex", HnswIndexCase),
         ("IntervalTree", IntervalTreeCase),
         ("RangeMap", RangeMapCase),
         ("MinMaxHeap", MinMaxHeapCase),
@@ -100,9 +101,11 @@ internal static class Differential
         ("BTreeList", BTreeListCase),
         ("GapBuffer", GapBufferCase),
         ("SegmentedList", SegmentedListCase),
+        ("CompressedTimeSeries", CompressedTimeSeriesCase),
         ("SuccinctTrie", SuccinctTrieCase),
         ("SortedSpan", SortedSpanCase),
         ("ValueListBuilder", ValueListBuilderCase),
+        ("StreamVByte", StreamVByteCase),
         ("HyperLogLog", HyperLogLogCase),
         ("MinHashSketch", MinHashSketchCase),
         ("MinHashLshIndex", MinHashLshIndexCase),
@@ -114,6 +117,8 @@ internal static class Differential
         ("SlidingHyperLogLog", SlidingHyperLogLogCase),
         ("MinHashSketchMerge", MinHashSketchMergeCase),
         ("ThetaSketchMerge", ThetaSketchMergeCase),
+        ("InvertibleBloomFilter", InvertibleBloomFilterCase),
+        ("InvertibleBloomFilterWire", InvertibleBloomFilterWireCase),
         ("CountMinSketchMerge", CountMinSketchMergeCase),
         ("BloomFilterHash64", BloomFilterHash64Case),
         ("CuckooFilterHash64", CuckooFilterHash64Case),
@@ -3475,6 +3480,85 @@ internal static class Differential
         }
     }
 
+    // HnswIndex against the exact scan it approximates. The shape of every answer is exact: the right count,
+    // distinct ids, the metric's own distance, nearest first. With EfSearch as wide as the index a search keeps
+    // every node it reaches, and the index's spanning tree of never-dropped links keeps every node reachable,
+    // so the answer must be exact too: a missed neighbour means the graph has cut nodes off, the defect a
+    // neighbour-selection bug produces, and one that throws nothing.
+    // Values come off a coarse grid so duplicate vectors and tied distances are common; M and EfConstruction
+    // vary so row re-selection runs at several widths. The metric alternates between squared Euclidean and
+    // cosine, the two whose answers do not need normalised input.
+    private static void HnswIndexCase(Random rng)
+    {
+        int count = rng.Next(0, 300);
+        int dimension = rng.Next(1, 24);
+        int m = rng.Next(HnswIndex<int, SquaredEuclideanDistance>.MinM, 13);
+        int efConstruction = rng.Next(1, 100);
+        int grid = rng.Next(2, 500);
+        ulong seed = (ulong)rng.NextInt64();
+
+        var vectors = new float[count][];
+        for (int i = 0; i < count; i++)
+            vectors[i] = HnswVector(rng, dimension, grid);
+
+        // Cosine on a coarse grid in one or two dimensions makes most vectors scaled copies of a few directions,
+        // the duplicate-heavy shape that splits an HNSW graph without the spanning tree; it is kept on purpose.
+        if (rng.Next(2) == 0)
+            HnswIndexAgainstScan<SquaredEuclideanDistance>(rng, vectors, dimension, m, efConstruction, seed, grid);
+        else
+            HnswIndexAgainstScan<CosineDistance>(rng, vectors, dimension, m, efConstruction, seed, grid);
+    }
+
+    private static void HnswIndexAgainstScan<TDistance>(
+        Random rng, float[][] vectors, int dimension, int m, int efConstruction, ulong seed, int grid)
+        where TDistance : struct, IVectorDistance
+    {
+        var sut = new HnswIndex<int, TDistance>(dimension, rng.Next(0, 3) * vectors.Length / 2, m, efConstruction, seed);
+        for (int i = 0; i < vectors.Length; i++)
+            Check(sut.Add(vectors[i], i) == i, "HnswIndex Add returned a non-dense id");
+        Check(sut.Count == vectors.Length, "HnswIndex Count disagreed");
+        sut.EfSearch = Math.Max(1, vectors.Length);
+
+        int asked = 0;
+        int hits = 0;
+        for (int q = 0; q < 10; q++)
+        {
+            float[] query = HnswVector(rng, dimension, grid);
+            int k = 1 + rng.Next(16);
+            HnswMatch<int>[] found = sut.Search(query, k);
+            float[] exact = vectors.Select(v => default(TDistance).Compute(query, v)).OrderBy(d => d).Take(k).ToArray();
+
+            Check(found.Length == exact.Length, "HnswIndex Search returned the wrong count");
+            Check(found.Select(x => x.Id).Distinct().Count() == found.Length, "HnswIndex Search repeated an id");
+            for (int i = 0; i < found.Length; i++)
+            {
+                Check(found[i].Value == found[i].Id, "HnswIndex Search paired an id with the wrong value");
+                Check(found[i].Distance == default(TDistance).Compute(query, sut.GetVector(found[i].Id)),
+                    "HnswIndex Search reported a distance the metric does not give");
+                Check(i == 0 || found[i - 1].Distance <= found[i].Distance, "HnswIndex Search is not nearest first");
+            }
+
+            asked += exact.Length;
+            if (exact.Length > 0)
+            {
+                // Ties at the k-th distance count only up to how many the exact answer holds there.
+                float kth = exact[^1];
+                hits += found.Count(x => x.Distance < kth)
+                    + Math.Min(found.Count(x => x.Distance == kth), exact.Count(d => d == kth));
+            }
+        }
+
+        Check(hits == asked, $"HnswIndex recall {hits}/{asked} with a search as wide as the index [{typeof(TDistance).Name} n={vectors.Length} d={dimension} m={m} efc={efConstruction} grid={grid}]");
+    }
+
+    private static float[] HnswVector(Random rng, int dimension, int grid)
+    {
+        var vector = new float[dimension];
+        for (int j = 0; j < dimension; j++)
+            vector[j] = rng.Next(grid) / (float)grid;
+        return vector;
+    }
+
     // RTree against the brute-force scan a caller writes instead. Same failure mode as KdTree's case and the
     // same reason for an oracle that prunes nothing — a wrong prune loses a match silently rather than
     // throwing — but the surface under test is wider here, because an R-tree's node boxes are computed by the
@@ -4916,6 +5000,121 @@ internal static class Differential
         Check(expected.Count >= minimum, $"{label} is {actual.Depth} levels deep at only {expected.Count} elements");
     }
 
+    // ---- compressed time series ---------------------------------------------
+
+    // CompressedTimeSeries against the List<(long, double)> it compresses. Its correctness lives in the encoding:
+    // every delta-of-delta bucket, every value storage mode (unchanged, verbatim, erased at a decimal-place count,
+    // and the transitions between them), the XOR window being reused or replaced, and the block boundaries
+    // where the encoder resets. So the value stream mixes integers, short decimals at several scales, raw random
+    // bits (NaNs, infinities, subnormals) and repeats; the timestamp stream mixes regular intervals, jitter at
+    // each bucket's scale, repeats and the occasional jump across the long range; and the block size is drawn
+    // small enough that most cases cross many boundaries. Appends are interleaved with full and range
+    // enumerations, Clear (refilling from an arbitrary timestamp), and TrimExcess.
+    private static void CompressedTimeSeriesCase(Random rng)
+    {
+        int pointsPerBlock = rng.Next(0, 4) == 0 ? CompressedTimeSeries.DefaultPointsPerBlock : rng.Next(1, 40);
+        var sut = new CompressedTimeSeries(pointsPerBlock);
+        var oracle = new List<(long Timestamp, double Value)>();
+        long timestamp = rng.NextInt64(long.MinValue / 2, long.MaxValue / 2);
+        long interval = 1L << rng.Next(0, 34);
+        double walk = Math.Round(rng.NextDouble() * 1000, rng.Next(0, 6));
+        int operations = rng.Next(0, 3000);
+
+        for (int op = 0; op < operations; op++)
+        {
+            switch (rng.Next(0, 1000))
+            {
+                case < 940:
+                {
+                    if (oracle.Count > 0)
+                    {
+                        long step = rng.Next(0, 10) switch
+                        {
+                            0 => 0,
+                            1 => rng.NextInt64(0, 128),
+                            2 => interval + rng.NextInt64(-2048, 2049),
+                            3 => interval + rng.NextInt64(-(1L << 31), 1L << 31),
+                            4 when rng.Next(0, 50) == 0 => rng.NextInt64(0, long.MaxValue),
+                            _ => interval,
+                        };
+                        if (step < 0)
+                            step = 0;
+                        timestamp = timestamp > long.MaxValue - step ? long.MaxValue : timestamp + step; // step >= 0, so no overflow
+                    }
+
+                    double value = rng.Next(0, 10) switch
+                    {
+                        0 or 1 or 2 => walk,
+                        3 or 4 => walk = Math.Round(walk + (rng.NextDouble() - 0.5), rng.Next(0, 4)),
+                        5 => walk = Math.Round(walk + rng.Next(-5, 6), 0),
+                        6 => Math.Round(rng.NextDouble() * Math.Pow(10, rng.Next(-8, 16)), rng.Next(0, 15)),
+                        7 => BitConverter.Int64BitsToDouble(rng.NextInt64(long.MinValue, long.MaxValue)),
+                        8 => rng.Next(0, 6) switch
+                        {
+                            0 => double.NaN,
+                            1 => double.PositiveInfinity,
+                            2 => double.Epsilon * rng.Next(1, 1000),
+                            3 => -0.0,
+                            4 => 0.0,
+                            _ => double.MaxValue,
+                        },
+                        _ => -walk,
+                    };
+
+                    sut.Append(timestamp, value);
+                    oracle.Add((timestamp, value));
+                    break;
+                }
+                case < 960:
+                {
+                    if (oracle.Count == 0)
+                        break;
+                    long from = oracle[rng.Next(oracle.Count)].Timestamp + rng.Next(-1, 2);
+                    long to = oracle[rng.Next(oracle.Count)].Timestamp + rng.Next(-1, 2);
+                    if (rng.Next(0, 4) != 0 && from > to)
+                        (from, to) = (to, from);
+                    var expected = oracle.Where(p => p.Timestamp >= from && p.Timestamp <= to).ToList();
+                    CheckTimeSeries(sut.GetRange(from, to).ToList(), expected, $"CompressedTimeSeries range [{from}, {to}]");
+                    break;
+                }
+                case < 975:
+                    CheckTimeSeries(sut.ToList(), oracle, "CompressedTimeSeries enumeration");
+                    break;
+                case < 990:
+                    sut.TrimExcess();
+                    break;
+                default:
+                    sut.Clear();
+                    oracle.Clear();
+                    timestamp = rng.NextInt64(long.MinValue / 2, long.MaxValue / 2);
+                    break;
+            }
+
+            Check(sut.Count == oracle.Count, $"CompressedTimeSeries count {sut.Count} != {oracle.Count}");
+        }
+
+        CheckTimeSeries(sut.ToList(), oracle, "CompressedTimeSeries final");
+        Check(sut.TryGetFirst(out TimeSeriesPoint first) == oracle.Count > 0, "CompressedTimeSeries TryGetFirst result");
+        Check(sut.TryGetLast(out TimeSeriesPoint last) == oracle.Count > 0, "CompressedTimeSeries TryGetLast result");
+        if (oracle.Count > 0)
+        {
+            CheckTimeSeries([first], [oracle[0]], "CompressedTimeSeries first");
+            CheckTimeSeries([last], [oracle[^1]], "CompressedTimeSeries last");
+        }
+    }
+
+    private static void CheckTimeSeries(List<TimeSeriesPoint> actual, List<(long Timestamp, double Value)> expected, string label)
+    {
+        Check(actual.Count == expected.Count, $"{label}: {actual.Count} points, expected {expected.Count}");
+        for (int i = 0; i < expected.Count; i++)
+        {
+            Check(
+                actual[i].Timestamp == expected[i].Timestamp
+                    && BitConverter.DoubleToInt64Bits(actual[i].Value) == BitConverter.DoubleToInt64Bits(expected[i].Value),
+                $"{label}: point {i} is {actual[i]}, expected ({expected[i].Timestamp}, {expected[i].Value})");
+        }
+    }
+
     // ---- segmented list -----------------------------------------------------
 
     // SegmentedList against the List<int> it replaces. Its correctness lives at the segment boundaries: an
@@ -6017,6 +6216,66 @@ internal static class Differential
         Check(snapshot.Keys.SequenceEqual(sut.Keys), "SuccinctTrie snapshot keys disagreed");
     }
 
+    // ---- SIMD bulk integer codec ---------------------------------------------
+
+    // StreamVByte against a one-value-at-a-time reference encoder written from the format: control bytes, then
+    // each value (or its wrapping difference from the one before) in its shortest little-endian width. Widths
+    // are drawn per value, the destination is sized exactly half the time (the byte-at-a-time write path), and
+    // the decoder reads both the exact block and a buffer with junk after it, so both vector-loop exits run.
+    // A truncated block must throw before writing anything.
+    private static void StreamVByteCase(Random rng)
+    {
+        int count = rng.Next(0, 600);
+        var values = new uint[count];
+        for (int i = 0; i < count; i++)
+            values[i] = (uint)rng.NextInt64(0, 1L << 32) >> rng.Next(0, 32);
+
+        bool delta = rng.Next(2) == 0;
+        uint initial = delta ? (uint)rng.NextInt64(0, 1L << 32) : 0;
+
+        var control = new byte[(count + 3) / 4];
+        var data = new List<byte>();
+        uint previous = initial;
+        for (int i = 0; i < count; i++)
+        {
+            uint x = delta ? values[i] - previous : values[i];
+            previous = values[i];
+            int length = x < 1u << 8 ? 1 : x < 1u << 16 ? 2 : x < 1u << 24 ? 3 : 4;
+            control[i / 4] |= (byte)((length - 1) << (2 * (i % 4)));
+            for (int b = 0; b < length; b++)
+                data.Add((byte)(x >> (8 * b)));
+        }
+
+        byte[] expected = [.. control, .. data];
+        int junk = rng.Next(0, 24);
+        byte[] buffer = new byte[rng.Next(2) == 0 ? expected.Length : StreamVByte.GetMaxEncodedLength(count) + junk];
+        rng.NextBytes(buffer);
+
+        int written = delta ? StreamVByte.EncodeDelta(values, buffer, initial) : StreamVByte.Encode(values, buffer);
+        Check(written == expected.Length, "StreamVByte wrote the wrong number of bytes");
+        Check(buffer.AsSpan(0, written).SequenceEqual(expected), "StreamVByte bytes disagree with the reference encoder");
+        Check(StreamVByte.GetStreamLength(buffer, count) == written, "StreamVByte.GetStreamLength disagreed");
+
+        var decoded = new uint[count];
+        foreach (byte[] source in new[] { buffer, expected })
+        {
+            Array.Clear(decoded);
+            int read = delta ? StreamVByte.DecodeDelta(source, decoded, initial) : StreamVByte.Decode(source, decoded);
+            Check(read == written, "StreamVByte decode consumed the wrong number of bytes");
+            Check(decoded.AsSpan().SequenceEqual(values), "StreamVByte decode did not recover the values");
+        }
+
+        if (written > 0)
+        {
+            Array.Fill(decoded, 0xDEADBEEFu);
+            bool threw = false;
+            try { _ = StreamVByte.Decode(expected.AsSpan(0, rng.Next(0, written)), decoded); }
+            catch (ArgumentException) { threw = true; }
+            Check(threw, "StreamVByte accepted a truncated block");
+            Check(Array.TrueForAll(decoded, v => v == 0xDEADBEEFu), "StreamVByte wrote before rejecting a truncated block");
+        }
+    }
+
     // ---- sorted-span set algebra --------------------------------------------
 
     // SortedSpan is not a collection but the same differential shape applies: two sorted samples
@@ -6214,12 +6473,13 @@ internal static class Differential
 
     // ---- probabilistic merges (UnionWith) -----------------------------------
 
-    // The four probabilistic types each merge two equally-parameterised siblings with
-    // UnionWith. The merge is the least-exercised correctness path — it touches the raw
-    // bit/counter/register state directly rather than going through Add — so each case
-    // builds two independent filters from separate random streams, merges, and checks the
-    // type's defining invariant survives the merge: a merged filter must report everything
-    // either operand held, exactly as a single filter fed both streams would.
+    // The probabilistic types each merge two equally-parameterised siblings with UnionWith
+    // (ThetaSketch's pair may differ in precision). The merge is the least-exercised
+    // correctness path — it touches the raw bit/counter/register state directly rather than
+    // going through Add — so each case builds two independent filters from separate random
+    // streams, merges, and checks the type's defining invariant survives the merge: a merged
+    // Bloom filter, for example, must report everything either operand held, exactly as a
+    // single filter fed both streams would.
 
     // Bloom: merge is a bitwise OR, so the no-false-negative guarantee extends to the union —
     // every element added to either filter must still test present in the merged filter.
@@ -6438,6 +6698,92 @@ internal static class Differential
         Check(index.OrderBy(k => k).SequenceEqual(model.Keys.OrderBy(k => k)), "enumeration differs from the model");
     }
 
+    // InvertibleBloomFilter: two overlapping sets over a domain wide enough that their difference ranges
+    // from empty to hundreds of keys, a random hash count and seed, and a table sized anywhere from far too
+    // small to generous. Subtraction must equal the filter of the two one-sided differences byte for byte
+    // at every size; a decode must either list exactly the oracle's difference or fail and leave both
+    // outputs alone, and an empty difference must always decode.
+    private static void InvertibleBloomFilterCase(Random rng)
+    {
+        int domain = rng.Next(1, 2_000);
+        var inA = new HashSet<ulong>();
+        var inB = new HashSet<ulong>();
+        int ops = OrderedOpCount(rng);
+        for (int i = 0; i < ops; i++)
+        {
+            ulong k = (ulong)rng.Next(domain);
+            switch (rng.Next(3))
+            {
+                case 0: inA.Add(k); break;
+                case 1: inB.Add(k); break;
+                default: inA.Add(k); inB.Add(k); break;
+            }
+        }
+
+        var onlyInA = inA.Except(inB).ToList();
+        var onlyInB = inB.Except(inA).ToList();
+        int hashCount = rng.Next(InvertibleBloomFilter.MinHashCount, InvertibleBloomFilter.MaxHashCount + 1);
+        ulong seed = (ulong)rng.NextInt64();
+        int recommended = InvertibleBloomFilter.RecommendedCellCount(onlyInA.Count + onlyInB.Count, hashCount);
+        bool generous = rng.Next(2) == 0;
+        int cells = generous ? recommended * 2 : rng.Next(hashCount, recommended * 2);
+
+        var a = new InvertibleBloomFilter(inA, cells, hashCount, seed);
+        a.Subtract(new InvertibleBloomFilter(inB, cells, hashCount, seed));
+
+        var direct = new InvertibleBloomFilter(onlyInA, cells, hashCount, seed);
+        foreach (ulong k in onlyInB)
+            direct.Remove(k);
+        Check(a.ToArray().AsSpan().SequenceEqual(direct.ToArray()), "subtracted filter differs from the filter of the difference");
+        Check(a.IsEmpty == (onlyInA.Count + onlyInB.Count == 0), "IsEmpty disagrees with the oracle's difference");
+
+        var plus = new List<ulong> { ulong.MaxValue };
+        var minus = new List<ulong> { ulong.MaxValue };
+        if (!a.TryDecode(plus, minus))
+        {
+            Check(plus.Count == 1 && minus.Count == 1, "a failed decode modified its outputs");
+            Check(onlyInA.Count + onlyInB.Count > 0, "an empty difference failed to decode");
+            return;
+        }
+
+        Check(plus.Skip(1).Order().SequenceEqual(onlyInA.Order()), "decoded keys only in A differ from the oracle");
+        Check(minus.Skip(1).Order().SequenceEqual(onlyInB.Order()), "decoded keys only in B differ from the oracle");
+    }
+
+    // InvertibleBloomFilter's wire format: a round trip preserves every byte, and a body with random bytes
+    // flipped still reads (the reader validates the shape, not the cells) and decodes to an answer or a
+    // failure in bounded time. A tampered table can hold a cycle no honest filter produces, so this is
+    // the case that would hang if the peel bound regressed.
+    private static void InvertibleBloomFilterWireCase(Random rng)
+    {
+        int hashCount = rng.Next(InvertibleBloomFilter.MinHashCount, InvertibleBloomFilter.MaxHashCount + 1);
+        var filter = new InvertibleBloomFilter(rng.Next(hashCount, 64), hashCount, (ulong)rng.Next(4));
+        int ops = OpCount(rng);
+        for (int i = 0; i < ops; i++)
+        {
+            ulong k = (ulong)(Key(rng) - MinKey);
+            if (rng.Next(2) == 0) filter.Add(k); else filter.Remove(k);
+        }
+
+        byte[] bytes = filter.ToArray();
+        Check(InvertibleBloomFilter.ReadFrom(bytes).ToArray().AsSpan().SequenceEqual(bytes), "round trip changed the bytes");
+
+        int flips = rng.Next(0, 6);
+        for (int i = 0; i < flips; i++)
+        {
+            int at = rng.Next(InvertibleBloomFilter.HeaderSize, bytes.Length);
+            bytes[at] = rng.Next(3) == 0 ? (byte)0 : (byte)rng.Next(256);
+        }
+
+        var tampered = InvertibleBloomFilter.ReadFrom(bytes);
+        var plus = new List<ulong>();
+        var minus = new List<ulong>();
+        if (!tampered.TryDecode(plus, minus))
+            Check(plus.Count == 0 && minus.Count == 0, "a failed decode of a tampered filter modified its outputs");
+        else
+            Check(plus.Count + minus.Count <= tampered.CellCount, "a decode listed more keys than the table has cells");
+    }
+
     // MinHash: merge takes the per-register minimum, which is exactly the register state the
     // combined stream would have produced, so the merged sketch must compare as identical to one
     // built directly from the union.
@@ -6483,12 +6829,6 @@ internal static class Differential
             Check(a.EstimateCardinality() == union.Count, $"exact merge estimated {a.EstimateCardinality()}, not {union.Count}");
     }
 
-    // HyperLogLog: merge takes the per-register maximum, which is exactly the register state the
-    // combined stream would have produced, so the merged estimate must sit within the same small
-    // linear-counting slack of the exact union cardinality as a single estimator does. The tiny
-    // key domain (<= 33 distinct values) keeps the union deep in the linear-counting regime, and
-    // the collision-free Murmur3 hasher (as in the single-estimator case) keeps the estimate exact
-    // apart from the rare register collision that can undercount by a register.
     // SlidingHyperLogLog routes and estimates through HyperLogLog's own code, so its oracle is exact: for
     // every window, a HyperLogLog of the same precision fed only the in-window events must give the same
     // integer. Low precision forces register collisions, the narrow time range forces equal and
@@ -6529,6 +6869,12 @@ internal static class Differential
             "SlidingHyperLogLog: EstimateCardinality() differs from EstimateCardinality(long.MinValue)");
     }
 
+    // HyperLogLog: merge takes the per-register maximum, which is exactly the register state the
+    // combined stream would have produced, so the merged estimate must sit within the same small
+    // linear-counting slack of the exact union cardinality as a single estimator does. The tiny
+    // key domain (<= 33 distinct values) keeps the union deep in the linear-counting regime, and
+    // the collision-free Murmur3 hasher (as in the single-estimator case) keeps the estimate exact
+    // apart from the rare register collision that can undercount by a register.
     private static void HyperLogLogMergeCase(Random rng)
     {
         var a = new HyperLogLog<int, Int32Murmur3Hasher>();
