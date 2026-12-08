@@ -93,11 +93,12 @@ means keeping the stream, which is the one thing a stream will not let you do.
   at 100 outcomes, 8.7× at 10,000 and 12× at a million. It pays off after
   about `n / 10` draws, since the draws themselves are 3.9×, 7.9× and 11.5×
   faster than prefix sums plus `Array.BinarySearch`. The weights are fixed.
-- **`DynamicWeightedSampler` draws no faster than prefix sums** when nothing
-  changes: both are `log₂ n` dependent loads. The win is when
-  weights move: with an update before every draw it measured 11.9× faster than
-  the better `O(n)` hand-roll at 10,000 outcomes and 765× at a million, but
-  1.32× **slower** than a linear walk at 100 outcomes.
+- **`DynamicWeightedSampler` draws barely faster than prefix sums** when
+  nothing changes (1.10–1.29×): both are `log₂ n` dependent loads, and
+  `AliasTable` is the pick for fixed weights. The win is when
+  weights move: with an update before every draw it measured 11.5× faster than
+  the better `O(n)` hand-roll at 10,000 outcomes and 718× at a million, but
+  1.27× **slower** than a linear walk at 100 outcomes.
 - **`KllSketch` loses on short streams and on `Add`.** At 100,000 values a
   ingest-then-query is 2.2× faster than a sorted `List<T>`, and a p99 after
   every new value 5.5× faster than keeping the list sorted by insertion; at a

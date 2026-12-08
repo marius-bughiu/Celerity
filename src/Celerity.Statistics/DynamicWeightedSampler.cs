@@ -63,7 +63,8 @@ public sealed class DynamicWeightedSampler
     // A uniform double in [0, 1) is the top 53 bits of a 64-bit draw times 2^-53.
     private const double UnitScale = 1d / (1UL << 53);
 
-    // The smallest normal double, 2^-1022. Below it, products land on the subnormal grid of double.Epsilon steps.
+    // The smallest normal double, 2^-1022. At or below it, products land on the subnormal grid of double.Epsilon
+    // steps.
     private const double MinNormal = 2.2250738585072014e-308;
 
     // 2^600, exactly. Multiplying a subnormal by it is exact and lands well inside the normal range, and no node
@@ -291,8 +292,11 @@ public sealed class DynamicWeightedSampler
     /// </summary>
     public void Clear() => Array.Clear(_tree);
 
-    // The top 53 bits as a uniform in [0, 1), scaled by the total. For a normal total the product is below it:
-    // the largest unit value is 1 - 2^-53, which puts total times it at least half an ulp below total.
+    // The top 53 bits as a uniform in [0, 1), scaled by the total. Above the smallest normal double the product
+    // is below the total: the largest unit value is 1 - 2^-53, which puts total times it at least half an ulp
+    // below total, and the spacing below a normal total above 2^-1022 is still at most that ulp. At exactly
+    // 2^-1022 the spacing below is subnormal and the product ties back up to the total, so that value takes the
+    // lifted path too. The descent stays correct either way; this keeps the distribution exact.
     //
     // A subnormal total would put every target on the subnormal grid, rounding each to a multiple of
     // double.Epsilon and skewing a distribution whose weights are only a few such steps wide. That case descends
@@ -302,7 +306,7 @@ public sealed class DynamicWeightedSampler
     private static int Draw(double[] tree, int leafBase, double total, ulong random)
     {
         double unit = (long)(random >> 11) * UnitScale;
-        return total >= MinNormal
+        return total > MinNormal
             ? Descend<Unscaled>(tree, leafBase, unit * total)
             : Descend<Lifted>(tree, leafBase, unit * (total * Lift));
     }
@@ -321,17 +325,14 @@ public sealed class DynamicWeightedSampler
     // that sum subtracted. The reads are unchecked because node < leafBase keeps both children below
     // 2 * leafBase, the tree's length.
     //
-    // Why a zero weight is unreachable, with no guard. Invariant: on entering a node, 0 <= target < S, where
-    // S = fl(L + R) is the node's stored sum. It holds at the root (Draw and Select ensure target < total).
-    //  - Left: target < L, so the invariant holds for the left child, and L > 0 because target >= 0.
-    //  - Right: target >= L. If R were zero, S would equal L and target < L, so R > 0. The new target
-    //    fl(target - L) is >= 0, and it is < R: rounding to nearest is monotone and R is a double, so it could
-    //    only reach R if target - L were within half the spacing below R of it. If target < R that needs a
-    //    double strictly between R minus that spacing and R. If target >= R, then L lies within half a spacing
-    //    of target - R, and since the spacing above R is at least the spacing below it, L + R would round
-    //    to target or below, contradicting target < S.
-    // A node whose sum is zero is never entered, so the leaf reached has a positive weight. The differential
-    // tests and the fuzz target check this on every draw.
+    // Why a zero weight is unreachable. The walk only ever enters a child whose sum is positive:
+    //  - it goes left only when the left sum is positive, and target falls inside it or the right sum is zero;
+    //  - otherwise it goes right, which is positive because either the left sum is zero (and the node's sum is
+    //    not), or the right sum was tested positive.
+    // The root is positive whenever this is called, so by induction the leaf reached has a positive weight. The
+    // right-sum test is not redundant: a rounding tie can leave target exactly equal to a node's sum. Weights
+    // [3 * 2^-53, 0, 1.5] do it. The root sum 1.5 + 1.5 * 2^-52 ties and rounds up, and the largest target
+    // below it, minus the left sum, ties back to exactly 1.5. Without the test, that walk ends on a padding leaf.
     private static int Descend<TScale>(double[] tree, int leafBase, double target)
         where TScale : struct, IScale
     {
@@ -342,7 +343,7 @@ public sealed class DynamicWeightedSampler
         {
             nuint left = node << 1;
             double leftSum = TScale.Apply(Unsafe.Add(ref t, left));
-            if (target < leftSum)
+            if (leftSum > 0d && (target < leftSum || !(TScale.Apply(Unsafe.Add(ref t, left + 1)) > 0d)))
             {
                 node = left;
             }

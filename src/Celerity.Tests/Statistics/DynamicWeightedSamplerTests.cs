@@ -192,6 +192,43 @@ public class DynamicWeightedSamplerTests
     }
 
     [Fact]
+    public void Descent_ShouldStayOffAZeroSubtree_WhenARoundingTieLeavesTheTargetAtANodesSum()
+    {
+        // The root sum 1.5 + 1.5 * 2^-52 ties and rounds up to 1.5 + 2^-51. Its largest target below that,
+        // minus the left sum, ties back to exactly 1.5, the right subtree's whole sum, whose right child is
+        // the padding leaf 3. (Found in review of #696.)
+        var sampler = new DynamicWeightedSampler([3d / (1UL << 53), 0d, 1.5d]);
+
+        Assert.Equal(2, sampler.Select(Math.BitDecrement(sampler.TotalWeight)));
+
+        var top = new ScriptedRandom(ulong.MaxValue);
+        Assert.Equal(2, sampler.Sample(ref top));
+
+        var buffer = new int[2];
+        sampler.Sample(ref top, buffer);
+        Assert.Equal([2, 2], buffer);
+    }
+
+    [Fact]
+    public void Sample_ShouldStayInsideTheTotal_WhenTheTotalIsTheSmallestNormalDouble()
+    {
+        // (1 - 2^-53) * 2^-1022 ties back up to 2^-1022, because the spacing below it is subnormal.
+        // (Found in review of #696.)
+        const double SmallestNormal = 2.2250738585072014e-308;
+        var sampler = new DynamicWeightedSampler([SmallestNormal, 0d, 0d]);
+
+        var top = new ScriptedRandom(ulong.MaxValue);
+        Assert.Equal(0, sampler.Sample(ref top));
+
+        var buffer = new int[3];
+        sampler.Sample(ref top, buffer);
+        Assert.Equal([0, 0, 0], buffer);
+
+        DynamicWeightedSamplerOracle.AssertSweepMatchesWeights(
+            new DynamicWeightedSampler([SmallestNormal / 4d, SmallestNormal * 0.75d]), [1d, 3d]);
+    }
+
+    [Fact]
     public void Sample_ShouldStopDrawingAnOutcome_OnceItsWeightIsZero_AndResumeOnceItIsNot()
     {
         var sampler = new DynamicWeightedSampler([1d, 1d, 1d, 1d]);

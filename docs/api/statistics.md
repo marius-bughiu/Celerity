@@ -736,9 +736,9 @@ a weight array with a running total, walked linearly per draw. A local run (Appl
 
 | Outcomes | Update then draw (the workload) | Draw only, vs prefix sums | Update only, vs the linear scan's `O(1)` |
 |---|---|---|---|
-| 100 | **1.32× slower** than the linear scan (67 ns against 51) | 1.11× faster | 1.4× slower |
-| 10,000 | **11.9× faster** than the better hand-roll (118 ns against 1.4 µs) | 1.17× faster | 2.1× slower |
-| 1,000,000 | **765× faster** (172 ns against 131 µs) | 1.35× faster | 3.5× slower |
+| 100 | **1.27× slower** than the linear scan (71 ns against 56) | 1.10× faster | 1.3× slower |
+| 10,000 | **11.5× faster** than the better hand-roll (126 ns against 1.45 µs) | 1.16× faster | 2.0× slower |
+| 1,000,000 | **718× faster** (187 ns against 134 µs) | 1.29× faster | 3.6× slower |
 
 The issue set two bars before it was built: at least 10× at 10,000 outcomes, which it clears, and at
 least 2× at 100, which it **misses**. At 100 outcomes a linear walk is a few dozen predictable adds,
@@ -901,9 +901,9 @@ lose:
   sums are cheaper overall. The table is also fixed: changing a single weight means rebuilding it.
 - **`DynamicWeightedSampler` loses at 100 outcomes.** When every step updates a weight and draws,
   a linear walk over a hundred weights is cheaper than seven dependent tree levels: a local run
-  (Apple M4, .NET 10) measured it **1.32× slower** than that hand-roll, against the **2× faster** the
-  issue asked for. It is 11.9× faster at 10,000 and 765× at a million. Its update alone is always
-  slower than the linear scan's `O(1)` running-total adjustment (1.4–3.5×), which is the price of a
+  (Apple M4, .NET 10) measured it **1.27× slower** than that hand-roll, against the **2× faster** the
+  issue asked for. It is 11.5× faster at 10,000 and 718× at a million. Its update alone is always
+  slower than the linear scan's `O(1)` running-total adjustment (1.3–3.6×), which is the price of a
   total that cannot drift. When the weights never change, `AliasTable` draws faster.
 - **`KllSketch.Add` is 8–13× slower than a `List<T>` append.** Every few values it sorts and
   halves a level, and that is most of its cost. At a thousand values it also loses the queries:
