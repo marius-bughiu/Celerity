@@ -1289,6 +1289,7 @@ Timers thread through one flat entry array as intrusive lists, so there is no ob
 - `CuckooFilter<T, THasher>` — **probabilistic** membership that **supports deletion**: fingerprint buckets, **no false negatives**, tunable false-positive rate, ≤2 cache lines per lookup. The Bloom filter you can `Remove` from.
 - `XorFilter<T, THasher>` — **probabilistic** membership that is **build-once & immutable**: ~9.84 bits/element (smaller than a Bloom filter at the same rate), three probes + two XORs per lookup (branch-free). The smallest filter for a fixed set of fewer than about twenty thousand elements.
 - `BinaryFuseFilter<T, THasher>` — `XorFilter`'s **build-once successor**: the same 8-bit fingerprint and three-read lookup, with each element's slots in three consecutive segments, so a large set costs **~9.0 bits/element instead of ~9.84** (8% less at a million), and lookups ran about 1.34x faster than `XorFilter`'s. Below about twenty thousand elements it is the *larger* of the two, so pick `XorFilter` there.
+- `RangeFilter` — a **build-once range filter** over 64-bit keys: "may any key lie in `[a, b]`?" with **no false negatives** and a false-positive rate bounded for every query, including ranges that start right after a stored key. About `log2(L / ε) + 4` bits a key — ~16 at ranges of 64 values and 1%, **4× smaller than the sorted `ulong[]`** it stands in for — and exact when the keys sit close enough together. Queries cost 2–5× a binary search of that array. The point filters cannot answer a range at all.
 - `MinimalPerfectHash<T, THasher>` — a **build-once key → slot index that stores no keys**: each key of a fixed set gets its own index in `[0, n)` for about **3.7 bits per key**, against roughly 60 bytes per key for a `FrozenDictionary<TKey, int>` (130x less retained memory at a million string keys). It does not answer membership: a key outside the set gets `-1` or another key's index, so store the keys alongside when that matters. The trade is lookup time: 1.43x the frozen dictionary's at a million keys, 2.4x at 100,000 and 5.3x at 1,000. It builds 4–12x faster.
 - `BitSet` — dense, **exact** bit vector in 64-bit words: `O(n/64)` hardware popcount (`Count`) and SIMD bulk `And`/`Or`/`Xor`/`Not`. A faster, count-aware `BitArray`.
 - `BitPackedArray` — a **fixed-width packed integer array**: every element stored in exactly `w` bits (1 to 64), end to end in 64-bit words, with `O(1)` branch-free reads and in-place writes. A million 20-bit codes take **2.5 MB instead of an `int[]`'s 4 MB** (1.6× smaller); reads cost ~1.6–1.7× and writes ~2× the array's. Values wider than `w` are rejected, not truncated. .NET's only sub-byte storage is `BitArray` (one bit per element) and `BitVector32` (a few fields in one 32-bit integer).
@@ -1337,6 +1338,14 @@ Console.WriteLine(known.Contains("key-zzz")); // False (no false negatives)
 var blocked = new BinaryFuseFilter<string, StringXxHash3Hasher>(tenMillionUrls); // ~11 MB, read-only
 Console.WriteLine(blocked.Contains("https://bad.example/")); // True if listed (or a ~0.4% false positive)
 Console.WriteLine(blocked.BitsPerElement);                   // ≈ 9.0
+```
+
+`RangeFilter` is the filter for **range** questions over a fixed set of 64-bit keys: "does this sorted segment hold any key between 1,000 and 1,063?", asked before paying for the scan. Tune it with the longest range you will ask about (`L`) and the false-positive rate on a range that long (`ε`); shorter ranges do better, in proportion. It never returns a false negative, and when the keys are dense enough to store exactly it says so (`IsExact`) and answers every range exactly.
+
+```csharp
+var filter = new RangeFilter(segmentKeys, maxRangeLength: 64, falsePositiveRate: 0.01); // ~16 bits a key
+if (filter.MayContainRange(1_000, 1_063))
+    ScanSegment(1_000, 1_063);              // a false answer is always right; a true one is checked
 ```
 
 `MinimalPerfectHash` gives each key of a **fixed** set its own slot in `[0, n)` without storing the keys, so a dense value array can stand in for a dictionary at about half a byte of index per key. The catch is that a key outside the set still gets an answer (`-1` or another key's slot), so keep the keys at their slots and compare when non-members can be asked about.

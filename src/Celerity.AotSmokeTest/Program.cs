@@ -3003,6 +3003,29 @@ void Check(bool condition, string message)
     Check(fuse64.Contains(1) && fuse64.Contains(2) && fuse64.Contains(3), "BinaryFuseFilter with a 64-bit hasher");
 }
 
+// RangeFilter — build-once range filter over ulong keys, stored in an EliasFanoSequence. Exercise both modes
+// (hashed keys and exact distances), a range straddling a block boundary, the conservative answer for a range
+// longer than the tuned length, and the empty filter, so the AOT publish compiles the pooled build buffer and
+// every query path.
+{
+    ulong[] sparse = [3, 1UL << 40, 1UL << 50, ulong.MaxValue - 5];
+    var filter = new RangeFilter(sparse, 64, 0.01);
+    Check(!filter.IsExact && filter.Count == 4, "RangeFilter hashed mode");
+    bool noFalseNegatives = true;
+    foreach (ulong key in sparse)
+        noFalseNegatives &= filter.MayContain(key) && filter.MayContainRange(key - Math.Min(key, 40), key + Math.Min(ulong.MaxValue - key, 40));
+    Check(noFalseNegatives, "RangeFilter no false negatives");
+    Check(!filter.MayContainRange(0, 2), "RangeFilter below the smallest key");
+    Check(filter.MayContainRange(4, 1000), "RangeFilter long range is conservative");
+    Check(filter.BitsPerKey > 0 && filter.FalsePositiveRate == 0.01, "RangeFilter properties");
+
+    var exact = new RangeFilter(Enumerable.Range(0, 1000).Select(i => (ulong)i * 100).ToArray(), 64, 0.01);
+    Check(exact.IsExact && exact.MayContainRange(150, 250) && !exact.MayContainRange(101, 199), "RangeFilter exact mode");
+
+    var empty = new RangeFilter([], 64, 0.01);
+    Check(empty.Count == 0 && !empty.MayContainRange(0, ulong.MaxValue), "RangeFilter empty reports absent");
+}
+
 // MinimalPerfectHash — build-once key -> [0, n) bijection that stores no keys. Exercise the 32-bit and
 // 64-bit hasher paths, the sort-based duplicate fold, the exact table for keys sharing a full hash, the
 // null key that must never reach the string hasher, and the rank lookup across several levels.

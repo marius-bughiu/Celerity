@@ -490,6 +490,10 @@ function escapeHtml(s) {
     { key: 'CuckooFilter',        title: 'CuckooFilter<int, ...>',                   vs: 'HashSet<int>',          ops: ['Add', 'Contains', 'ContainsMissing', 'Remove'] },
     { key: 'XorFilter',           title: 'XorFilter<int, ...>',                      vs: 'HashSet<int>',          ops: ['Build', 'Contains', 'ContainsMissing'] },
     { key: 'BinaryFuseFilter',    title: 'BinaryFuseFilter<int, ...>',               vs: 'HashSet<int>',          ops: ['Build', 'Contains', 'ContainsMissing'] },
+    // RangeFilter answers "may any key lie in [a, b]?" against a sorted ulong[] and Array.BinarySearch, the
+    // exact answer at 64 bits a key. The filter is sold on footprint (~16 bits a key at L = 64, ε = 1%), which a
+    // timing card cannot show, so the cards are the price of that compression on each path.
+    { key: 'RangeFilter',         title: 'RangeFilter',                              vs: 'sorted ulong[] + BinarySearch', ops: ['MayContainRange', 'MayContainRangeHit', 'Build'] },
     // MinimalPerfectHash maps the same string key set onto [0, n) as a FrozenDictionary<string, int> does, but
     // stores no keys; its win is retained memory, which no timing card can show. VerifiedLookup adds the stored-key
     // comparison a caller needs when non-members can be asked about.

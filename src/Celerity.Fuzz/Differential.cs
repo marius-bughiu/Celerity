@@ -70,6 +70,7 @@ internal static class Differential
         ("CuckooFilter", CuckooFilterCase),
         ("XorFilter", XorFilterCase),
         ("BinaryFuseFilter", BinaryFuseFilterCase),
+        ("RangeFilter", RangeFilterCase),
         ("MinimalPerfectHash", MinimalPerfectHashCase),
         ("BitSet", BitSetCase),
         ("BitPackedArray", BitPackedArrayCase),
@@ -2736,6 +2737,50 @@ internal static class Differential
 
         Check(sut.ToArray().SequenceEqual(model), "BitPackedArray enumeration disagreed");
         Check(new BitPackedArray(model, bits).ToArray().SequenceEqual(model), "BitPackedArray rebuild disagreed");
+    }
+
+    // ---- Range filter ---------------------------------------------------------
+
+    // RangeFilter is immutable, so the randomization is in the build: a key count, a spread from a few values
+    // (the exact mode) to the whole 64-bit space, an origin that can wrap the keys past ulong.MaxValue, a block
+    // length and a rate up to 0.99 (a reduced universe barely wider than a block, where mapped keys and query
+    // runs wrap). Every probe is reconciled with a lower-bound search of the sorted keys: a key in range must
+    // always be reported, and an exact filter, or a range outside [min, max], must never report a false one.
+    private static void RangeFilterCase(Random rng)
+    {
+        int count = rng.Next(0, 400);
+        int spreadLog = rng.Next(0, 65);
+        ulong mask = spreadLog == 64 ? ulong.MaxValue : (1UL << spreadLog) - 1;
+        ulong origin = (ulong)rng.NextInt64() << 1 ^ (ulong)rng.Next(2);
+        ulong length = 1UL << rng.Next(0, 13);
+        double rate = 0.001 + rng.NextDouble() * 0.989;
+
+        var keys = new ulong[count];
+        for (int i = 0; i < count; i++)
+            keys[i] = unchecked(origin + ((((ulong)rng.NextInt64() << 1) ^ (ulong)rng.Next(2)) & mask));
+
+        var sut = new RangeFilter(keys, (long)length, rate, (ulong)rng.NextInt64());
+        ulong[] sorted = keys.Distinct().Order().ToArray();
+        Check(sut.Count == sorted.Length, "RangeFilter Count disagreed");
+
+        for (int trial = 0; trial < 300; trial++)
+        {
+            ulong low = trial % 2 == 0 && count > 0
+                ? unchecked(sorted[rng.Next(sorted.Length)] + (ulong)rng.NextInt64(-(long)length, (long)length + 1))
+                : unchecked(origin + ((((ulong)rng.NextInt64() << 1) ^ (ulong)rng.Next(2)) & mask));
+            ulong span = (ulong)rng.NextInt64(0, (long)length + 1);
+            ulong high = low > ulong.MaxValue - span ? ulong.MaxValue : low + span;
+
+            int index = Array.BinarySearch(sorted, low);
+            if (index < 0)
+                index = ~index;
+
+            bool expected = index < sorted.Length && sorted[index] <= high;
+            bool actual = sut.MayContainRange(low, high);
+            Check(!expected || actual, $"RangeFilter missed a key in [{low}, {high}]");
+            bool mustBeExact = sut.IsExact || sorted.Length == 0 || high < sorted[0] || low > sorted[^1];
+            Check(!mustBeExact || actual == expected, $"RangeFilter false positive on exact query [{low}, {high}]");
+        }
     }
 
     // ---- Elias-Fano sequence --------------------------------------------------

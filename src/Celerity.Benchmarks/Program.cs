@@ -50,6 +50,7 @@ internal class Program
         typeof(XorFilterBenchmark),
         typeof(BinaryFuseFilterBenchmark),
         typeof(MinimalPerfectHashBenchmark),
+        typeof(RangeFilterBenchmark),
         typeof(BitSetBenchmark),
         typeof(RankSelectBitVectorBenchmark),
         typeof(HyperLogLogBenchmark),
