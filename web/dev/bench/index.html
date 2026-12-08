@@ -489,6 +489,11 @@ function escapeHtml(s) {
     { key: 'BloomFilter',         title: 'BloomFilter<int, ...>',                    vs: 'HashSet<int>',          ops: ['Add', 'Contains', 'ContainsMissing'] },
     { key: 'CuckooFilter',        title: 'CuckooFilter<int, ...>',                   vs: 'HashSet<int>',          ops: ['Add', 'Contains', 'ContainsMissing', 'Remove'] },
     { key: 'XorFilter',           title: 'XorFilter<int, ...>',                      vs: 'HashSet<int>',          ops: ['Build', 'Contains', 'ContainsMissing'] },
+    { key: 'BinaryFuseFilter',    title: 'BinaryFuseFilter<int, ...>',               vs: 'HashSet<int>',          ops: ['Build', 'Contains', 'ContainsMissing'] },
+    // RangeFilter answers "may any key lie in [a, b]?" against a sorted ulong[] and Array.BinarySearch, the
+    // exact answer at 64 bits a key. The filter is sold on footprint (~16 bits a key at L = 64, ε = 1%), which a
+    // timing card cannot show, so the cards are the price of that compression on each path.
+    { key: 'RangeFilter',         title: 'RangeFilter',                              vs: 'sorted ulong[] + BinarySearch', ops: ['MayContainRange', 'MayContainRangeHit', 'Build'] },
     // MinimalPerfectHash maps the same string key set onto [0, n) as a FrozenDictionary<string, int> does, but
     // stores no keys; its win is retained memory, which no timing card can show. VerifiedLookup adds the stored-key
     // comparison a caller needs when non-members can be asked about.
@@ -506,6 +511,9 @@ function escapeHtml(s) {
     // MinHashLshIndex finds the near-duplicates of a set among ItemCount stored sketches. The baseline is the
     // scan MinHashSketch already offers: one EstimateJaccard per stored sketch. Items are stored sets here.
     { key: 'MinHashLshIndex',     title: 'MinHashLshIndex<TKey, T, ...>',            vs: 'List<MinHashSketch> scan', ops: ['Query'] },
+    // ThetaSketch counts distinct elements and, from two compact snapshots, the size of an intersection.
+    // Intersect is |A ∩ B| of two built sets: HashSet probes vs one merge pass over the sketches' sorted samples.
+    { key: 'ThetaSketch',         title: 'ThetaSketch<T, ...>',                      vs: 'HashSet<int>',          ops: ['Add', 'Intersect'] },
     { key: 'CountMinSketch',      title: 'CountMinSketch<T, ...>',                   vs: 'Dictionary<int, int>',  ops: ['Add', 'Estimate'] },
     { key: 'TopKSketch',          title: 'TopKSketch<T, ...>',                       vs: 'Dictionary<int, int>',  ops: ['Add', 'TopK'] },
     { key: 'LruCache',            title: 'LruCache<int, int, ...>',                  vs: 'Dictionary + LinkedList LRU', ops: ['Put', 'Get', 'GetMissing'] },
@@ -628,6 +636,11 @@ function escapeHtml(s) {
     // order, against which the traversal and the build both lose at 1k and win only narrowly at 100k, and only
     // the transpose stays decisive.
     { key: 'CompressedGraph',     title: 'CompressedGraph (CSR)',                    vs: 'Dictionary<int, List<int>>, or List<int>[] on the Array/Neighbors/Topological/Reverse cards', ops: ['Neighbors', 'Traverse', 'TraverseArray', 'TraverseTight', 'Topological', 'Reverse', 'ReverseTight', 'Build', 'BuildTight'] },
+    // AncestryIndex is the tree axis: the BCL has no tree type, so the baseline is an int[] of parents walked
+    // with a precomputed depth array (its best case). IsAncestor and Lca run on a shallow random recursive tree,
+    // where the walk is short and the margin smallest; DeepLca runs on a deep one, where the walk's cost grows
+    // with the tree. Build charges the baseline for its depth array.
+    { key: 'AncestryIndex',       title: 'AncestryIndex (rooted forest)',            vs: 'int[] parents walked with a precomputed depth array', ops: ['IsAncestor', 'Lca', 'DeepLca', 'Build'] },
     // SuffixArray is the text axis, where the BCL ships a scan and no index at all. Two baselines, and the
     // second is the one that matters: String_* is MemoryExtensions.IndexOf, which is O(n) per query however
     // many follow, while Dictionary_* on the CountIndexed card is the k-gram inverted index a caller writes
@@ -769,11 +782,15 @@ function escapeHtml(s) {
     // Welford against the LINQ two-pass. Expect a factor near one on Moments: the reason to prefer this
     // type is that the faster one-pass shortcut is numerically wrong, which a chart cannot show.
     { key: 'RunningStatistics',   title: 'RunningStatistics (Welford moments)',      vs: 'LINQ two-pass mean / variance', ops: ['Moments', 'Accumulate'] },
+    { key: 'RunningCovariance',   title: 'RunningCovariance (two-variable fit)',     vs: 'LINQ two-pass covariance / slope', ops: ['Fit', 'Accumulate'] },
     // Celerity.Ring. ItemCount is the node count. The baseline is the hand-rolled ring (a sorted uint[] of 160
     // virtual nodes per node and Array.BinarySearch) with the same key hash, so GetNode isolates the structure.
     // Churn (one node leaves and rejoins) is the cost Maglev pays for its one-load lookup, and it loses there:
     // the whole table is refilled whatever the node count. Charted so the trade stays visible.
-    { key: 'MaglevHash',          title: 'MaglevHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] }
+    { key: 'MaglevHash',          title: 'MaglevHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] },
+    // Same hand-rolled ring baseline as MaglevHash. GetNode is a few bucket steps (more when the anchor's capacity
+    // dwarfs the fleet, as at 10 nodes); Churn moves one bucket each way and copies the snapshot.
+    { key: 'AnchorHash',          title: 'AnchorHash<TNode, TKey, THasher>',         vs: 'sorted uint[] ring + Array.BinarySearch', ops: ['GetNode', 'Churn'], items: [10, 100, 1000] }
   ];
 
   // Baseline (non-Celerity) type names, as they appear in the `<TypeName>_<Op>` benchmark method names.
