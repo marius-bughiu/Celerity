@@ -285,6 +285,31 @@ public class DynamicWeightedSamplerTests
     }
 
     [Fact]
+    public void Select_StratifiedPositions_ShouldReachTheTopOfASubnormalTotal()
+    {
+        // The documented stratified batch scales (j + u) / k by the total. Multiplying j + u by total / k agrees
+        // exactly while total / k stays normal, but here total / 32 = 3.125 epsilon rounds to 3 epsilon, and the
+        // last segment's positions fall short of the top outcome's slice, [96, 100) epsilon.
+        var sampler = new DynamicWeightedSampler([96 * double.Epsilon, 4 * double.Epsilon]);
+        double total = sampler.TotalWeight;
+        Assert.Equal(100 * double.Epsilon, total);
+
+        Assert.Equal(1, sampler.Select(total * (31d / 32)));   // 96.875 epsilon rounds to 97: the top slice
+        Assert.Equal(0, sampler.Select(31d * (total / 32)));   // 31 times 3 epsilon is 93: still the first
+
+        // While total / k is normal, the two forms give the same position bit for bit.
+        var random = new Random(7);
+        const double Normal = 1234.5678;
+        for (int i = 0; i < 1_000; i++)
+        {
+            double offset = random.Next(32) + random.NextDouble();
+            Assert.Equal(
+                BitConverter.DoubleToInt64Bits(offset * (Normal / 32)),
+                BitConverter.DoubleToInt64Bits(Normal * (offset / 32)));
+        }
+    }
+
+    [Fact]
     public void Select_ShouldSkipZeroWeights()
     {
         var sampler = new DynamicWeightedSampler([0d, 1d, 0d, 0d, 2d, 0d]);

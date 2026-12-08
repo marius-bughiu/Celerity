@@ -684,8 +684,12 @@ routes[1] = 0d;
 `Select(position)` is the same descent with the position supplied rather than drawn: it returns the
 outcome whose slice of `[0, TotalWeight)` contains the position, with the slices laid end to end in
 index order. Prioritized experience replay uses it for **stratified** batches: split the total into `k`
-equal segments and select one uniform position in each. Clamp each position below `TotalWeight`:
-in floating point, `(j + u) * segment` can round up to the total itself for the last segment.
+equal segments and select one uniform position in each. Scale the fraction `(j + u) / k` by the total
+rather than multiplying `j + u` by `total / k`. The two agree exactly unless `total / k` falls below
+the smallest normal double, where it rounds onto the subnormal grid and shortchanges the outcomes at
+the top of the distribution. (A subnormal total puts every position on that grid; `Sample` draws
+from such a tree exactly.) Then clamp each position below `TotalWeight`: the product can round up to
+the total itself for the last segment.
 
 ```csharp
 // A stratified batch of k = 32 transitions, sampled by priority.
@@ -693,11 +697,10 @@ var priorities = new DynamicWeightedSampler(capacity);
 // ... priorities[slot] = Math.Pow(tdError + 1e-6, alpha) as transitions arrive and are re-scored ...
 
 double total = priorities.TotalWeight;
-double segment = total / 32;
 double last = Math.BitDecrement(total); // Select takes [0, TotalWeight): keep rounding off the end
 Span<int> batch = stackalloc int[32];
 for (int j = 0; j < batch.Length; j++)
-    batch[j] = priorities.Select(Math.Min((j + rng.NextDouble()) * segment, last));
+    batch[j] = priorities.Select(Math.Min(total * ((j + rng.NextDouble()) / batch.Length), last));
 ```
 
 `new DynamicWeightedSampler(count)` starts with every weight zero, which is the natural state for a
