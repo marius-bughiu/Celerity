@@ -4255,8 +4255,8 @@ void Check(bool condition, string message)
 }
 
 // StreamVByte (#692) — the SIMD bulk integer codec. Forces the Vector128.ShuffleNative decode loops (plain
-// and delta, whose prefix sum uses constant-index shuffles), the scalar loop that finishes every block, the
-// static shuffle-mask tables, and the truncated-source throw to compile under Native AOT.
+// and delta, whose prefix sum uses constant-index shuffles), the scalar loop that decodes whatever those
+// loops leave, the static shuffle-mask tables, and the truncated-source throw to compile under Native AOT.
 {
     var values = new uint[103];
     for (int i = 0; i < values.Length; i++) values[i] = (uint)(i * i * 7919);

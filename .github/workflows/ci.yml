@@ -54,7 +54,7 @@ jobs:
         run: dotnet test Celerity.Tests --no-build --configuration Release --filter "FullyQualifiedName~StringXxHash3HasherTests"
 
       # StreamVByte decodes on Vector128 and keeps a scalar loop for hosts without SIMD acceleration; that
-      # loop also finishes every block, but only this run sends whole blocks down it.
+      # loop also decodes whatever the vector loop leaves, but only this run sends every decode down it.
       - name: Test the StreamVByte scalar fallback
         env:
           DOTNET_EnableHWIntrinsic: 0

@@ -48,8 +48,9 @@ namespace Celerity.Primitives;
 /// <para>
 /// <b>Speed.</b> On hosts with <see cref="Vector128"/> acceleration (Arm64, and x64, where the shuffle is one PSHUFB from
 /// x86-64-v2 up and a call to a software shuffle below it, since .NET 10 accelerates Vector128 there too), decoding
-/// looks up a 16-byte shuffle mask by control byte and shuffles four values into place per step. Other hosts, and
-/// the last few values of every block, take a scalar loop that produces the same output.
+/// looks up a 16-byte shuffle mask by control byte and shuffles four values into place per step. Other hosts take
+/// a scalar loop that produces the same output, and so do the last values of a block when they sit too close to
+/// the end of the source for a 16-byte load or do not fill a group of four.
 /// </para>
 /// <para>
 /// <b>Safety.</b> No method reads or writes outside the spans it is given. The input and output spans of a call
@@ -77,7 +78,7 @@ public static class StreamVByte
     private const string VectorDispatchJustification =
         "Hardware dispatch: Vector128.IsHardwareAccelerated and BitConverter.IsLittleEndian are JIT-time constants, " +
         "and the coverage run is on little-endian hosts with SIMD acceleration, so it never takes the scalar-only " +
-        "arm. Both vector loops stay measured, and so does the scalar loop, which finishes every block. CI re-runs " +
+        "arm. Both vector loops stay measured, and so does the scalar loop, which decodes whatever they leave. CI re-runs " +
         "the StreamVByte tests with DOTNET_EnableHWIntrinsic=0, which sends them down the scalar loop alone.";
 
     private const string EndiannessJustification =
