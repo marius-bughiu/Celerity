@@ -10747,16 +10747,16 @@ The textbook heuristic can cut nodes off: re-selecting a full row can drop a nod
 
 ### The answer is approximate
 
-A search can miss a true neighbour, and nothing reports when it did. The measure is **recall**: the fraction of the true `k` nearest that a search returns. On the benchmark's embedding-shaped data (64 dimensions, 100 Gaussian clusters, 100,000 vectors), recall@10 measured:
+A search can miss a true neighbour, and nothing reports when it did. The measure is **recall**: the fraction of the true `k` nearest that a search returns. On the benchmark's embedding-shaped data (64 dimensions, 100 Gaussian clusters, 100,000 vectors), over 4,800 distinct queries per width, recall@10 measured:
 
 | `EfSearch` | Recall@10 | Query time vs. the exact scan |
 | --- | --- | --- |
-| 16 | 0.855 | 54x faster |
-| 32 | 0.955 | 34x faster |
-| **64 (default)** | **0.991** | **20x faster** |
-| 128 | 0.998 | 11x faster |
+| 16 | 0.857 | 44x faster |
+| 32 | 0.956 | 28x faster |
+| **64 (default)** | **0.992** | **16x faster** |
+| 128 | 0.999 | 10x faster |
 
-These are a development machine's Stopwatch figures; the benchmark section below has BDN's. Raise `EfSearch` for recall, lower it for speed; it can be changed between queries and does not change the graph. A higher `M` or `EfConstruction` builds a better graph, more slowly and, for `M`, with more memory.
+These are a development machine's Stopwatch figures, with every query timed once, so no width reruns queries the caches have already seen; the benchmark section below has BDN's. Raise `EfSearch` for recall, lower it for speed; it can be changed between queries and does not change the graph. A higher `M` or `EfConstruction` builds a better graph, more slowly and, for `M`, with more memory.
 
 Because the spanning tree keeps every node reachable, a search whose width covers the index — `EfSearch` at least `Count` — keeps every node it can reach, which is all of them, and so returns the **exact** answer (with ties broken arbitrarily). That is a scan with extra steps, not a mode to run in; it is what the randomized suites check on every build, and what over 200,000 generated indexes, duplicate-heavy ones included, confirmed during development. At practical widths the answer is approximate as described above. When the exact answer matters, scan.
 
@@ -10832,18 +10832,18 @@ The index is not thread-safe, and that includes reads: a search reuses the index
 
 Reach for `HnswIndex` when you hold **tens of thousands of vectors or more** and query them repeatedly: semantic search and RAG over embedded chunks, "more like this" recommendations, fingerprint and near-duplicate lookup. Pair it with `DotProductDistance` for normalised embeddings, which most embedding models emit.
 
-Do not reach for it when the set is **small** — at 1,000 vectors the exact scan is about twice as fast and exact — when **every answer must be exact**, when vectors are **deleted often**, or when the data is **two-dimensional**, where [`KdTree<TValue>`](#kdtreetvalue) answers exactly. For near-duplicate *sets* rather than vectors, see [`MinHashLshIndex`](#minhashlshindextkey-t-thasher).
+Do not reach for it when the set is **small** — at 1,000 vectors the exact scan is more than twice as fast, and exact — when **every answer must be exact**, when vectors are **deleted often**, or when the data is **two-dimensional**, where [`KdTree<TValue>`](#kdtreetvalue) answers exactly. For near-duplicate *sets* rather than vectors, see [`MinHashLshIndex`](#minhashlshindextkey-t-thasher).
 
 ### The documented BCL-beating workload
 
-Against the exact scan with the same `Vector<float>` distance kernel and a sorted top-10 buffer (the honest hand-roll), 100 queries for the 10 nearest, on an Apple M4 under BenchmarkDotNet:
+Against the exact scan with the same `Vector<float>` distance kernel and a sorted top-10 buffer (the honest hand-roll), 100 queries for the 10 nearest, on an Apple M4 under BenchmarkDotNet. Each invocation takes the next 100 of 16,000 distinct queries, so none replays a batch the caches and the branch predictor have already learned:
 
 | Vectors (64-d) | Exact scan | `HnswIndex` at `EfSearch` 64 | |
 | --- | --- | --- | --- |
-| 100,000 | 52.0 ms | 2.75 ms | **18.9x faster**, recall@10 ≈ 0.99 |
-| 1,000 | 0.62 ms | 1.28 ms | **2.1x slower** |
+| 100,000 | 52.2 ms | 3.37 ms | **15.5x faster**, recall@10 ≈ 0.99 |
+| 1,000 | 0.69 ms | 1.58 ms | **2.3x slower** |
 
-Neither side allocates per query. Building costs about **64 µs a vector** at 100,000 (6.4 s, against 2.2 ms to copy the vectors into a flat array) and 38 µs a vector at 1,000, so the index pays for itself only across many queries.
+Neither side allocates per query in this benchmark. Building costs about **64 µs a vector** at 100,000 (6.4 s, against 2.2 ms to copy the vectors into a flat array) and 38 µs a vector at 1,000, so the index pays for itself only across many queries.
 
 ### Usage example
 
