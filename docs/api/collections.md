@@ -10811,7 +10811,7 @@ public HnswIndex(int dimension, int capacity = 0, int m = 16, int efConstruction
 | Member | Description |
 | --- | --- |
 | `Add(vector, value)` | Copies the vector in, links it into the graph, and returns its **id**: `0` for the first vector and one more for each after. Costs a search of width `EfConstruction` per layer the node joins. |
-| `Search(query, destination)` | Writes the `destination.Length` nearest matches, nearest first, and returns how many it wrote. Searches with width `max(EfSearch, k)`. Allocation-free once its buffers have grown. |
+| `Search(query, destination)` | Writes the `destination.Length` nearest matches, nearest first, and returns how many it wrote. Searches with width `max(EfSearch, k)`. Allocation-free once its scratch buffers have grown to the largest search the workload makes: the frontier of nodes still to expand is not bounded by the width, so a query that explores more of the graph than any before can still grow them. |
 | `Search(query, count)` | The `count` nearest, as a new array. |
 | `GetVector(id)` | The stored components, as a span over the index's own storage, valid until the next `Add` or `Clear`. |
 | `this[id]` | The value stored with that vector. |

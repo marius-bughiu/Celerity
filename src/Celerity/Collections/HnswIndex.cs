@@ -382,8 +382,11 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     /// <paramref name="query"/> has the wrong length or a component that is not finite or too large.
     /// </exception>
     /// <remarks>
-    /// The search keeps <c>max(</c><see cref="EfSearch"/><c>, k)</c> candidates. It allocates nothing once its
-    /// buffers have grown to that width. The matches are approximate; see the type's remarks.
+    /// The search keeps the <c>max(</c><see cref="EfSearch"/><c>, k)</c> nearest nodes it finds, but its frontier of
+    /// nodes still to expand can outgrow that width: a node pushed out of the kept set stays queued until the search
+    /// ends. The scratch buffers keep the largest size any search has needed, so a warmed workload allocates
+    /// nothing, while a query that explores more of the graph than any before can still grow them. The matches are
+    /// approximate; see the type's remarks.
     /// </remarks>
     public int Search(ReadOnlySpan<float> query, Span<HnswMatch<TValue>> destination)
     {
