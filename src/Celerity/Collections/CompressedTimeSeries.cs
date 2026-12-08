@@ -24,8 +24,9 @@ namespace Celerity.Collections;
 /// 2015). Each timestamp is written as its <i>delta-of-delta</i> — the change in the interval since the
 /// previous sample — in a prefix-coded bucket of 1, 9, 12, 16, 37 or 69 bits, so a perfectly regular interval
 /// costs one bit and jitter of a few units costs nine. Each value is XORed with the previous stored value: an
-/// unchanged value costs one bit, and otherwise only the run of bits that differ is stored, reusing the
-/// previous run's position when it fits and describing a new one when not.
+/// unchanged value costs one bit, and otherwise only the run of bits that differ is stored. The previous run's
+/// position is reused while the new bits fit inside it and it wastes fewer bits than describing a new run would
+/// cost (the check Facebook's Beringei makes); otherwise a new one is described.
 /// </para>
 /// <para>
 /// <b>Decimal erasure.</b> A decimal such as <c>50.3</c> is not exact in binary, so consecutive decimals differ
@@ -33,24 +34,26 @@ namespace Celerity.Collections;
 /// Elf (Li et al., ICDE 2023), a value that rounds back to itself at <c>d</c> decimal places has the mantissa
 /// bits below that digit cleared before the XOR, and the decoder restores it by rounding at <c>d</c> places. The
 /// erasure is kept only when the restore reproduces every bit of the original, so it never loses anything; it
-/// takes a tenths gauge from about 29 bits a point to about 10. A value that jumps to an unrelated number every
+/// takes a tenths gauge from about 29 bits a point to about 9. A value that jumps to an unrelated number every
 /// sample (random noise, a hash) still costs about the raw eight bytes. <see cref="BitsPerPoint"/> reports what
 /// a given series achieved.
 /// </para>
 /// <para>
 /// <b>Blocks.</b> Points are grouped into blocks of <see cref="PointsPerBlock"/> (512 by default). A block
-/// opens with its first value stored raw, and the series keeps one entry per block — its first timestamp and
-/// where it starts in the bit stream — so <see cref="GetRange"/> binary-searches the blocks and decodes from the
-/// last block that starts before the range, never from the front. Each block costs 192 bits of header and index
-/// and restarts the interval and the value window, which is what lets it decode on its own, so a small block costs
-/// more than its header suggests. Past a few thousand points a larger block stops paying for itself: a value
-/// window stays in use for as long as later values fit inside it, however much wider it is than they need, and
-/// only a new block resets it. A larger block also makes a range query decode more points it then skips.
+/// opens with its first value stored raw, and that value's erased form, not its raw bits, starts the block's XOR
+/// chain. The series keeps one entry per block — its first timestamp and where it starts in the bit stream — so
+/// <see cref="GetRange"/> binary-searches the blocks and decodes from the last block that starts before the
+/// range, never from the front. Each block costs 192 bits of header and index and restarts the interval and the
+/// value window, which is what lets it decode on its own. Past about a thousand points a larger block stops
+/// paying for itself: a value window is kept while it wastes fewer bits than a new one would cost, so over a long
+/// block it can settle a few bits wider than most values need, and only a new block resets it. A larger block
+/// also makes a range query decode more points it then skips.
 /// </para>
 /// <para>
 /// <b>Exactness.</b> Both channels are lossless: timestamps round-trip exactly for any non-decreasing sequence
-/// of <see cref="long"/>s, including the full range, and values round-trip bit for bit — a <c>NaN</c> keeps its
-/// payload and <c>-0.0</c> stays distinct from <c>0.0</c>.
+/// of <see cref="long"/>s, including the full range, and values round-trip bit for bit — <c>-0.0</c> stays
+/// distinct from <c>0.0</c>, and a <c>NaN</c> keeps its payload because it is always stored as is, never through
+/// the decimal restore, whose arithmetic need not preserve a payload on every platform.
 /// </para>
 /// <para>
 /// Timestamps must be non-decreasing; equal timestamps are allowed and keep their append order. Like the
@@ -81,6 +84,8 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     private const int MaxLeading = 31;   // the leading-zero count is stored in five bits
     private const int Verbatim = 15;     // the storage mode of a value kept as is; modes 0..14 are decimal-place counts
     private const int MinErasedBits = 8; // erasing fewer mantissa bits than this does not pay for its header
+    private const int WindowHeaderBits = 11; // a new window's five bits of leading zeros and six of length
+    private const ulong InfinityBits = 0x7FF0_0000_0000_0000; // +infinity; with the sign cleared, every NaN is above it
 
     // 10^d for the decimal-place counts a four-bit mode can carry (15 means verbatim). Every entry is exact as a
     // double.
@@ -111,8 +116,9 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     private readonly int _pointsPerBlock;
 
     // The encoder's state, which is also the last point: its timestamp, the interval before it, its value's bits,
-    // the bits the last changed value was actually stored as (after erasure, the XOR reference), the storage mode
-    // of the last changed value, and the leading/trailing-zero window of the last XOR that described a new one.
+    // the bits the last changed value (or the block's first) was stored as after erasure, which is the XOR
+    // reference, that value's storage mode, and the leading/trailing-zero window of the last XOR that described
+    // a new one.
     private long _lastTimestamp;
     private long _lastDelta;
     private ulong _lastBits;
@@ -131,9 +137,9 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     /// <summary>Initializes an empty series with blocks of <paramref name="pointsPerBlock"/> points.</summary>
     /// <param name="pointsPerBlock">
     /// How many points share a block. A range query decodes at most this many points before the range, plus the
-    /// first point after it, which ends the scan. A block costs its 192 bits of header and index plus what
-    /// restarting the interval and the value window costs: a tenths gauge that moves on half its samples takes
-    /// 12.2 bits a point in blocks of 128, 9.7 in the default 512 and 9.3 in 4,096.
+    /// first point after it, which ends the scan. Each block costs 192 bits of header and index and restarts the
+    /// interval and the value window: a tenths gauge that moves on half its samples takes 9.9 bits a point in
+    /// blocks of 128, 9.1 in the default 512 and 9.3 in 4,096.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="pointsPerBlock"/> is less than 1.</exception>
     public CompressedTimeSeries(int pointsPerBlock)
@@ -344,7 +350,10 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
     // A block opens with its value stored raw; its timestamp lives in the index only, which is where a range
-    // query's binary search and the decoder both read it.
+    // query's binary search and the decoder both read it. The value's erased form and mode, which the decoder
+    // recomputes from the raw bits, start the block's XOR chain, so the next value is not XORed against the raw
+    // value's binary noise. Erase is a pure function of the bits: it never computes with a NaN, and IEEE 754
+    // rounds the rest of its arithmetic identically on every platform, so the decoder lands on the same reference.
     private void OpenBlock(long timestamp, ulong bits)
     {
         int block = _blockCount;
@@ -357,8 +366,8 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
         _lastTimestamp = timestamp;
         _lastDelta = 0;
         _lastBits = bits;
-        _lastStored = bits;
-        _mode = Verbatim;
+        _mode = Erase(bits, out ulong stored);
+        _lastStored = stored;
         _leading = NoWindow;
         _trailing = NoWindow;
         _blockRemaining = _pointsPerBlock - 1;
@@ -480,8 +489,20 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
 
     // Stores a value in the current decimal mode when it round-trips there, however few bits that clears — no
     // header is paid to stay — so 50.0 in a series of tenths keeps the mode rather than leaving it and coming back.
+    //
+    // A NaN never stays. Its restore would pass it through a multiply, a round and a divide, and the check below
+    // would only show that this one run of that arithmetic handed its payload back. x64 and ARM64 hand back a NaN
+    // operand's payload every time, but WebAssembly lets each NaN result carry a payload of its choosing, so the
+    // decoder's restore could return a different one. So a NaN leaves the mode and Erase stores it verbatim. An
+    // infinity stays: IEEE 754 arithmetic restores it exactly on every platform.
     private static bool TryEraseAt(ulong bits, int decimals, out ulong stored)
     {
+        if ((bits & ~(1UL << 63)) > InfinityBits)
+        {
+            stored = bits;
+            return false;
+        }
+
         int ulpLog = Math.Max((int)((bits >> 52) & 0x7FF), 1) - 1075;
         int erasable = Math.Clamp(ErasableMagnitude[decimals] - ulpLog, 0, 52);
         stored = bits & ~((1UL << erasable) - 1);
@@ -498,11 +519,18 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     // A non-zero XOR against the previous stored value: inside the last window → "0" + the window's bits;
     // otherwise "1" + 5 bits of leading zeros (capped at 31) + 6 bits of length (64 stored as 0) + the meaningful
     // bits, which becomes the window the next value tries.
+    //
+    // Reusing a window spends the zeros it holds beyond this XOR's meaningful bits, and a new window spends its
+    // header, so the last window is reused only while it wastes fewer bits than that header. Otherwise one wide
+    // window, opened against a value with binary noise in every bit, would be paid for by every value after it
+    // until the block ends. On a tie the new window wins, as in Facebook's Beringei: this value costs the same
+    // either way, and the narrower window is cheaper for the values after it that fit it.
     private void WriteXor(ulong xor)
     {
         int leading = Math.Min(BitOperations.LeadingZeroCount(xor), MaxLeading);
         int trailing = BitOperations.TrailingZeroCount(xor);
-        if (leading >= _leading && trailing >= _trailing)
+        if (leading >= _leading && trailing >= _trailing
+            && (leading - _leading) + (trailing - _trailing) < WindowHeaderBits)
         {
             WriteBits(0, 1);
             WriteBits(xor >> _trailing, 64 - _leading - _trailing);
@@ -695,19 +723,30 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
             int mode = _mode;
             int leading = _leading;
             int trailing = _trailing;
-            bool found = false;
 
-            while (index < count)
+            // Erase, below, is a call the JIT does not inline, and a call in the loop leaves fewer registers for the
+            // locals that live across it. So found is assigned only on the way out of the loop, the block's
+            // reference goes through a local of Erase's own (handing it lastStored's address would put the loop's
+            // hottest local on the stack, a load and a store on every changed value), and lastDelta is reset after
+            // the call.
+            bool found;
+            while (true)
             {
+                if (index >= count)
+                {
+                    found = false;
+                    break;
+                }
+
                 if (blockRemaining == 0)
                 {
                     int block = ++_block;
                     bit = series._blockOffsets[block];
                     lastTimestamp = series._blockTimestamps[block];
-                    lastDelta = 0;
                     lastBits = ReadBits(words, ref bit, 64);
-                    lastStored = lastBits;
-                    mode = Verbatim;
+                    mode = Erase(lastBits, out ulong stored); // the encoder's reference, recomputed (OpenBlock)
+                    lastStored = stored;
+                    lastDelta = 0;
                     leading = NoWindow;
                     trailing = NoWindow;
                     blockRemaining = series._pointsPerBlock - 1;
@@ -748,6 +787,7 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
                 if (lastTimestamp > _to)
                 {
                     index = count;
+                    found = false;
                     break;
                 }
 
