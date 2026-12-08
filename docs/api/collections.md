@@ -13476,8 +13476,8 @@ cannot round-trip is stored as is and **nothing is ever lost**: `NaN` payloads, 
 subnormals come back exactly. A `NaN` is always stored as is, never through the restore, whose
 arithmetic need not hand a `NaN`'s payload back on every platform (WebAssembly allows it to change).
 The decimal mode is sticky: a series of tenths stays in "one decimal place" and pays one bit for it;
-switching costs six. A block's first value is stored raw, but the values after it are XORed against
-its erased form, in its mode, so the block's first change does not pay for the raw value's noise.
+switching costs six. A block's first value is stored raw, but its erased form, in its mode, starts
+the block's XOR chain, so the block's first change does not pay for the raw value's noise.
 
 ### Constructors
 

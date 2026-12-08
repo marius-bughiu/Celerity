@@ -40,8 +40,8 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// <b>Blocks.</b> Points are grouped into blocks of <see cref="PointsPerBlock"/> (512 by default). A block
-/// opens with its first value stored raw, and the values after it XOR against that value's erased form. The
-/// series keeps one entry per block — its first timestamp and where it starts in the bit stream — so
+/// opens with its first value stored raw, and that value's erased form, not its raw bits, starts the block's XOR
+/// chain. The series keeps one entry per block — its first timestamp and where it starts in the bit stream — so
 /// <see cref="GetRange"/> binary-searches the blocks and decodes from the last block that starts before the
 /// range, never from the front. Each block costs 192 bits of header and index and restarts the interval and the
 /// value window, which is what lets it decode on its own. Past about a thousand points a larger block stops

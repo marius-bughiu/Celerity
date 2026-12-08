@@ -279,10 +279,10 @@ public class CompressedTimeSeriesTests
     }
 
     [Fact]
-    public void Block_ShouldXorItsValuesAgainstTheErasedFormOfItsRawFirstValue()
+    public void Block_ShouldStartItsXorChainFromTheErasedFormOfItsRawFirstValue()
     {
-        // A block stores its first value raw, but the values after it XOR against that value's erased form, in its
-        // decimal mode. Against the raw 50.3, the erased 50.4 would differ in 44 bits of 50.3's binary noise and pay
+        // A block stores its first value raw, but that value's erased form, in its decimal mode, starts the block's
+        // XOR chain. Against the raw 50.3, the erased 50.4 would differ in 44 bits of 50.3's binary noise and pay
         // for a change of mode; against the erased 50.3 it differs in 3 bits and stays in the mode.
         var series = new CompressedTimeSeries();
         series.Append(0, 50.3);
