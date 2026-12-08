@@ -224,6 +224,78 @@ public class CompressedTimeSeriesTests
             pointsPerBlock: 64);
     }
 
+    [Fact]
+    public void ValueWindow_ShouldBeReused_OnlyWhileItWastesFewerBitsThanANewWindowsHeader()
+    {
+        // Every append below lands on the same timestamp (one bit) and is a changed value in the verbatim mode
+        // ("1" + "0"), so each costs 3 bits plus its XOR: reusing the last window costs 1 + its width, and a new
+        // window 12 + the XOR's meaningful bits. The window is reused only while it wastes fewer zeros around
+        // those bits than the 11 a new window's header costs; a tie describes the new, narrower window.
+        (ulong Bits, int XorBits)[] steps =
+        [
+            (0x4000_0000_00F0_0000UL, 12 + 13), // XOR 0x00F0_0000: no window yet, so a new one (31, 20), 13 bits wide
+            (0x4000_0000_0030_0000UL, 1 + 13),  // XOR 0x00C0_0000 (31, 22): inside, wasting 2
+            (0x4000_0004_0030_0000UL, 12 + 1),  // XOR bit 34 (29, 34): outside on the leading side
+            (0x4000_0000_0030_0001UL, 12 + 35), // XOR bits 34 and 0 (29, 0): outside on the trailing side
+            (0x4000_0004_0030_0401UL, 1 + 35),  // XOR bits 34 and 10 (29, 10): inside, wasting 10, so reused
+            (0x4000_0000_0030_0C01UL, 12 + 24), // XOR bits 34 and 11 (29, 11): inside, wasting 11, so replaced
+            (0x4000_0000_7030_0C01UL, 12 + 5),  // XOR bits 30-28 (33 capped to 31, 28): wasting 19, so replaced
+            (0x4000_0000_1030_0C01UL, 1 + 5),   // XOR bits 30-29 (33 capped to 31, 29): inside, wasting 1
+        ];
+
+        var series = new CompressedTimeSeries();
+        var expected = new List<(long, double)> { (0, BitConverter.Int64BitsToDouble(0x4000_0000_0000_0000)) };
+        series.Append(0, expected[0].Item2);
+        foreach ((ulong bits, int xorBits) in steps)
+        {
+            long before = (long)BitLengthField.GetValue(series)!;
+            double value = BitConverter.Int64BitsToDouble(unchecked((long)bits));
+            series.Append(0, value);
+            expected.Add((0, value));
+            Assert.Equal(3 + xorBits, (long)BitLengthField.GetValue(series)! - before);
+        }
+
+        AssertSeriesEquals(series, expected);
+    }
+
+    [Fact]
+    public void ValueWindow_ShouldBeReplaced_WhenTheValuesAfterItNeedFarFewerBits()
+    {
+        // A reading with binary noise in every bit, 64 + 1/3, in a series of tenths: its XOR against 64.0, and the
+        // next tenth's against it, open a window 45 bits wide. Every tenth after that fits inside the window, so a
+        // window reused whenever the bits fit cost 46 bits a changed value until the block ended, about 49 bits a
+        // point. The tenths differ in two bits, so the window is replaced, and a point costs about 6 bits with
+        // its timestamp and header.
+        var points = new List<(long, double)>();
+        for (int i = 0; i < 4_096; i++)
+            points.Add((i * 1_000L, i == 0 ? 64.0 : i == 1 ? 64 + (1.0 / 3) : i % 2 == 0 ? 64.1 : 64.0));
+
+        var series = new CompressedTimeSeries(4_096);
+        foreach ((long timestamp, double value) in points)
+            series.Append(timestamp, value);
+
+        AssertSeriesEquals(series, points);
+        Assert.InRange(series.BitsPerPoint, 5, 7);
+    }
+
+    [Fact]
+    public void Block_ShouldXorItsValuesAgainstTheErasedFormOfItsRawFirstValue()
+    {
+        // A block stores its first value raw, but the values after it XOR against that value's erased form, in its
+        // decimal mode. Against the raw 50.3, the erased 50.4 would differ in 44 bits of 50.3's binary noise and pay
+        // for a change of mode; against the erased 50.3 it differs in 3 bits and stays in the mode.
+        var series = new CompressedTimeSeries();
+        series.Append(0, 50.3);
+        long before = (long)BitLengthField.GetValue(series)!;
+        series.Append(1_000, 50.4);
+        series.Append(2_000, 50.3);
+
+        // 50.4: a delta-of-delta of 1,000 (16 bits), a changed value in the same mode ("10"), and a new window
+        // (12 bits) around the 3 bits that differ. 50.3: a regular interval (1 bit), "10", and that window again.
+        Assert.Equal((16 + 2 + 12 + 3) + (1 + 2 + 1 + 3), (long)BitLengthField.GetValue(series)! - before);
+        AssertSeriesEquals(series, [(0, 50.3), (1_000, 50.4), (2_000, 50.3)]);
+    }
+
     private static readonly FieldInfo ModeField =
         typeof(CompressedTimeSeries).GetField("_mode", BindingFlags.Instance | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("CompressedTimeSeries no longer has a _mode field.");
@@ -289,8 +361,9 @@ public class CompressedTimeSeriesTests
     public void Values_ShouldRoundTrip_WhenAnErasedValueEqualsTheLastStoredBits()
     {
         // 50.3 erased at one decimal place clears its low 41 mantissa bits. Store exactly that erased double
-        // first (verbatim, as a block's first value always is), then 50.3: the new value changes mode and its
-        // stored form XORs to zero against the last stored bits — the one case the stream spends a bit on.
+        // first (50.296875, a binary fraction with nothing to erase, so the block opens in the verbatim mode), then
+        // 50.3: the new value changes mode and its stored form XORs to zero against the last stored bits — the one
+        // case the stream spends a bit on.
         ulong bits = (ulong)BitConverter.DoubleToInt64Bits(50.3);
         double erased = BitConverter.Int64BitsToDouble((long)(bits & ~((1UL << 41) - 1)));
         Assert.NotEqual(50.3, erased);
@@ -462,27 +535,29 @@ public class CompressedTimeSeriesTests
     [Fact]
     public void BitsPerPoint_ShouldMatchTheFiguresTheDocumentationQuotes()
     {
-        // The benchmark's tenths gauge in the default blocks: 9.7 bits a point, 121,312 bytes after TrimExcess,
-        // 13.2x smaller than a List's 1,600,000.
+        // The benchmark's tenths gauge in the default blocks: 9.1 bits a point, 113,264 bytes after TrimExcess,
+        // 14.1x smaller than a List's 1,600,000.
         CompressedTimeSeries series = BenchmarkGauge(seed: 42, CompressedTimeSeries.DefaultPointsPerBlock);
-        Assert.Equal(9.7, series.BitsPerPoint, 1);
+        Assert.Equal(9.1, series.BitsPerPoint, 1);
         series.TrimExcess();
-        Assert.Equal(121_312, series.MemoryUsageInBytes);
-        Assert.Equal(13.2, 1_600_000.0 / series.MemoryUsageInBytes, 1);
+        Assert.Equal(113_264, series.MemoryUsageInBytes);
+        Assert.Equal(14.1, 1_600_000.0 / series.MemoryUsageInBytes, 1);
 
-        // A block costs more than its 192 bits of header and index, because it restarts the interval and the value
-        // window: 12.2 bits a point in blocks of 128 and 9.3 in blocks of 4,096.
-        Assert.Equal(12.2, BenchmarkGauge(seed: 42, 128).BitsPerPoint, 1);
+        // Each block costs 192 bits of header and index and restarts the interval and the value window: 9.9 bits a
+        // point in blocks of 128. Past about a thousand points a larger block stops paying for itself, because a
+        // window is kept while it wastes fewer bits than a new one's header and so can settle a few bits wider than
+        // most values need until the next block: 9.3 bits a point in blocks of 4,096.
+        Assert.Equal(9.9, BenchmarkGauge(seed: 42, 128).BitsPerPoint, 1);
         Assert.Equal(9.3, BenchmarkGauge(seed: 42, 4_096).BitsPerPoint, 1);
 
-        // A larger block stops paying for itself past a few thousand points: on this draw a value window opened
-        // early in a 16,384-point block stays in use, wider than the values need, until the next block.
-        Assert.Equal(16.5, BenchmarkGauge(seed: 6, 16_384).BitsPerPoint, 1);
-        Assert.Equal(10.0, BenchmarkGauge(seed: 6, CompressedTimeSeries.DefaultPointsPerBlock).BitsPerPoint, 1);
+        // This draw opens a block next to a binary boundary, which once left a window 53 bits wide in use until the
+        // block ended: 16.5 bits a point in 16,384-point blocks. A window that wastes that much is replaced.
+        Assert.Equal(9.7, BenchmarkGauge(seed: 6, 16_384).BitsPerPoint, 1);
+        Assert.Equal(8.9, BenchmarkGauge(seed: 6, CompressedTimeSeries.DefaultPointsPerBlock).BitsPerPoint, 1);
 
-        // Thirty other draws of the generator land between 9.6 and 10.6 bits a point in the default blocks.
+        // Thirty other draws of the generator land between 8.8 and 9.1 bits a point in the default blocks.
         for (int seed = 1; seed <= 30; seed++)
-            Assert.InRange(BenchmarkGauge(seed, CompressedTimeSeries.DefaultPointsPerBlock).BitsPerPoint, 9.6, 10.6);
+            Assert.InRange(BenchmarkGauge(seed, CompressedTimeSeries.DefaultPointsPerBlock).BitsPerPoint, 8.8, 9.1);
     }
 
     // CompressedTimeSeriesBenchmark's data: 100,000 per-second samples of a gauge in tenths that moves by 0.1 on
