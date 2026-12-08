@@ -13076,7 +13076,7 @@ The parameterless form uses `DefaultPointsPerBlock` (512). `pointsPerBlock` belo
 
 | Member | Description |
 | --- | --- |
-| `void Append(long timestamp, double value)` | Appends a sample, amortized `O(1)`. `timestamp` must be at least the last one appended (equal is allowed), or `ArgumentOutOfRangeException` is thrown and nothing changes. |
+| `void Append(long timestamp, double value)` | Appends a sample, amortized `O(1)`. `timestamp` must be at least the last one appended (equal is allowed), or `ArgumentOutOfRangeException` is thrown and nothing changes. A point that would take the bit stream past `Array.MaxLength` words, about 16 GiB of encoded points, throws `InvalidOperationException`, and one past `int.MaxValue` points throws `OverflowException`, again with nothing changed. |
 | `int Count { get; }` | The number of points. |
 | `int PointsPerBlock { get; }` | How many points share a block. |
 | `double BitsPerPoint { get; }` | The average encoded size of a point: bit stream plus block index, without spare capacity. Compare against 128. `0` when empty. |

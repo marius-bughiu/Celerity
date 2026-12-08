@@ -177,6 +177,13 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="timestamp"/> is smaller than the last timestamp in the series.
     /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The bit stream cannot grow to hold another point: it would pass <see cref="Array.MaxLength"/> words,
+    /// about 16 GiB of encoded points. The series is left unchanged.
+    /// </exception>
+    /// <exception cref="OverflowException">
+    /// The series already holds <see cref="int.MaxValue"/> points. The series is left unchanged.
+    /// </exception>
     /// <remarks>
     /// Amortized <c>O(1)</c>: a few bit operations and, when the bit stream is full, a doubling of its array.
     /// </remarks>
@@ -189,13 +196,18 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
         int next = checked(count + 1);
 
         // Every allocation a point can need happens here, before any state changes, so an append that runs out
-        // of memory leaves the series exactly as it was rather than holding half a point. A point is at most
-        // 69 timestamp bits and 83 value bits, under three words; the stream also keeps two words past its
-        // last bit for the writer's spill and the decoder's peek.
+        // of memory, or finds the stream already as long as an array can be, leaves the series exactly as it was
+        // rather than holding half a point. A point is at most 69 timestamp bits and 83 value bits, under three
+        // words but able to straddle four; the writer touches only the words its bits land in, and the decoder's
+        // 64-bit peek reads one word past the last bit. The reservation, the point's first word and five more,
+        // keeps one word spare beyond that.
         int word = (int)(_bitLength >> WordShift);
         if (word + 6 > _words.Length)
             Grow(word + 6);
 
+        // The block index cannot reach Array.MaxLength first: every block opens with a raw 64-bit value, so the
+        // index never has more entries than the stream has words, and the stream's check above throws before
+        // the index could need to pass the cap.
         if (_blockRemaining == 0 && _blockCount == _blockTimestamps.Length)
         {
             int size = (int)Math.Min(Math.Max(4L, (long)_blockCount * 2), Array.MaxLength);
@@ -522,11 +534,22 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
         _bitLength = bit + count;
     }
 
-    private void Grow(int minimumWords)
+    private void Grow(int minimumWords) => Array.Resize(ref _words, GrowCapacity(_words.Length, minimumWords));
+
+    // The bit stream's next length: double it (16 words at least), or more when the point needs more, but never
+    // past Array.MaxLength. A stream that cannot reach `minimumWords` even there is full, and the append that
+    // needed the room throws here, before it has changed anything.
+    private static int GrowCapacity(int length, int minimumWords)
     {
-        int size = (int)Math.Min(Math.Max(Math.Max(16L, (long)_words.Length * 2), minimumWords), Array.MaxLength);
-        Array.Resize(ref _words, size);
+        if (minimumWords > Array.MaxLength)
+            ThrowFull();
+        return (int)Math.Min(Math.Max(Math.Max(16L, length * 2L), minimumWords), Array.MaxLength);
     }
+
+    [DoesNotReturn]
+    private static void ThrowFull() =>
+        throw new InvalidOperationException(
+            "The series cannot hold another point: its bit stream would pass the largest array .NET allows.");
 
     private static int WordCount(long bitCount) => (int)((bitCount + WordMask) >> WordShift);
 

@@ -1,9 +1,10 @@
+using System.Reflection;
 using Celerity.Collections;
 
 namespace Celerity.Tests.Collections;
 
 /// <summary>
-/// Unit coverage for <see cref="CompressedTimeSeries"/>: construction, the append guard, every timestamp
+/// Unit coverage for <see cref="CompressedTimeSeries"/>: construction, the append guards, every timestamp
 /// delta-of-delta bucket and every value-XOR shape at its boundaries, bit-exact values (NaN payloads, signed
 /// zero, infinities), the first/last accessors, block boundaries, <c>Clear</c> / <c>TrimExcess</c>, and the
 /// compression figures the documentation quotes.
@@ -75,6 +76,61 @@ public class CompressedTimeSeriesTests
         Assert.True(live.MoveNext()); // the rejected append did not bump the version
         series.Append(200, 4.0);      // equal to the last is allowed
         Assert.Equal(new long[] { 100, 200, 200 }, Decode(series).Select(p => p.Timestamp));
+    }
+
+    private static readonly FieldInfo BitLengthField =
+        typeof(CompressedTimeSeries).GetField("_bitLength", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("CompressedTimeSeries no longer has a _bitLength field.");
+
+    [Fact]
+    public void Append_ShouldThrow_WhenTheBitStreamCannotGrow_AndLeaveTheSeriesUnchanged()
+    {
+        var series = new CompressedTimeSeries();
+        series.Append(100, 1.0);
+        series.Append(200, 2.5);
+        CompressedTimeSeries.Enumerator live = series.GetEnumerator();
+        long memory = series.MemoryUsageInBytes;
+
+        // Reaching the ceiling honestly takes a bit stream of Array.MaxLength words, 16 GiB; parking the stream's
+        // length five words short of it reaches the first append Append's reservation rejects, without the
+        // allocation. Append reserves the word the point starts in plus five more (a point is under three words
+        // but can straddle four, the decoder's peek reads one word past its last bit, and one more is spare), so
+        // from here it asks for Array.MaxLength + 1 words and must throw before writing anything or allocating.
+        // Six words short would ask for exactly Array.MaxLength and really allocate it.
+        long length = (long)BitLengthField.GetValue(series)!;
+        BitLengthField.SetValue(series, (long)(Array.MaxLength - 5) * 64);
+        Assert.Throws<InvalidOperationException>(() => series.Append(300, 3.0));
+        BitLengthField.SetValue(series, length);
+
+        Assert.Equal(2, series.Count);
+        Assert.Equal(memory, series.MemoryUsageInBytes);
+        Assert.True(live.MoveNext()); // the rejected append did not bump the version
+        AssertSeriesEquals(series, [(100, 1.0), (200, 2.5)]);
+
+        series.Append(300, 3.0);
+        AssertSeriesEquals(series, [(100, 1.0), (200, 2.5), (300, 3.0)]);
+    }
+
+    private static readonly FieldInfo CountField =
+        typeof(CompressedTimeSeries).GetField("_count", BindingFlags.Instance | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("CompressedTimeSeries no longer has a _count field.");
+
+    [Fact]
+    public void Append_ShouldThrow_WhenTheCountWouldPassIntMaxValue_AndLeaveTheSeriesUnchanged()
+    {
+        var series = new CompressedTimeSeries();
+        series.Append(100, 1.0);
+        series.Append(200, 2.5);
+        CompressedTimeSeries.Enumerator live = series.GetEnumerator();
+
+        // Reaching int.MaxValue points honestly takes two billion appends; parking the count there reaches the
+        // append that would wrap it, which must throw before anything changes.
+        CountField.SetValue(series, int.MaxValue);
+        Assert.Throws<OverflowException>(() => series.Append(300, 3.0));
+        CountField.SetValue(series, 2);
+
+        Assert.True(live.MoveNext()); // the rejected append did not bump the version
+        AssertSeriesEquals(series, [(100, 1.0), (200, 2.5)]);
     }
 
     [Fact]
