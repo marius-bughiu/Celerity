@@ -33,7 +33,7 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// Decoding either lists the whole difference or returns <c>false</c>; as long as each side added each key
-/// at most once and removed only keys it had added, it does not return a partial or wrong list. A wrong
+/// at most once and removed only keys it held, it does not return a partial or wrong list. A wrong
 /// answer then needs a cell holding several keys to pass the 64-bit check-hash test, about a
 /// <c>2^-64</c> event a cell. It fails when the difference has outgrown the table: size the table with
 /// <see cref="RecommendedCellCount"/>, and on failure rebuild both sides at a larger size. The keys
@@ -41,15 +41,17 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// Keys are <see cref="ulong"/> because a cell XORs them together, which only a fixed-width key survives.
-/// Reconcile richer items by their 64-bit IDs or hashes. The filter models a <em>set</em> but stores net
-/// counts, so add each key at most once per side. A key added twice to one filter cannot decode on its
-/// own, but after <see cref="Subtract"/> only the difference in counts remains: added twice on one side
-/// and once on the other, it decodes as held only by the first side. A doubled key also adds nothing to
-/// its cells' key and check-hash sums, so it can hide a key the other side holds in the same cells:
-/// decoding can then succeed with that key listed on the wrong side, and <see cref="IsEmpty"/> can
-/// report equal sets that are not. Every key,
-/// <c>0</c> included, is an ordinary key. Counts wrap on overflow, which is harmless: the subtraction
-/// and the <c>±1</c> test are both exact modulo <c>2^32</c>.
+/// Reconcile richer items by their 64-bit IDs or hashes. The filter models a <em>set</em> but stores net counts,
+/// so add each key at most once per side and remove only keys that side holds. A key added twice to one filter
+/// cannot decode on its own, but after <see cref="Subtract"/> only the difference in counts remains: added twice
+/// on one side and once on the other, it decodes as held only by the first side. A doubled key also adds nothing
+/// to its cells' key and check-hash sums, so it can hide a key the other side holds in the same cells: decoding
+/// can then succeed with that key listed on the wrong side, and <see cref="IsEmpty"/> can report equal sets that
+/// are not. A key removed from a side that does not hold it (never added there, or removed once more than it was
+/// added) nets <c>−1</c> there: it decodes as held only by the other side, and if the other side does hold it, its
+/// net count after <see cref="Subtract"/> is <c>±2</c>, with a doubled key's hazards. Every key, <c>0</c> included, is an
+/// ordinary key. Counts wrap on overflow, which is harmless: the subtraction and the <c>±1</c> test are both
+/// exact modulo <c>2^32</c>.
 /// </para>
 /// <para>
 /// Cell positions and check hashes come from a SplitMix64-style mix keyed by <see cref="Seed"/>. The
@@ -172,7 +174,8 @@ public sealed class InvertibleBloomFilter
     /// <summary>
     /// Gets a value indicating whether every cell is empty: nothing was added, or everything added was
     /// removed or subtracted away. After <see cref="Subtract"/>, <c>true</c> means the two sets were
-    /// equal (barring the <c>2^-64</c> check-hash collision, and provided neither side added a key twice).
+    /// equal (barring the <c>2^-64</c> check-hash collision, and provided each side added each key at most once
+    /// and removed only keys it held).
     /// </summary>
     /// <remarks>This is an <c>O(CellCount)</c> scan.</remarks>
     public bool IsEmpty
@@ -255,7 +258,7 @@ public sealed class InvertibleBloomFilter
     /// <remarks>
     /// The filter cannot check that <paramref name="key"/> was added. Removing a key that was never
     /// added records it as a <em>negative</em> key, which <see cref="TryDecode"/> later reports among the
-    /// keys only the other side holds; if the other side did add it, the key's net count after
+    /// keys only the other side holds; if the other side holds it, the key's net count after
     /// <see cref="Subtract"/> is <c>±2</c>, with the hazards of adding one twice (see <see cref="Add"/>).
     /// Removing a key more times than it was added has those hazards too.
     /// </remarks>

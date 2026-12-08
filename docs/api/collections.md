@@ -5274,11 +5274,11 @@ The contract:
 - **Sized for the difference.** Pick the cell count with `RecommendedCellCount(d)`. Both
   sides must use the same cell count, hash count and seed.
 - **All or nothing.** `TryDecode` lists the whole difference or returns `false` and touches
-  neither output. While each side adds each key at most once and removes only keys it added, it
+  neither output. While each side adds each key at most once and removes only keys it holds, it
   does not return a partial or wrong list; a wrong answer then needs a cell holding several keys
   to pass a 64-bit check-hash test, about a `2^-64` event per cell. A key added twice to one side,
-  or removed by a side that never added it while the other side did, can make it succeed with a
-  wrong list (see *Keys and seeds* below).
+  or removed from a side that does not hold it, can make it succeed with a wrong list (see *Keys
+  and seeds* below).
 - **Failure means rebuild.** A difference larger than the table was sized for fails to
   decode. Rebuild both sides at a larger size and retry.
 - **Keys only.** It stores no keys, so it cannot answer membership or enumerate its contents.
@@ -5341,7 +5341,8 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
   key can also hide one of the other side's keys, which then decodes on the wrong side.
 - `void Remove(ulong key)` — removes a key. Removing a key that was never added records it as
   a negative key, which `TryDecode` reports among the keys only the other side holds; if the
-  other side added it, its net count is `±2`, with the hazards of a key added twice.
+  other side holds it, its net count is `±2`, with the hazards of a key added twice. Removing a
+  key more times than it was added has those hazards too.
 - `void Subtract(InvertibleBloomFilter other)` — subtracts `other` in place, cell by cell, so
   this filter afterwards holds the difference: keys only this side added count `+1`, keys only
   `other` added count `−1`, and shared keys cancel. `other` is left unchanged (unless it is
@@ -5365,7 +5366,8 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
   count, or a length that does not match the cell count.
 - `void Clear()` — empties every cell; keeps the shape and seed.
 - `bool IsEmpty { get; }` — whether every cell is empty. After `Subtract`, `true` means the
-  two sets were equal, provided neither side added a key twice. An `O(CellCount)` scan.
+  two sets were equal, provided each side adds each key at most once and removes only keys it
+  holds. An `O(CellCount)` scan.
 - `int CellCount`, `int HashCount`, `ulong Seed { get; }` — the shape both sides must share.
 - `int SerializedSize { get; }` — `HeaderSize + SerializedCellSize · CellCount` bytes.
 
@@ -5412,13 +5414,17 @@ untrusted peer as untrusted input.
 ### Keys and seeds
 
 Every key, `0` and `ulong.MaxValue` included, is an ordinary key. The filter models a *set* but
-stores net counts, so deduplicate each side's keys before adding them. A key added twice to one
+stores net counts, so deduplicate each side's keys before adding them, and remove only keys a
+side holds. A key added twice to one
 filter cannot decode on its own; after `Subtract`, only the difference in counts remains, so a
 key added twice on one side and once on the other decodes as held by the first side only. A
 doubled key adds `+2` to its cells' counts but nothing to their XOR sums, so a cell it shares
 with one of the other side's keys reads exactly like that key alone with the opposite sign:
 decoding can then succeed with the key on the wrong side and the doubled key missing, and
-`IsEmpty` can report equal sets when colliding keys are doubled on both sides. Counts are 32-bit and
+`IsEmpty` can report equal sets when colliding keys are doubled on both sides. A key removed from
+a side that does not hold it (never added there, or removed once more than it was added) nets `−1`
+there: it decodes as held only by the other side, and if the other side does hold it, it nets `±2`
+after `Subtract`, with a doubled key's hazards. Counts are 32-bit and
 wrap on overflow, which is harmless, because the subtraction and the `±1` test are both exact
 modulo `2^32`.
 

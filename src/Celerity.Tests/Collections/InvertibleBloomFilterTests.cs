@@ -326,23 +326,43 @@ public class InvertibleBloomFilterTests
     }
 
     [Fact]
-    public void RemovingAKeyTheOtherSideAdded_CanHideAKeyLikeADuplicate()
+    public void RemovingAKeyThisSideDoesNotHold_HasTheDoubledKeyHazards()
     {
-        // Removing a key this side never added, while the other side added it, nets -2 after Subtract. With
-        // every key in every cell, the cells then read exactly like key 9 alone with count -1: decoding succeeds,
-        // lists 9 on the other side although only this side added it, and loses 5.
-        var mine = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
-        mine.Remove(5);
-        mine.Add(9);
-        var theirs = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
-        theirs.Add(5);
-        mine.Subtract(theirs);
+        // A key removed from a side that does not hold it nets -1 there, and -2 after Subtract if the other side
+        // holds it. With every key in every cell, the cells then read exactly like key 9 alone with count -1:
+        // decoding succeeds, lists 9 on the other side although only this side holds it, and loses 5. Removing
+        // a key this side never added and removing one a second time are the same mistake.
+        var neverAdded = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        neverAdded.Remove(5);
+        neverAdded.Add(9);
+        var removedTwice = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        removedTwice.Add(5);
+        removedTwice.Remove(5);
+        removedTwice.Remove(5);
+        removedTwice.Add(9);
 
-        var onlyInThis = new List<ulong>();
-        var onlyInOther = new List<ulong>();
-        Assert.True(mine.TryDecode(onlyInThis, onlyInOther));
-        Assert.Empty(onlyInThis);
-        Assert.Equal(new ulong[] { 9 }, onlyInOther);
+        foreach (var mine in new[] { neverAdded, removedTwice })
+        {
+            var theirs = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+            theirs.Add(5);
+            mine.Subtract(theirs);
+
+            var onlyInThis = new List<ulong>();
+            var onlyInOther = new List<ulong>();
+            Assert.True(mine.TryDecode(onlyInThis, onlyInOther));
+            Assert.Empty(onlyInThis);
+            Assert.Equal(new ulong[] { 9 }, onlyInOther);
+        }
+
+        // Each side removing the other's key cancels every cell, so IsEmpty reports sets that differ as equal.
+        var a = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        a.Add(9);
+        a.Remove(5);
+        var b = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        b.Add(5);
+        b.Remove(9);
+        a.Subtract(b);
+        Assert.True(a.IsEmpty);
     }
 
     [Fact]
