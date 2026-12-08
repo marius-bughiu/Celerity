@@ -5980,11 +5980,15 @@ that rule does depends on the net count it leaves:
   returns `false`, because the check-hash sum weighs each key by its count. A doubled key `x`
   that shares a cell with a key `y` at `−1` leaves `2·c(x) − c(y)` there, not the `c(y)` of `y`
   alone at `+1`; colliding keys doubled on opposite sides leave `2·(c(x) − c(y))`, not zero.
-  Either passes only if `c(x) ≡ c(y)` modulo `2^63`, about a `2^-63` event per cell. Counts
-  divisible by a higher power of two weaken that bound, because the sums are modulo `2^64`: keys
-  at `+n` and `−n` that share every cell cancel whenever `c(x) ≡ c(y)` modulo `2^(64−r)`, where
-  `2^r` is the largest power of two dividing `n`, so they get through with a probability of about
-  `2^(r−64)`: keys at `±6` as rarely as keys at `±2`, keys at `±12` as often as keys at `±4`.
+  Either passes only if `c(x) ≡ c(y)` modulo `2^63`, about a `2^-63` event per cell. Higher
+  powers of two weaken that bound, because the sums are modulo `2^64`. When a cell's count and
+  key sum fit a wrong reading (empty, or one key at `±1`), the check-hash sum lets it through
+  with a probability of about `2^(r−64)`, where `2^r` is the largest power of two dividing every
+  key's gap between its net count and the count that reading gives it. So keys at `+n` and `−n`
+  that share every cell cancel whenever `c(x) ≡ c(y)` modulo `2^(64−r)`, with `2^r` the largest
+  power of two dividing `n`: keys at `±6` as rarely as keys at `±2`, keys at `±12` as often as
+  keys at `±4`. A key at `+9` beside one at `−8` leaves `9·c(x) − 8·c(y)`, which reads as `x`
+  alone at `+1` when `8·(c(x) − c(y)) ≡ 0`, about a `2^-61` event.
 - **A misuse that leaves a key at `±1` decodes by its net count.** No check can tell it from a
   real difference: a key added twice on one side and once on the other decodes as held by the
   first side only, and a key removed from a side that does not hold it, while the other side
@@ -6006,7 +6010,7 @@ series on the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) i
 
 | Operation | 1,000 keys (`d = 10`) | 100,000 keys (`d = 1,000`) |
 | --- | ---: | ---: |
-| Reconcile (both filters built, subtracted, decoded vs `HashSet` built from A, then `SymmetricExceptWith(B)`) | 9.14 µs vs 10.7 µs (1.18x) | 897 µs vs 2,760 µs (3.1x) |
+| Reconcile (both filters built, subtracted, decoded vs `HashSet` built from A, then `SymmetricExceptWith(B)`) | 9.14 µs vs 10.7 µs (1.2x) | 897 µs vs 2,760 µs (3.1x) |
 | Build one side (`Add` × n vs pre-sized `HashSet<ulong>.Add` × n) | 4.37 µs vs 2.12 µs (2.1x **slower**) | 437 µs vs 370–530 µs (level) |
 | Allocated per reconcile | 2.7 KB vs 21.7 KB | 88 KB vs 2,147 KB |
 | Bytes one side sends | 980 B vs 8,000 B for its keys | 30,660 B vs 800,000 B |
