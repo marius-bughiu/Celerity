@@ -33,9 +33,10 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// Decoding either lists the whole difference or returns <c>false</c>; as long as each side added each key
-/// at most once, it does not return a partial or wrong list. A wrong answer then needs a cell holding
-/// several keys to pass the 64-bit check-hash test, about a <c>2^-64</c> event a cell. It fails when the difference has outgrown the table: size the table
-/// with <see cref="RecommendedCellCount"/>, and on failure rebuild both sides at a larger size. The keys
+/// at most once and removed only keys it had added, it does not return a partial or wrong list. A wrong
+/// answer then needs a cell holding several keys to pass the 64-bit check-hash test, about a
+/// <c>2^-64</c> event a cell. It fails when the difference has outgrown the table: size the table with
+/// <see cref="RecommendedCellCount"/>, and on failure rebuild both sides at a larger size. The keys
 /// themselves are not stored anywhere, so the filter cannot answer membership or enumerate its contents.
 /// </para>
 /// <para>
@@ -254,8 +255,9 @@ public sealed class InvertibleBloomFilter
     /// <remarks>
     /// The filter cannot check that <paramref name="key"/> was added. Removing a key that was never
     /// added records it as a <em>negative</em> key, which <see cref="TryDecode"/> later reports among the
-    /// keys only the other side holds. Removing a key more times than it was added has the hazards of
-    /// adding one twice (see <see cref="Add"/>).
+    /// keys only the other side holds; if the other side did add it, the key's net count after
+    /// <see cref="Subtract"/> is <c>±2</c>, with the hazards of adding one twice (see <see cref="Add"/>).
+    /// Removing a key more times than it was added has those hazards too.
     /// </remarks>
     public void Remove(ulong key) => Apply(key, -1);
 

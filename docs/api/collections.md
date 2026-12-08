@@ -5274,9 +5274,10 @@ The contract:
 - **Sized for the difference.** Pick the cell count with `RecommendedCellCount(d)`. Both
   sides must use the same cell count, hash count and seed.
 - **All or nothing.** `TryDecode` lists the whole difference or returns `false` and touches
-  neither output. While each side adds each key at most once, it does not return a partial or
-  wrong list; a wrong answer then needs a cell holding several keys to pass a 64-bit check-hash
-  test, about a `2^-64` event per cell. A key added twice to one side can make it succeed with a
+  neither output. While each side adds each key at most once and removes only keys it added, it
+  does not return a partial or wrong list; a wrong answer then needs a cell holding several keys
+  to pass a 64-bit check-hash test, about a `2^-64` event per cell. A key added twice to one side,
+  or removed by a side that never added it while the other side did, can make it succeed with a
   wrong list (see *Keys and seeds* below).
 - **Failure means rebuild.** A difference larger than the table was sized for fails to
   decode. Rebuild both sides at a larger size and retry.
@@ -5339,7 +5340,8 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
   added twice on one side and once on the other decodes as held by the first side only. A doubled
   key can also hide one of the other side's keys, which then decodes on the wrong side.
 - `void Remove(ulong key)` — removes a key. Removing a key that was never added records it as
-  a negative key, which `TryDecode` reports among the keys only the other side holds.
+  a negative key, which `TryDecode` reports among the keys only the other side holds; if the
+  other side added it, its net count is `±2`, with the hazards of a key added twice.
 - `void Subtract(InvertibleBloomFilter other)` — subtracts `other` in place, cell by cell, so
   this filter afterwards holds the difference: keys only this side added count `+1`, keys only
   `other` added count `−1`, and shared keys cancel. `other` is left unchanged (unless it is

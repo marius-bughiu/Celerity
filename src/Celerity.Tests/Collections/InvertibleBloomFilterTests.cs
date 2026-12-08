@@ -326,6 +326,26 @@ public class InvertibleBloomFilterTests
     }
 
     [Fact]
+    public void RemovingAKeyTheOtherSideAdded_CanHideAKeyLikeADuplicate()
+    {
+        // Removing a key this side never added, while the other side added it, nets -2 after Subtract. With
+        // every key in every cell, the cells then read exactly like key 9 alone with count -1: decoding succeeds,
+        // lists 9 on the other side although only this side added it, and loses 5.
+        var mine = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        mine.Remove(5);
+        mine.Add(9);
+        var theirs = new InvertibleBloomFilter(cellCount: 4, hashCount: 4);
+        theirs.Add(5);
+        mine.Subtract(theirs);
+
+        var onlyInThis = new List<ulong>();
+        var onlyInOther = new List<ulong>();
+        Assert.True(mine.TryDecode(onlyInThis, onlyInOther));
+        Assert.Empty(onlyInThis);
+        Assert.Equal(new ulong[] { 9 }, onlyInOther);
+    }
+
+    [Fact]
     public void TryDecode_OfAWholeSet_ListsEveryKey()
     {
         // Without a Subtract the filter decodes its own content, if the table is large enough.
