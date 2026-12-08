@@ -5825,10 +5825,11 @@ The contract:
   sides must use the same cell count, hash count and seed.
 - **All or nothing.** `TryDecode` lists the whole difference or returns `false` and touches
   neither output. It does not return a partial or wrong list: a wrong answer needs a cell
-  holding several keys to pass a 64-bit check-hash test, about a `2^-64` event per cell. A key
-  added twice to one side, or removed from a side that does not hold it while the other side
-  holds it, makes the decode fail rather than hide another key, except with a probability of
-  about `2^-63` per cell. *Keys and seeds* below covers the misuse no check can see.
+  holding several keys to pass a 64-bit check-hash test, about a `2^-64` event per cell while
+  every key's net count is `−1`, `0` or `+1`. A key added twice to one side and not to the
+  other, or removed from a side that does not hold it while the other side holds it, makes the
+  decode fail rather than hide another key, except with a probability of about `2^-63` per
+  cell. *Keys and seeds* below covers larger counts and the misuse no check can see.
 - **Failure means rebuild.** A difference larger than the table was sized for fails to
   decode. Rebuild both sides at a larger size and retry.
 - **Keys only.** It stores no keys, so it cannot answer membership or enumerate its contents.
@@ -5887,8 +5888,9 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
 
 - `void Add(ulong key)` — adds a key. The filter cannot tell whether it is already present. A
   key added twice to one side and not to the other sits at `+2` after `Subtract`, which makes
-  `TryDecode` fail and `IsEmpty` false rather than hide one of the other side's keys; added twice
-  on one side and once on the other, it nets `+1` and decodes as held by the first side only.
+  `TryDecode` fail and `IsEmpty` false rather than hide one of the other side's keys (barring a
+  `2^-63` check-hash collision); added twice on one side and once on the other, it nets `+1` and
+  decodes as held by the first side only.
 - `void Remove(ulong key)` — removes a key. Removing a key that was never added records it as
   a negative key, which `TryDecode` reports among the keys only the other side holds; if the
   other side holds it, its net count is `±2`, which makes the decode fail like a key added
@@ -5918,7 +5920,7 @@ largest multiple of every supported hash count below `2^26`). `hashCount` must b
 - `bool IsEmpty { get; }` — whether every cell is empty. After `Subtract`, `true` means every
   key's net count is zero, so the two sets were equal if each side adds each key at most once and
   removes only keys it holds. Keys left at `+2` and `−2` by breaking that rule do not cancel into
-  an empty filter. An `O(CellCount)` scan.
+  an empty filter, except with a probability of about `2^-63`. An `O(CellCount)` scan.
 - `int CellCount`, `int HashCount`, `ulong Seed { get; }` — the shape both sides must share.
 - `int SerializedSize { get; }` — `HeaderSize + SerializedCellSize · CellCount` bytes.
 
@@ -5969,8 +5971,8 @@ untrusted peer as untrusted input.
 
 Every key, `0` and `ulong.MaxValue` included, is an ordinary key. The filter models a *set* but
 stores net counts, so deduplicate each side's keys before adding them, and remove only keys a
-side holds; the net counts after `Subtract` are then exactly the set difference. A side that
-breaks that rule cannot make another key decode wrongly:
+side holds; the net counts after `Subtract` are then exactly the set difference. What breaking
+that rule does depends on the net count it leaves:
 
 - **A key left at `±2` fails the decode.** That is a key added twice to one side and not to the
   other, or removed from a side that does not hold it (never added there, or removed once more
@@ -5978,14 +5980,17 @@ breaks that rule cannot make another key decode wrongly:
   returns `false`, because the check-hash sum weighs each key by its count. A doubled key `x`
   that shares a cell with a key `y` at `−1` leaves `2·c(x) − c(y)` there, not the `c(y)` of `y`
   alone at `+1`; colliding keys doubled on opposite sides leave `2·(c(x) − c(y))`, not zero.
-  Either passes only if `c(x) ≡ c(y)` modulo `2^63`, about a `2^-63` event per cell.
+  Either passes only if `c(x) ≡ c(y)` modulo `2^63`, about a `2^-63` event per cell. Larger
+  even counts weaken that bound, because the sums are modulo `2^64`: keys at `+2^r` and `−2^r`
+  that share every cell cancel whenever `c(x) ≡ c(y)` modulo `2^(64−r)`, so keys at `±2^r` get
+  through with a probability of about `2^(r−64)`.
 - **A misuse that leaves a key at `±1` decodes by its net count.** No check can tell it from a
   real difference: a key added twice on one side and once on the other decodes as held by the
   first side only, and a key removed from a side that does not hold it, while the other side
   does not hold it either, decodes as held only by the other side.
 
-Counts are 32-bit and wrap on overflow, which is harmless, because the subtraction and the `±1`
-test are both exact modulo `2^32`, as the check-hash sums are modulo `2^64`.
+Counts are 32-bit and wrap on overflow. Under the rule that is harmless, because the subtraction
+and the `±1` test are both exact modulo `2^32`, as the check-hash sums are modulo `2^64`.
 
 The default seed is a fixed constant, so anyone who can choose the keys can choose keys that
 collide in every partition; two such keys in the difference stall decoding. If an adversary

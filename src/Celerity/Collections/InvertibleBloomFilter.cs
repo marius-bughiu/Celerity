@@ -35,26 +35,28 @@ namespace Celerity.Collections;
 /// <para>
 /// Decoding either lists the whole difference (every key at a net count of <c>+1</c> or <c>−1</c>) or
 /// returns <c>false</c>; it does not return a partial or wrong list. A wrong answer needs a cell holding
-/// several keys to pass the 64-bit check-hash test, about a <c>2^-64</c> event a cell. It fails when the
-/// difference has outgrown the table: size the table with <see cref="RecommendedCellCount"/>, and on
-/// failure rebuild both sides at a larger size. The keys themselves are not stored anywhere, so the
-/// filter cannot answer membership or enumerate its contents.
+/// several keys to pass the 64-bit check-hash test, about a <c>2^-64</c> event a cell while every key's
+/// net count is <c>−1</c>, <c>0</c> or <c>+1</c>. It fails when the difference has outgrown the table:
+/// size the table with <see cref="RecommendedCellCount"/>, and on failure rebuild both sides at a larger
+/// size. The keys themselves are not stored anywhere, so the filter cannot answer membership or
+/// enumerate its contents.
 /// </para>
 /// <para>
 /// Keys are <see cref="ulong"/> because a cell XORs them together, which only a fixed-width key survives.
 /// Reconcile richer items by their 64-bit IDs or hashes. The filter models a <em>set</em> but stores net counts,
 /// so add each key at most once per side and remove only keys that side holds: the net counts after
-/// <see cref="Subtract"/> are then exactly the set difference. A side that breaks the rule cannot make another
-/// key decode wrongly. A key left at a net count of <c>±2</c> (added twice to one side and not to the other, or
-/// removed from a side that does not hold it while the other side holds it) makes <see cref="TryDecode"/> return
-/// <c>false</c> and <see cref="IsEmpty"/> return <c>false</c>, except with a probability of about <c>2^-63</c> a
-/// cell: the check-hash sum weighs it by its count, so it cannot pass for a single key or cancel another doubled
-/// key. What no check can see is a misuse that leaves a key at <c>±1</c>: added twice on one side and once on the
-/// other, a key decodes as held only by the first side, and removed from a side that does not hold it (never
-/// added there, or removed once more than it was added) while the other side does not hold it either, as held only
-/// by the other side. Every key, <c>0</c> included, is an ordinary key. Counts wrap on overflow, which is harmless:
-/// the subtraction and the <c>±1</c> test are both exact modulo <c>2^32</c>, as the check-hash sums are modulo
-/// <c>2^64</c>.
+/// <see cref="Subtract"/> are then exactly the set difference. Breaking the rule can leave a key at a net count
+/// of <c>±2</c> (added twice to one side and not to the other, or removed from a side that does not hold it while
+/// the other side holds it), which makes <see cref="TryDecode"/> return <c>false</c> and <see cref="IsEmpty"/>
+/// return <c>false</c>, except with a probability of about <c>2^-63</c> a cell: the check-hash sum weighs the key
+/// by its count, so it cannot pass for a single key or cancel another doubled key. The sums are modulo
+/// <c>2^64</c>, so larger even counts weaken that bound: keys at <c>±2^r</c> get through with a probability of
+/// about <c>2^(r−64)</c>. What no check can see is a misuse that leaves a key at <c>±1</c>: added twice on one
+/// side and once on the other, a key decodes as held only by the first side, and removed from a side that does not
+/// hold it (never added there, or removed once more than it was added) while the other side does not hold it
+/// either, as held only by the other side. Every key, <c>0</c> included, is an ordinary key. Counts wrap on
+/// overflow, which is harmless under the rule: the subtraction and the <c>±1</c> test are both exact modulo
+/// <c>2^32</c>, as the check-hash sums are modulo <c>2^64</c>.
 /// </para>
 /// <para>
 /// Cell positions and check hashes come from a SplitMix64-style mix keyed by <see cref="Seed"/>. The
@@ -254,8 +256,8 @@ public sealed class InvertibleBloomFilter
     /// leaves its cells holding it twice, and after <see cref="Subtract"/> only the net count is left. If
     /// the other side added it once, it nets <c>+1</c> and decodes as a key the other side lacks; if not,
     /// it sits at <c>+2</c>, which makes <see cref="TryDecode"/> return <c>false</c> and
-    /// <see cref="IsEmpty"/> return <c>false</c> rather than hide one of the other side's keys.
-    /// Deduplicate each side's keys before adding them.
+    /// <see cref="IsEmpty"/> return <c>false</c> rather than hide one of the other side's keys, except
+    /// with a probability of about <c>2^-63</c> a cell. Deduplicate each side's keys before adding them.
     /// </remarks>
     public void Add(ulong key) => Apply(key, 1);
 
@@ -322,8 +324,9 @@ public sealed class InvertibleBloomFilter
     /// <see cref="CellCount"/>; it also happens at the recommended size well under 1% of the time,
     /// when the filter was tampered with, and when a key's net count is not −1, 0 or +1 (added twice to
     /// one filter and not to the other, for example). Such a key cannot be listed, and because the
-    /// check-hash sum weighs each key by its count it cannot pass for another key either, except with a
-    /// probability of about <c>2^-63</c> a cell.
+    /// check-hash sum weighs each key by its count, a key at <c>±2</c> cannot pass for another key
+    /// either, except with a probability of about <c>2^-63</c> a cell. Larger even counts weaken that:
+    /// keys at <c>±2^r</c> get through with a probability of about <c>2^(r−64)</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="onlyInThis"/> or <paramref name="onlyInOther"/> is <c>null</c>.
