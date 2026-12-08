@@ -10820,7 +10820,7 @@ public HnswIndex(int dimension, int capacity = 0, int m = 16, int efConstruction
 | `Clear()` | Removes every vector and reseeds the level generator, so re-adding the same vectors in order rebuilds the same graph. A no-op on an empty index, which leaves enumerators valid. |
 | `GetEnumerator()` | Struct enumerator over the values in id order; fails fast if the index is modified. |
 
-**Throws** `ArgumentException` when a vector or query has the wrong length, or a component that is `NaN`, infinite, or larger than `MaxMagnitude` (`1e15`) in magnitude. That bound keeps every squared distance, dot product and squared norm finite at the largest dimension, so no comparison is ever between two infinities. `ArgumentOutOfRangeException` for an id not handed out or a negative `count`.
+**Throws** `ArgumentException` when a vector or query has the wrong length, or a component that is `NaN`, infinite, or larger than `MaxMagnitude` (`1e15`) in magnitude. That bound keeps every squared distance, dot product and squared norm finite at the largest dimension, so no comparison is ever between two infinities. `ArgumentOutOfRangeException` for an id not handed out or a negative `count`. `InvalidOperationException` from `Add` once the index holds as many vectors as an index of this shape can address.
 
 ### Append-only, and a query is a write
 
