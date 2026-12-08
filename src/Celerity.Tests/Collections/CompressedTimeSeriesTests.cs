@@ -417,6 +417,51 @@ public class CompressedTimeSeriesTests
     }
 
     [Fact]
+    public void BitsPerPoint_ShouldMatchTheFiguresTheDocumentationQuotes()
+    {
+        // The benchmark's tenths gauge in the default blocks: 9.7 bits a point, 121,312 bytes after TrimExcess,
+        // 13.2x smaller than a List's 1,600,000.
+        CompressedTimeSeries series = BenchmarkGauge(seed: 42, CompressedTimeSeries.DefaultPointsPerBlock);
+        Assert.Equal(9.7, series.BitsPerPoint, 1);
+        series.TrimExcess();
+        Assert.Equal(121_312, series.MemoryUsageInBytes);
+        Assert.Equal(13.2, 1_600_000.0 / series.MemoryUsageInBytes, 1);
+
+        // A block costs more than its 192 bits of header and index, because it restarts the interval and the value
+        // window: 12.2 bits a point in blocks of 128 and 9.3 in blocks of 4,096.
+        Assert.Equal(12.2, BenchmarkGauge(seed: 42, 128).BitsPerPoint, 1);
+        Assert.Equal(9.3, BenchmarkGauge(seed: 42, 4_096).BitsPerPoint, 1);
+
+        // A larger block stops paying for itself past a few thousand points: on this draw a value window opened
+        // early in a 16,384-point block stays in use, wider than the values need, until the next block.
+        Assert.Equal(16.5, BenchmarkGauge(seed: 6, 16_384).BitsPerPoint, 1);
+        Assert.Equal(10.0, BenchmarkGauge(seed: 6, CompressedTimeSeries.DefaultPointsPerBlock).BitsPerPoint, 1);
+
+        // Thirty other draws of the generator land between 9.6 and 10.6 bits a point in the default blocks.
+        for (int seed = 1; seed <= 30; seed++)
+            Assert.InRange(BenchmarkGauge(seed, CompressedTimeSeries.DefaultPointsPerBlock).BitsPerPoint, 9.6, 10.6);
+    }
+
+    // CompressedTimeSeriesBenchmark's data: 100,000 per-second samples of a gauge in tenths that moves by 0.1 on
+    // half of them, with one timestamp in ten jittered by up to 5 ms.
+    private static CompressedTimeSeries BenchmarkGauge(int seed, int pointsPerBlock)
+    {
+        var rand = new Random(seed);
+        var series = new CompressedTimeSeries(pointsPerBlock);
+        long timestamp = 1_700_000_000_000;
+        double value = 50.0;
+        for (int i = 0; i < 100_000; i++)
+        {
+            timestamp += 1_000 + (rand.Next(10) == 0 ? rand.Next(-5, 6) : 0);
+            if (rand.Next(2) == 0)
+                value = Math.Round(Math.Clamp(value + (rand.Next(2) == 0 ? 0.1 : -0.1), 0, 100), 1);
+            series.Append(timestamp, value);
+        }
+
+        return series;
+    }
+
+    [Fact]
     public void TimeSeriesPoint_ShouldExposeItsParts()
     {
         var point = new TimeSeriesPoint(42, 2.5);

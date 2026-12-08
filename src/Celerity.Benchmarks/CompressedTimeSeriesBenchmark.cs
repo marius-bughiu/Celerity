@@ -19,7 +19,7 @@ using Celerity.Collections;
 //   Range     — sixteen queries, each for a window holding 1% of the points. The list arm is what a careful
 //               caller writes: a binary search on the timestamps, then a walk to the end of the window. The
 //               series binary-searches its block index and decodes from the block before the window, so it
-//               decodes up to PointsPerBlock points it then skips.
+//               decodes up to PointsPerBlock points before the window, plus the one after it that ends the scan.
 //   RangeScan — the same kind of sixteen queries against the baseline #686's criterion names: a full scan of the
 //               list with the window as a filter, which is what a caller writes who does not exploit the order.
 //               The series arm is the Range arm's, on a card of its own so each card keeps one reference series.

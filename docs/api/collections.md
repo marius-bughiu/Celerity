@@ -12984,6 +12984,9 @@ jittered by up to 5 ms), after `TrimExcess`. `List` is 16 bytes a point.
 | A two-decimal sine that changes every sample | 19.4 | **6.6× smaller** |
 | Uniformly random doubles | 61.4 | 2.1× smaller (timestamps only) |
 
+The benchmark's row is one draw of its generator (seed 42). Thirty other draws land between 9.6 and
+10.6 bits a point, 12.1× to 13.3× smaller.
+
 Timing, BenchmarkDotNet default job, .NET 10, Apple Silicon (M4), `CompressedTimeSeriesBenchmark`. The
 data is the tenths gauge that moves on half the samples. The baseline is a
 `List<TimeSeriesPoint>`: `List.Add` for `Append` (neither side pre-sized), a `foreach` for
@@ -13023,9 +13026,11 @@ the untrimmed list's 2,097,152 (15.5×). `Append`'s allocation column shows the 
 
 **`Range` is where the block index matters, and where it shows its limit.** The series
 binary-searches its block index and decodes from the last block that starts before the window, so a
-narrow window costs up to `PointsPerBlock` (512) decoded points it then skips. The list's binary
-search lands on the window directly. A smaller `PointsPerBlock` narrows the gap at the price of
-192 bits of header and index a block (1.5 bits a point at 128). Against a full scan of the list,
+narrow window costs up to `PointsPerBlock` (512) decoded points before it, plus the first point after
+it, which ends the scan. The list's binary search lands on the window directly. A smaller
+`PointsPerBlock` narrows the gap, at a price beyond the 192 bits of header and index a block: each
+block also restarts the interval and the value window, so this data takes 12.2 bits a point in
+128-point blocks against 9.7 at 512. Against a full scan of the list,
 the `RangeScan` rows, the index is what wins at 100,000 points: the scan compares every point for
 each window, while the series starts decoding near it. At 1,024 points scanning the whole list
 costs less than decoding from the start of a block.
@@ -13051,7 +13056,11 @@ These are local figures. The CI series on the dashboard is the contract.
 Points are grouped into blocks of `PointsPerBlock` (512 by default). A block opens with its first
 value stored raw; the series keeps its first timestamp and its bit offset in a block index, two
 `long`s a block. Every other point is written as a timestamp code followed by a value code, most
-significant bit first, into one growable `ulong[]` bit stream.
+significant bit first, into one growable `ulong[]` bit stream. Each block restarts the interval and
+the value window, so it decodes on its own; that restart, as well as the header and index, is what a
+block costs. Larger blocks pay for themselves only up to a few thousand points: a value window stays
+in use while later values fit it (below), and only a new block resets it, so one draw of the
+benchmark's generator took 16.5 bits a point in 16,384-point blocks against 10.0 at 512.
 
 **Timestamps** are stored as the *delta of the delta*: the change in the interval since the previous
 sample. A perfectly regular interval is `0`, written as a single bit; otherwise a prefix picks a
@@ -13062,7 +13071,7 @@ arithmetic carries it through intervals wider than `long.MaxValue`, so any non-d
 **Values** are XORed with the previous stored value. An unchanged value is one bit. A changed one
 pays a bit to say so and a bit for its storage mode (below), then stores only the run of bits that
 differ, as Gorilla does: reusing the previous run's position costs one more bit of header, describing
-a new run costs twelve.
+a new run costs twelve. A run is reused whenever the new bits fit inside it, however much wider it is.
 
 **Decimal erasure.** A decimal like `50.3` is not exact in binary (it is
 `50.29999999999999715…`), so the low mantissa bits of consecutive decimals differ almost at random,
@@ -13089,7 +13098,7 @@ The parameterless form uses `DefaultPointsPerBlock` (512). `pointsPerBlock` belo
 
 | Member | Description |
 | --- | --- |
-| `void Append(long timestamp, double value)` | Appends a sample, amortized `O(1)`. `timestamp` must be at least the last one appended (equal is allowed), or `ArgumentOutOfRangeException` is thrown and nothing changes. A point that would take the bit stream past `Array.MaxLength` words, about 16 GiB of encoded points, throws `InvalidOperationException`, and one past `int.MaxValue` points throws `OverflowException`, again with nothing changed. |
+| `void Append(long timestamp, double value)` | Appends a sample, amortized `O(1)`. `timestamp` must be at least the last one appended (equal is allowed), or `ArgumentOutOfRangeException` is thrown and nothing changes. A point the bit stream cannot reserve room for without passing `Array.MaxLength` words, about 16 GiB of encoded points, throws `InvalidOperationException`, and one past `int.MaxValue` points throws `OverflowException`, again with nothing changed. |
 | `int Count { get; }` | The number of points. |
 | `int PointsPerBlock { get; }` | How many points share a block. |
 | `double BitsPerPoint { get; }` | The average encoded size of a point: bit stream plus block index, without spare capacity. Compare against 128. `0` when empty. |
@@ -13098,7 +13107,7 @@ The parameterless form uses `DefaultPointsPerBlock` (512). `pointsPerBlock` belo
 | `RangeEnumerable GetRange(long fromInclusive, long toInclusive)` | The points with `fromInclusive <= Timestamp <= toInclusive`, in order, allocation-free: `O(log b + k + PointsPerBlock)` for `b` blocks and `k` points returned. An inverted range yields nothing. The block search runs when enumeration starts, so a range taken before further appends sees them. |
 | `Enumerator GetEnumerator()` | Decodes every point in order, allocation-free. |
 | `void Clear()` | Removes every point and keeps the arrays. The next append may use any timestamp. A clear of an empty series changes nothing and leaves enumerators valid. |
-| `void TrimExcess()` | Shrinks the arrays to what the points use. Does not invalidate enumerators. |
+| `void TrimExcess()` | Shrinks the arrays to what the points use, plus one zero word the decoder reads past the last bit. Does not invalidate enumerators. |
 
 `TimeSeriesPoint` is a `readonly struct` with `Timestamp`, `Value`, a constructor, `Deconstruct` and
 `ToString`. Enumerators fail fast: an `Append`, or a `Clear` that removes points, makes the next

@@ -33,7 +33,7 @@ namespace Celerity.Collections;
 /// Elf (Li et al., ICDE 2023), a value that rounds back to itself at <c>d</c> decimal places has the mantissa
 /// bits below that digit cleared before the XOR, and the decoder restores it by rounding at <c>d</c> places. The
 /// erasure is kept only when the restore reproduces every bit of the original, so it never loses anything; it
-/// takes a tenths gauge from about 29 bits a point to under 10. A value that jumps to an unrelated number every
+/// takes a tenths gauge from about 29 bits a point to about 10. A value that jumps to an unrelated number every
 /// sample (random noise, a hash) still costs about the raw eight bytes. <see cref="BitsPerPoint"/> reports what
 /// a given series achieved.
 /// </para>
@@ -41,8 +41,11 @@ namespace Celerity.Collections;
 /// <b>Blocks.</b> Points are grouped into blocks of <see cref="PointsPerBlock"/> (512 by default). A block
 /// opens with its first value stored raw, and the series keeps one entry per block — its first timestamp and
 /// where it starts in the bit stream — so <see cref="GetRange"/> binary-searches the blocks and decodes from the
-/// last block that starts before the range, never from the front. A larger block compresses slightly better
-/// (each block costs 192 bits of header and index) and makes a range query decode more points it then skips.
+/// last block that starts before the range, never from the front. Each block costs 192 bits of header and index
+/// and restarts the interval and the value window, which is what lets it decode on its own, so a small block costs
+/// more than its header suggests. Past a few thousand points a larger block stops paying for itself: a value
+/// window stays in use for as long as later values fit inside it, however much wider it is than they need, and
+/// only a new block resets it. A larger block also makes a range query decode more points it then skips.
 /// </para>
 /// <para>
 /// <b>Exactness.</b> Both channels are lossless: timestamps round-trip exactly for any non-decreasing sequence
@@ -127,8 +130,10 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
 
     /// <summary>Initializes an empty series with blocks of <paramref name="pointsPerBlock"/> points.</summary>
     /// <param name="pointsPerBlock">
-    /// How many points share a block. A range query decodes at most this many points it does not return, and
-    /// each block costs 192 bits of header and index, so the default of 512 adds under 0.4 bits a point.
+    /// How many points share a block. A range query decodes at most this many points before the range, plus the
+    /// first point after it, which ends the scan. A block costs its 192 bits of header and index plus what
+    /// restarting the interval and the value window costs: a tenths gauge that moves on half its samples takes
+    /// 12.2 bits a point in blocks of 128, 9.7 in the default 512 and 9.3 in 4,096.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="pointsPerBlock"/> is less than 1.</exception>
     public CompressedTimeSeries(int pointsPerBlock)
@@ -178,7 +183,7 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     /// <paramref name="timestamp"/> is smaller than the last timestamp in the series.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The bit stream cannot grow to hold another point: it would pass <see cref="Array.MaxLength"/> words,
+    /// The bit stream cannot reserve room for another point: it would pass <see cref="Array.MaxLength"/> words,
     /// about 16 GiB of encoded points. The series is left unchanged.
     /// </exception>
     /// <exception cref="OverflowException">
@@ -315,8 +320,9 @@ public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
     }
 
     /// <summary>
-    /// Shrinks the bit stream and the block index to exactly what the points use. A series that is done growing
-    /// (or will grow slowly) then holds no spare capacity; the next append grows the arrays again.
+    /// Shrinks the block index to exactly what the points use, and the bit stream to the words its bits fill plus
+    /// one zero word, which the decoder's 64-bit read needs. A series that is done growing (or will grow slowly)
+    /// then holds no capacity reserved for appends; the next append grows the arrays again.
     /// </summary>
     /// <remarks>
     /// Does not invalidate enumerators: the points are unchanged.
