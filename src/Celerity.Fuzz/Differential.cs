@@ -105,6 +105,7 @@ internal static class Differential
         ("SuccinctTrie", SuccinctTrieCase),
         ("SortedSpan", SortedSpanCase),
         ("ValueListBuilder", ValueListBuilderCase),
+        ("StreamVByte", StreamVByteCase),
         ("HyperLogLog", HyperLogLogCase),
         ("MinHashSketch", MinHashSketchCase),
         ("MinHashLshIndex", MinHashLshIndexCase),
@@ -6212,6 +6213,66 @@ internal static class Differential
         Check(snapshot.Count == sut.Count, "SuccinctTrie snapshot Count disagreed");
         Check(snapshot.NodeCount == sut.NodeCount, "SuccinctTrie snapshot NodeCount disagreed");
         Check(snapshot.Keys.SequenceEqual(sut.Keys), "SuccinctTrie snapshot keys disagreed");
+    }
+
+    // ---- SIMD bulk integer codec ---------------------------------------------
+
+    // StreamVByte against a one-value-at-a-time reference encoder written from the format: control bytes, then
+    // each value (or its wrapping difference from the one before) in its shortest little-endian width. Widths
+    // are drawn per value, the destination is sized exactly half the time (the byte-at-a-time write path), and
+    // the decoder reads both the exact block and a buffer with junk after it, so both vector-loop exits run.
+    // A truncated block must throw before writing anything.
+    private static void StreamVByteCase(Random rng)
+    {
+        int count = rng.Next(0, 600);
+        var values = new uint[count];
+        for (int i = 0; i < count; i++)
+            values[i] = (uint)rng.NextInt64(0, 1L << 32) >> rng.Next(0, 32);
+
+        bool delta = rng.Next(2) == 0;
+        uint initial = delta ? (uint)rng.NextInt64(0, 1L << 32) : 0;
+
+        var control = new byte[(count + 3) / 4];
+        var data = new List<byte>();
+        uint previous = initial;
+        for (int i = 0; i < count; i++)
+        {
+            uint x = delta ? values[i] - previous : values[i];
+            previous = values[i];
+            int length = x < 1u << 8 ? 1 : x < 1u << 16 ? 2 : x < 1u << 24 ? 3 : 4;
+            control[i / 4] |= (byte)((length - 1) << (2 * (i % 4)));
+            for (int b = 0; b < length; b++)
+                data.Add((byte)(x >> (8 * b)));
+        }
+
+        byte[] expected = [.. control, .. data];
+        int junk = rng.Next(0, 24);
+        byte[] buffer = new byte[rng.Next(2) == 0 ? expected.Length : StreamVByte.GetMaxEncodedLength(count) + junk];
+        rng.NextBytes(buffer);
+
+        int written = delta ? StreamVByte.EncodeDelta(values, buffer, initial) : StreamVByte.Encode(values, buffer);
+        Check(written == expected.Length, "StreamVByte wrote the wrong number of bytes");
+        Check(buffer.AsSpan(0, written).SequenceEqual(expected), "StreamVByte bytes disagree with the reference encoder");
+        Check(StreamVByte.GetStreamLength(buffer, count) == written, "StreamVByte.GetStreamLength disagreed");
+
+        var decoded = new uint[count];
+        foreach (byte[] source in new[] { buffer, expected })
+        {
+            Array.Clear(decoded);
+            int read = delta ? StreamVByte.DecodeDelta(source, decoded, initial) : StreamVByte.Decode(source, decoded);
+            Check(read == written, "StreamVByte decode consumed the wrong number of bytes");
+            Check(decoded.AsSpan().SequenceEqual(values), "StreamVByte decode did not recover the values");
+        }
+
+        if (written > 0)
+        {
+            Array.Fill(decoded, 0xDEADBEEFu);
+            bool threw = false;
+            try { _ = StreamVByte.Decode(expected.AsSpan(0, rng.Next(0, written)), decoded); }
+            catch (ArgumentException) { threw = true; }
+            Check(threw, "StreamVByte accepted a truncated block");
+            Check(Array.TrueForAll(decoded, v => v == 0xDEADBEEFu), "StreamVByte wrote before rejecting a truncated block");
+        }
     }
 
     // ---- sorted-span set algebra --------------------------------------------

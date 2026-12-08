@@ -4254,6 +4254,30 @@ void Check(bool condition, string message)
     strings.Dispose();
 }
 
+// StreamVByte (#692) — the SIMD bulk integer codec. Forces the Vector128.ShuffleNative decode loops (plain
+// and delta, whose prefix sum uses constant-index shuffles), the scalar loop that decodes whatever those
+// loops leave, the static shuffle-mask tables, and the truncated-source throw to compile under Native AOT.
+{
+    var values = new uint[103];
+    for (int i = 0; i < values.Length; i++) values[i] = (uint)(i * i * 7919);
+    var buffer = new byte[StreamVByte.GetMaxEncodedLength(values.Length)];
+    var decoded = new uint[values.Length];
+
+    int written = StreamVByte.Encode(values, buffer);
+    Check(StreamVByte.Decode(buffer, decoded) == written && decoded.AsSpan().SequenceEqual(values),
+        "StreamVByte.Encode / Decode round trip");
+    Check(StreamVByte.GetStreamLength(buffer, values.Length) == written, "StreamVByte.GetStreamLength");
+
+    written = StreamVByte.EncodeDelta(values, buffer, initial: 5);
+    Array.Clear(decoded);
+    Check(StreamVByte.DecodeDelta(buffer.AsSpan(0, written), decoded, initial: 5) == written
+        && decoded.AsSpan().SequenceEqual(values), "StreamVByte.EncodeDelta / DecodeDelta round trip");
+
+    bool truncatedThrows = false;
+    try { _ = StreamVByte.Decode(buffer.AsSpan(0, written - 1), decoded); } catch (ArgumentException) { truncatedThrows = true; }
+    Check(truncatedThrows, "StreamVByte throws on a truncated source");
+}
+
 // IHashProvider64 (#304) — the 64-bit hasher surface and the sketch dispatch that selects it.
 // The dispatch is a JIT/ILC-folded type test plus a once-boxed interface reference held in a
 // static generic field, so this forces ILC to compile both the folded constant and the boxed

@@ -60,7 +60,7 @@ The [decision table](docs/choosing-a-collection.md) maps a workload to a type in
 |---|---|
 | [`Celerity.Collections`](https://www.nuget.org/packages/Celerity.Collections/) | the collections above |
 | [`Celerity.Hashing`](https://www.nuget.org/packages/Celerity.Hashing/) | `IHashProvider<T>`, the struct hashers, `HashQualityEvaluator` — [API](docs/api/hashing.md) |
-| [`Celerity.Primitives`](https://www.nuget.org/packages/Celerity.Primitives/) | `FastUtils`, struct PRNGs, `VarInt`, `FastGuid`, `SortedSpan`, `ValueListBuilder`, `MortonCurve` / `HilbertCurve` — [API](docs/api/utilities.md) |
+| [`Celerity.Primitives`](https://www.nuget.org/packages/Celerity.Primitives/) | `FastUtils`, struct PRNGs, `VarInt`, `StreamVByte`, `FastGuid`, `SortedSpan`, `ValueListBuilder`, `MortonCurve` / `HilbertCurve` — [API](docs/api/utilities.md) |
 | [`Celerity.Sorting`](https://www.nuget.org/packages/Celerity.Sorting/) | `RadixSort`, `CountingSort`, `PartialSort`, `StringSort`, `KWayMerge`, `StableSort` — [API](docs/api/sorting.md) |
 | [`Celerity.Statistics`](https://www.nuget.org/packages/Celerity.Statistics/) | `DDSketch`, `KllSketch`, `ReservoirSampler`, `WeightedReservoirSampler`, `RunningStatistics`, `RunningCovariance`, `RollingQuantile`, `AliasTable` — [API](docs/api/statistics.md) |
 
