@@ -2791,7 +2791,7 @@ public sealed class CompressedIntSet : ISet<int>, IReadOnlySet<int>
 
 **Two caveats first, because they decide whether this type is for you.**
 
-1. **There is no portable serialization format.** Celerity does not ship serializers, so
+1. **There is no portable serialization format.** Celerity ships no serializer for this type, so
    `CompressedIntSet` cannot read or write the portable **Roaring** format. The Lucene / Druid /
    Spark posting-list interop that is the most common reason to reach for a Roaring bitmap is
    **not available here**. This is an in-process data structure, not an interop codec — which is
