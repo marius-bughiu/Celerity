@@ -23,6 +23,8 @@ using Celerity.Ring;
 /// ranked preference list over the same fifty nodes. Each category's <c>Allocated</c> column is the point.
 /// <c>CelerityMaglev_GetNode</c> routes the same keys through <see cref="StringMaglevHash{TNode}"/>, the
 /// one-load lookup table; its own sweep against a hand-rolled ring is <c>MaglevHashBenchmark</c>.
+/// <c>CelerityAnchor_GetNode</c> routes them through <see cref="StringAnchorHash{TNode}"/> at its default capacity;
+/// its own sweep is <c>AnchorHashBenchmark</c>.
 /// </remarks>
 [MemoryDiagnoser]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
@@ -37,6 +39,7 @@ public class RingBenchmark
     private StringConsistentHashRing<string> ring = null!;
     private StringRendezvousHash<string> pool = null!;
     private StringMaglevHash<string> maglev = null!;
+    private StringAnchorHash<string> anchor = null!;
     private uint[] baselineHashes = null!;
     private string[] baselineNodes = null!;
     private string[] keys = null!;
@@ -52,11 +55,13 @@ public class RingBenchmark
         ring = new StringConsistentHashRing<string>(VirtualNodesPerNode);
         pool = new StringRendezvousHash<string>();
         maglev = new StringMaglevHash<string>();
+        anchor = new StringAnchorHash<string>();
         foreach (var id in nodeIds)
         {
             ring.Add(id, id);
             pool.Add(id, id);
             maglev.Add(id, id);
+            anchor.Add(id, id);
         }
 
         // Baseline ring: MD5-hashed virtual nodes on a flat sorted continuum (the textbook hand-roll).
@@ -107,6 +112,16 @@ public class RingBenchmark
         int acc = 0;
         foreach (var key in keys)
             acc += maglev.GetNode(key).Length;
+        return acc;
+    }
+
+    [Benchmark]
+    [BenchmarkCategory("GetNode")]
+    public int CelerityAnchor_GetNode()
+    {
+        int acc = 0;
+        foreach (var key in keys)
+            acc += anchor.GetNode(key).Length;
         return acc;
     }
 

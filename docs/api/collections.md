@@ -2970,7 +2970,7 @@ foreach (int documentId in termA) // ascending order, no allocation
 var recentlyIngested = new CompressedIntSet();
 recentlyIngested.AddRange(90_000_000, 99_999_999); // 10M ids
 recentlyIngested.Optimize();
-Console.WriteLine(recentlyIngested.MemoryUsageInBytes); // hundreds of bytes, not tens of megabytes
+Console.WriteLine(recentlyIngested.MemoryUsageInBytes); // a few kilobytes, not tens of megabytes
 ```
 
 ---
@@ -3951,8 +3951,11 @@ XORs**, with no probe loop and no data-dependent branch.
 > its 32-bit code with `fmix64`. Widening spreads the code over the 64-bit range but creates
 > no entropy: the reachable space stays 2<sup>32</sup>, which puts a floor of roughly
 > `n / 2^32` under the realized false-positive rate — and, because the construction
-> deduplicates on the key, elements that share one are silently merged. Past ~10<sup>8</sup>
-> elements, use a 64-bit hasher.
+> deduplicates on the key, elements that share one are silently merged. An absent element whose
+> 32-bit code matches a stored one always tests present, which adds about `n / 2^32` to the
+> 0.39% fingerprint rate: 0.02% at a million elements, 0.23% at ten million (≈ 0.62% in all).
+> From about a million elements, use a 64-bit hasher such as `StringXxHash3Hasher` or
+> `Int64WangHasher`.
 
 ### Xor vs. Bloom vs. Cuckoo
 
@@ -3968,7 +3971,9 @@ Reach for `XorFilter` when the element set is **known up front and does not chan
 allow/deny lists, a precomputed "have I seen this key?" gate in front of an expensive exact
 lookup, read-only shard membership. If the set grows over the filter's lifetime use
 `BloomFilter`; if it also shrinks use `CuckooFilter`; if you need exact membership or to
-enumerate the elements use `FrozenCeleritySet` / `CeleritySet`.
+enumerate the elements use `FrozenCeleritySet` / `CeleritySet`. For a fixed set above about
+twenty thousand elements, [`BinaryFuseFilter`](#binaryfusefiltert-thasher) is the same filter
+in less memory (≈ 9.0 bits per element at a million).
 
 ### Sizing and the false-positive rate
 
@@ -3991,8 +3996,14 @@ collapse to one entry (harmless — both still test present), so `Count` is the 
 **Throws:**
 
 - `ArgumentNullException` if `source` is `null`.
-- `InvalidOperationException` if the peeling construction fails to converge after many reseeds
-  — only possible with a pathologically degenerate hasher, and effectively never in practice.
+- `InvalidOperationException` if the peel fails under every seed in its retry budget. An
+  ordinary input fails a seed only occasionally, so this takes a source built to do it: the seed
+  schedule is fixed, and a caller who controls the element hashes can plant one fully colliding
+  pair per seed. That needs no inversion when the hasher's output can be computed offline, as it
+  can for every Celerity hasher except `DefaultHasher<T>` over a type whose hash code is
+  randomized per process, such as `string` (the keyed string hashers carry fixed, built-in keys):
+  a pair can then be found by brute force. Treat a source an adversary controls as able to raise
+  this exception.
 
 ### Methods and properties
 
@@ -4033,6 +4044,300 @@ bool MightBeIssued(string apiKey)
     if (!known.Contains(apiKey))
         return false;
     return Database.ApiKeyExists(apiKey);
+}
+```
+
+---
+
+## BinaryFuseFilter&lt;T, THasher&gt;
+
+A **build-once, immutable** **probabilistic** set membership filter, and the successor to
+[`XorFilter<T, THasher>`](#xorfiltert-thasher): the same 8-bit fingerprint, the same
+**no false negatives** and fixed ~0.39% false-positive rate, the same three-read lookup — but
+**smaller for large sets and faster to query**. Like `XorFilter` there is **no `Add`, `Remove`,
+or `Clear`**: the element set is supplied once and the filter is then read-only.
+
+```csharp
+public class BinaryFuseFilter<T, THasher>
+    where THasher : struct, IHashProvider<T>
+```
+
+### How it works
+
+The structure is the **binary fuse filter** of Graf &amp; Lemire (*"Binary Fuse Filters: Fast and
+Smaller Than Xor Filters"*, ACM JEA 2022). The query is an xor filter's —
+
+```
+fingerprint(x) == store[h0] XOR store[h1] XOR store[h2]
+```
+
+— and construction is the same peel. What changes is where the three slots are. An xor filter
+cuts its store into three thirds and puts one slot of every element in each. A binary fuse filter
+cuts it into **many segments of a power-of-two length** and puts an element's three slots in
+**three consecutive segments**: `h0` anywhere in the first `segmentCount` segments, `h1` and
+`h2` one and two segments further on. Two things follow.
+
+- **Fewer spare slots.** The locality makes the peel converge with less headroom, so the store
+  tends to `1.125 · n` bytes for a large set, against an xor filter's `1.23 · n`.
+- **Faster lookups.** On an Apple M4 a `Contains` was about **1.34x faster** than `XorFilter`'s
+  at both 1,000 and 100,000 elements, for hits and misses alike, and about 3x faster than a
+  `HashSet<int>` at 100,000 (at 1,000 it ties the hash set on hits and is 1.19x slower on misses).
+- **About the same build cost.** Construction counting-sorts the hashed keys by segment before
+  peeling, but at these sizes that bought no speed: the build was 1.25x slower than
+  `XorFilter`'s at 1,000 elements and 1.06x slower at 100,000, both dominated by deduplicating
+  the source and by the peel itself. Either filter builds several times slower than a
+  `HashSet<int>`; they are for sets that are built rarely and read often.
+
+### Choosing between it and `XorFilter`
+
+**The saving is a large-set effect.** The slot factor the peel needs rises as the set shrinks —
+`max(1.125, 0.875 + 0.25 · ln(10⁶) / ln n)`, the paper's sizing rule — so the two filters are
+about the same size at twenty thousand elements, and below that the fuse filter is the larger
+one:
+
+| Elements | `XorFilter` bits/element | `BinaryFuseFilter` bits/element |
+|---:|---:|---:|
+| 1,000 | 10.08 | 11.26 |
+| 10,000 | 9.86 | 10.24 |
+| 20,000 | 9.85 | 9.83 |
+| 100,000 | 9.84 | 9.50 |
+| 1,000,000 | 9.84 | 9.04 |
+
+Use `XorFilter` below about twenty thousand elements and `BinaryFuseFilter` above it.
+`BitsPerElement` reports what a built filter actually costs.
+
+> **Hash entropy.** As for `XorFilter`: the 64-bit key is the hasher's own `Hash64` when it
+> implements [`IHashProvider64<T>`](hashing.md#ihashprovider64t), and otherwise the 32-bit code
+> widened with `fmix64`, which leaves the reachable space at 2<sup>32</sup>. An absent element
+> whose 32-bit code matches a stored one always tests present, which adds about `n / 2^32` to the
+> 0.39% fingerprint rate: 0.02% at a million elements, 0.23% at ten million (≈ 0.62% in all). From
+> about a million elements, use a 64-bit hasher such as `StringXxHash3Hasher` or `Int64WangHasher`.
+
+### Constructor
+
+```csharp
+public BinaryFuseFilter(IEnumerable<T> source)
+```
+
+Builds a filter holding exactly the elements of `source`. The constructor **deduplicates
+internally** on the 64-bit element hash, so `Count` is the number of *distinct* element hashes
+and the store is sized for that count, not for the source length.
+
+**Throws:**
+
+- `ArgumentNullException` if `source` is `null`.
+- `InvalidOperationException` if the peel fails under every seed in its retry budget. An
+  ordinary input fails a seed only occasionally, so this takes a source built to do it: the seed
+  schedule is fixed, and a caller who controls the element hashes can plant one fully colliding
+  pair per seed. That needs no inversion when the hasher's output can be computed offline, as it
+  can for every Celerity hasher except `DefaultHasher<T>` over a type whose hash code is
+  randomized per process, such as `string` (the keyed string hashers carry fixed, built-in keys):
+  a pair can then be found by brute force. Treat a source an adversary controls as able to raise
+  this exception.
+
+### Methods and properties
+
+- `bool Contains(T item)` — `false` ⇒ definitely absent (no false negatives); `true` ⇒
+  probably present, subject to the ~0.4% false-positive rate.
+- `int Count { get; }` — the number of distinct element hashes represented.
+- `int SlotCount { get; }` — the number of 8-bit fingerprint slots, which is also the filter's
+  size in bytes: whole segments, `segmentCount + 2` of them.
+- `const int FingerprintBits` — fixed at 8.
+- `double FalsePositiveRate { get; }` — the fixed theoretical rate, `1 / 2⁸ ≈ 0.0039`.
+- `double BitsPerElement { get; }` — `SlotCount · 8 / Count`: ≈ 9.0 at a million elements,
+  more for smaller sets (see the table above); `0` for an empty filter.
+
+### Default-element handling
+
+As for `XorFilter`: the filter stores fingerprints, not keys, so `default(T)` (a zero `int`,
+`Guid.Empty`, the empty string) is an ordinary element, and a `null` reference is mapped to a
+fixed base hash so the hasher is never called with `null`.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+using Celerity.Hashing;
+
+// Ten million known-bad URLs, rebuilt nightly and read-only in between. At this size the
+// filter costs ~9.0 bits per URL — about 11 MB — where an XorFilter would take ~12 MB.
+string[] blockList = LoadBlockList();
+var blocked = new BinaryFuseFilter<string, StringXxHash3Hasher>(blockList);
+
+bool ShouldBlock(string url)
+{
+    // A false lets the request through immediately (no false negatives). About 0.4% of
+    // *absent* URLs also pass the filter, so a true is confirmed against the authoritative
+    // list, which makes the final answer exact. When most requests are absent, most of the
+    // filter's trues are those false positives: the filter's job is to skip the store for
+    // the rest.
+    return blocked.Contains(url) && BlockListStore.Contains(url);
+}
+```
+
+---
+
+## RangeFilter
+
+A **build-once, immutable** **range** filter over `ulong` keys. Where the point filters answer
+"may this key be present?", it answers **"may any key lie in `[low, high]`?"** — the question a
+sorted run, a file segment or a time-partitioned shard asks before paying for a range scan —
+with **no false negatives** and a false-positive rate bounded for **every** query.
+
+```csharp
+public sealed class RangeFilter
+```
+
+### How it works
+
+The construction is the Grafite range filter of Costa, Ferragina &amp; Vinciguerra (*"Grafite:
+Taming Adversarial Queries with Optimal Range Filters"*, SIGMOD 2024). The key space is cut
+into blocks of `L` consecutive values (`MaxRangeLength`). A key's block number is hashed into a
+reduced universe of `r = ⌈n · L / ε⌉` values, and the key's offset inside its block is added on,
+modulo `r`:
+
+```
+h(x)     = (hash(x / L) + x mod L) mod r
+hash(k)  = (((a · k + b) mod 2^128) >> 64) · r >> 64
+```
+
+`hash` is Dietzfelbinger's strongly universal multiply-shift — the top 64 bits of `a · k + b`
+over 128-bit arithmetic, with `a` and `b` two random 128-bit coefficients — reduced to `[0, r)`
+by a multiply-high.
+
+Inside one block the mapping is a shift, so it keeps order and adjacency; across blocks it is a
+hash. The `n` mapped values are sorted, deduplicated and stored in an
+[`EliasFanoSequence`](#eliasfanosequence). A query of at most `L` values covers at most two
+blocks, so its image is at most two runs of consecutive values (each may wrap past `r`), and
+each run is answered by one `TryGetLowerBound`.
+
+### The guarantee
+
+A false positive needs a key from some *other* block to land inside the query's image, whose
+size is the query's length `ℓ`. The multiply-shift family is pairwise independent: over a random
+`a` and `b`, the 64-bit hashes of two distinct blocks are independent and uniform, and the
+reduction to `[0, r)` gives each residue at most `2^64 / r + 1` of them. So for any range of
+`ℓ ≤ L` values:
+
+```
+P(false positive) ≤ ℓ · n · (1/r + 2^-64) ≤ ℓ · ε / L + ℓ · n / 2^64
+```
+
+— `ε` (`FalsePositiveRate`) for a range of `L` values and `ε / L` for a single key, plus a second
+term below `2^-30` whenever `n · L < 2^34`. The probability is over the hash, not over the
+queries, so it holds **whatever the queries look like**, including a range that starts right
+after a stored key — the correlated shape that breaks prefix-based range filters, which cannot
+tell such a range from the key it follows. It does assume the queries do not depend on `a` and
+`b`. By default the constructor draws them from `RandomNumberGenerator` — uniform, and unknown
+to whoever picks the queries — which is exactly what the proof needs. Passing a `seed` expands it
+into `a` and `b` with SplitMix64 instead: the filter becomes reproducible, but its coefficients
+come from only `2^64` possibilities, so the bound is then a heuristic (the measured rates still
+match it). Leave `seed` out when an adversary chooses the queries.
+
+Measured on random 64-bit keys (the false-positive suite pins the bound, not these figures): at `L = 64`, `ε = 1%`,
+uniformly placed empty ranges of 64 values are reported 1.02% of the time and ranges starting
+one past a key 0.97% (a million keys).
+
+### Space
+
+About `log2(L / ε) + 4` bits a key — the `EliasFanoSequence` of `n` values below `r` costs
+`floor(log2(r / n))` low bits each, plus about four for its high part and select indexes.
+
+| `L` | `ε` | Bits a key (measured) | vs. a sorted `ulong[]` |
+|---|---|---|---|
+| 64 | 5% | 13.7 | 4.7× smaller |
+| 64 | 1% | 16.2 | 4.0× smaller |
+| 1024 | 1% | 20.2 | 3.2× smaller |
+
+An `EliasFanoSequence` of the keys themselves — the exact alternative — costs about
+`log2(u / n) + 4` bits, where `u` is the span the keys cover: around 48 bits a key for a million
+keys spread over the 64-bit range.
+
+### Exact mode
+
+When the keys span no more than `r` values, storing each key's distance from the smallest one
+costs no more than storing its hash, so the filter does that and **every answer is exact**, for
+ranges of any length. `IsExact` reports it. This is the dense case — keys on average less than
+`L / ε` apart — where a filter has nothing to win.
+
+### Ranges longer than `L`
+
+The smallest and largest key are kept exactly: a range that misses `[min, max]` is always
+`false`, and one that overlaps it is clipped to it first. A clipped range longer than `L` spans
+more than two blocks and is answered **`true`** without a lookup in the hashed mode — still never
+a false negative, but with no bound on the false-positive rate. Size `L` for the longest range
+the workload asks about.
+
+### Constructor
+
+```csharp
+public RangeFilter(ReadOnlySpan<ulong> keys, long maxRangeLength, double falsePositiveRate, ulong? seed = null)
+```
+
+Builds a filter over `keys`, in any order; repeats count once (`Count` is the distinct count).
+The keys are copied, so the caller's buffer may be reused. Building sorts the keys and then their
+mapped values, `O(n log n)`, in one pooled buffer besides the encoding it keeps. Without a seed
+every filter draws fresh coefficients, so its false positives differ from run to run; two filters
+built from the same keys, parameters and seed are identical.
+
+**Throws** `ArgumentOutOfRangeException` when `maxRangeLength` is outside
+`[1, MaxRangeLengthLimit]` (`2^62`), when `falsePositiveRate` is not strictly between 0 and 1,
+or when `distinct keys · maxRangeLength / falsePositiveRate` exceeds `2^62`.
+
+Signed keys map to this order-preserving with `(ulong)key ^ 0x8000_0000_0000_0000`;
+non-negative keys, such as timestamps, can be cast directly.
+
+### Methods and properties
+
+- `bool MayContainRange(ulong low, ulong high)` — `false` ⇒ no key lies in the range; `true` ⇒
+  one does, or a false positive within the bound above. Throws `ArgumentException` when
+  `low > high`.
+- `bool MayContain(ulong key)` — the single-key range `[key, key]`, bounded by `ε / L`.
+- `int Count { get; }` — the number of distinct keys.
+- `long MaxRangeLength { get; }` — `L`.
+- `double FalsePositiveRate { get; }` — `ε`, the bound for a range of `L` values; `0` when the
+  filter is exact or empty.
+- `bool IsExact { get; }` — whether every answer is exact (the exact mode, or no keys).
+- `long MemoryUsageInBytes { get; }` — the encoding's size, the `MemoryUsageInBytes` of its
+  `EliasFanoSequence`.
+- `double BitsPerKey { get; }` — `MemoryUsageInBytes · 8 / Count`; `0` for an empty filter.
+- `const long MaxRangeLengthLimit` — `2^62`.
+
+### Cost
+
+A query is one or two `EliasFanoSequence.TryGetLowerBound` calls and a division by `L`; a
+range as long as `L` almost always straddles a block boundary, so it usually pays two. The
+filter is bought for its size, not its speed. Measured with `RangeFilterBenchmark` on an Apple
+M4 (random 64-bit keys, `L = 64`, `ε = 1%`, ranges of 64 values):
+
+| | 1,000 keys | 100,000 keys |
+|---|---|---|
+| Empty ranges, vs. `Array.BinarySearch` on the sorted `ulong[]` | 4.9× slower | 2.5× slower |
+| Ranges holding a key | 2.5× slower | 2.1× slower |
+| Build, vs. copying and sorting the array | 2.6× slower | 2.2× slower |
+
+Nearly all of the query time is the two successor searches over the `EliasFanoSequence`, about
+80&#160;ns each on this data. Building allocates about a quarter of what the sorted copy does.
+The type holds no mutable state after construction, so instances are safe to share across
+threads.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// One filter per sorted segment of a log-structured store, kept in memory while the
+// segments stay on disk. Queries ask about ranges of up to 64 values.
+var filter = new RangeFilter(segmentKeys, maxRangeLength: 64, falsePositiveRate: 0.01);
+
+IEnumerable<Record> Scan(ulong low, ulong high)
+{
+    // A false skips the segment's I/O and is always right; a true reads it. Of the empty
+    // ranges, about one in a hundred also answers true (fewer if shorter than 64 values),
+    // and that read finds nothing.
+    if (!filter.MayContainRange(low, high))
+        return [];
+    return ReadSegment(low, high);
 }
 ```
 
@@ -4713,7 +5018,10 @@ analytics and query planners, and deduplicated counting across distributed shard
 locally, then `UnionWith` the partial estimators). If you need an exact count, to test
 membership of a specific element, or to retrieve the stored elements, use a
 `HashSet<T>` / `CeleritySet<T, THasher>` instead; for approximate *membership* (rather
-than counting), use `BloomFilter<T, THasher>`.
+than counting), use `BloomFilter<T, THasher>`. If you also need the distinct count of an
+**intersection or difference** of two streams, use [`ThetaSketch`](#thetasketcht-thasher):
+`HyperLogLog` can only reach those by inclusion–exclusion, whose error is relative to the
+union rather than to the answer.
 
 ### Usage example
 
@@ -5019,6 +5327,8 @@ Use something else when:
 
 - you need the **exact** intersection, or the elements themselves: two `HashSet<T>`s;
 - you need the **size** of a set, not its overlap with another: `HyperLogLog<T, THasher>`;
+- you need the **size of the overlap** (`|A ∩ B|`, or `|A \ B|`) rather than its ratio:
+  [`ThetaSketch`](#thetasketcht-thasher);
 - you need **membership** of one element: `BloomFilter<T, THasher>`;
 - you need the sets **similar to one set** among many stored ones: index the sketches in a
   [`MinHashLshIndex`](#minhashlshindextkey-t-thasher) instead of comparing against each;
@@ -5250,6 +5560,246 @@ foreach (string url in index.Query(incoming))
     if (incoming.EstimateJaccard(sketches[url]) >= 0.8)
         Console.WriteLine($"near-duplicate of {url}");
 }
+```
+
+## ThetaSketch&lt;T, THasher&gt;
+
+A mergeable **distinct-count sketch with set expressions**, parameterized on a custom hash
+provider. Like [`HyperLogLog`](#hyperloglogt-thasher) it estimates how many distinct elements
+a stream holds in bounded memory. Unlike it, two sketches can also be **intersected** and
+**differenced**: `|A ∩ B|` ("users who visited both pages"), `|A \ B|` ("customers of A who
+never bought from B"), and any composition such as `|(A ∪ B) ∩ C|`. The exact answers need
+both sets in full: `HashSet<T>`s and an `O(|A|)` membership pass per question.
+
+```csharp
+public class ThetaSketch<T, THasher>
+    where THasher : struct, IHashProvider<T>
+
+public sealed class CompactThetaSketch<T, THasher>
+    where THasher : struct, IHashProvider<T>
+```
+
+The contract is the theta-sketch trade-off:
+
+- **Exact, then bounded.** Until it has seen about `1.5 · k` distinct elements
+  (`k = 2^precision`, 4,096 by default) the sketch holds every hash and counts exactly.
+  After that it holds between `k` and `1.5 · k` eight-byte hash values, 64&#160;KB at most at
+  the default precision, however long the stream.
+- **Set expressions.** `Compact()` freezes a sketch into an immutable, sorted
+  `CompactThetaSketch`; `CompactThetaSketch.Union`, `Intersect` and `Except` combine two of
+  them in one merge pass and return another, so expressions compose.
+- **Approximate answers with error bars.** A single sketch's relative standard error is about
+  `1 / sqrt(k)` (1.6% by default). An intersection or difference is estimated from the share
+  of the sample that lands in it, so a result holding a fraction `f` of the union has a
+  relative error of about `1 / sqrt(f · k)`. `GetLowerBound` / `GetUpperBound` give an
+  approximate confidence interval that reflects this.
+- **Add-only.** It cannot remove an element or say whether a specific element was added.
+
+### How it works
+
+This is the K-Minimum-Values **theta sketch** (Dasgupta, Lang, Rhodes &amp; Thaler, 2016).
+Each element is hashed once to 64 bits and mapped to a 63-bit sample value. The sketch keeps
+every distinct value at or below a threshold `θ` and none above it. While `θ` is `1` that is
+every value, and the count is exact. When the sketch holds more than `1.5 · k` values it keeps
+the `k` smallest and lowers `θ` to just below the next. The estimate is the retained count
+divided by `θ`. `θ` is not a fixed rate chosen in advance: it is set from the data, as the
+`(k + 1)`-th smallest hash, so the retained values are not an independent coin flip per
+element. The estimator is unbiased all the same; that is the KMV result (`k / U(k+1)` for
+the `(k + 1)`-th smallest of `N` uniform hashes has expectation `N`), which the theta-sketch
+framework extends to the counts between rebuilds and to the set operations below. The
+confidence bounds treat the retained count as binomial at rate `θ`, which is the standard
+approximation for these sketches rather than an exact model.
+
+Two sketches built with the same hasher sample the same elements at the same values. Cut both
+down to the smaller of their two thresholds and they are samples of their sets taken at one
+rate. The values in both are then a sample of the intersection, the values in only the first a
+sample of the difference, and the estimate is again the count over `θ`. That is what
+`HyperLogLog` cannot do: its registers keep a maximum, not a sample, so the only intersection
+it offers is inclusion–exclusion, `|A| + |B| − |A ∪ B|`. That subtracts two large estimates to
+get a small one, and its error is relative to the union, not to the answer.
+
+The table is open-addressed with linear probing and starts at 32 slots, doubling while the
+sketch is still exact, so a sketch of a small set stays small. Once the sketch samples, an
+element whose value is above `θ` costs one hash and one compare and never touches the table,
+and `θ` keeps falling as the stream grows, so almost every element of a long stream takes
+that path.
+
+Hashing follows `HyperLogLog`. A hasher implementing
+[`IHashProvider64<T>`](hashing.md#ihashprovider64t) supplies all 64 bits. A 32-bit-only
+hasher has its code avalanched by the SplitMix64 finalizer, a bijection, so two elements
+collide only when their 32-bit codes do. Only sketches built with the same `THasher` can be
+combined, which the type parameters enforce.
+
+### Constructors
+
+```csharp
+public ThetaSketch(int precision = 12)
+
+public ThetaSketch(
+    IEnumerable<T> source,
+    int precision = 12)
+```
+
+The first overload creates an empty sketch. The `IEnumerable<T>` overload adds every element
+of the source; duplicates do not change the sketch.
+
+`precision` must be between `MinPrecision` (4, `k = 16`) and `MaxPrecision` (20,
+`k = 1,048,576`, a 16&#160;MB table) inclusive. Each step up doubles the memory ceiling and
+divides the standard error by about 1.41.
+
+**Throws:**
+
+- `ArgumentOutOfRangeException` if `precision` is outside `[MinPrecision, MaxPrecision]`.
+- `ArgumentNullException` if `source` is `null` (enumerable overload). This check beats
+  the precision validation, so a `null` source with a bad precision surfaces as
+  `ArgumentNullException`.
+
+A `CompactThetaSketch` has no public constructor: get one from `ThetaSketch.Compact()` or as
+the result of a set operation.
+
+### Methods and properties
+
+`ThetaSketch<T, THasher>`:
+
+- `void Add(T item)` — adds an element. An element already represented, or one whose value
+  is above the threshold, does not change the sketch.
+- `double EstimateCardinality()` — the estimated number of distinct elements: the retained
+  count over `Theta`. Exact while `IsEstimationMode` is `false`.
+- `double GetLowerBound(int standardDeviations)` /
+  `double GetUpperBound(int standardDeviations)` — an approximate confidence interval at 1,
+  2 or 3 standard deviations: the range between the two bounds covers the true count with
+  roughly 68%, 95% or 99.7% confidence. Up to 120 retained values the bounds come from exact
+  Poisson tails, which keep their coverage when only a handful of values are retained (a
+  sparse intersection) and give an empty estimation-mode result a positive upper bound; they
+  are conservative, wider than needed, when `Theta` is close to 1. Above 120 they use the
+  Wilson score interval of the binomial. Both equal the exact count in exact mode, and the lower bound is never
+  below `RetainedCount`. Throws `ArgumentOutOfRangeException` for any other number of
+  standard deviations.
+- `void UnionWith(ThetaSketch<T, THasher> other)` — merges another sketch in place, so this
+  sketch afterwards summarizes the **union**. The threshold drops to the smaller of the two,
+  and the merged sketch keeps every value of either sketch below it, trimmed to this sketch's
+  `NominalEntries`. Precisions may differ; the result keeps this sketch's. Merging a sketch
+  into itself does nothing. Throws `ArgumentNullException` on `null`.
+- `void UnionWith(CompactThetaSketch<T, THasher> other)` — the same for a compact sketch,
+  which may be the result of a set expression, so `(A ∩ B) ∪ C` can be accumulated.
+- `CompactThetaSketch<T, THasher> Compact()` — an immutable, sorted snapshot, unaffected by
+  later adds. Copies and sorts the retained values: `O(n log n)` in `RetainedCount`.
+- `void Clear()` — resets to empty. Keeps the precision and the table it has grown to.
+- `int Precision { get; }`, `int NominalEntries { get; }` (`k = 2^precision`).
+- `int RetainedCount { get; }` — the hash values held: the exact distinct count in exact mode.
+- `double Theta { get; }` — the sampling rate, in `(0, 1]`.
+- `bool IsEstimationMode { get; }` — whether `Theta` is below `1`.
+- `bool IsEmpty { get; }` — whether the sketch summarizes the empty set (`O(1)`).
+- `double StandardError { get; }` — `1 / sqrt(k)`, the *nominal* relative standard error in
+  estimation mode: that of a sketch fed its stream directly, which holds at least `k` values.
+  It is fixed by the precision, so it overstates the accuracy of a sketch holding fewer
+  values, such as one that merged in a lower-precision sketch or a sparse set expression. A
+  dispersion, not a bound; for merged results read `GetLowerBound` / `GetUpperBound`, which
+  are computed from the values actually held.
+
+`CompactThetaSketch<T, THasher>` exposes the same `RetainedCount`, `Theta`,
+`IsEstimationMode`, `IsEmpty`, `EstimateCardinality()`, `GetLowerBound(int)` and
+`GetUpperBound(int)`, plus three static operations. Each takes two compact sketches, throws
+`ArgumentNullException` on `null`, restricts both to the smaller of their thresholds, walks
+the two sorted value arrays once (`O(n + m)`), and returns a new compact sketch:
+
+- `Union(a, b)` — `A ∪ B`: every value of either. It keeps all of them, so the result can
+  hold as many values as both operands together; to union many sketches in bounded memory,
+  accumulate them with `ThetaSketch.UnionWith` instead.
+- `Intersect(a, b)` — `A ∩ B`: the values in both. Exactly empty if either operand is.
+- `Except(a, b)` — `A \ B`: the values in `a` and not in `b`. Exactly empty if `a` is.
+
+An estimation-mode result with no values, such as an intersection that caught nothing, is not
+`IsEmpty`: the sample saw nothing at rate `θ`, but the set may still hold elements it missed,
+and `GetUpperBound` says how many.
+
+Neither type is thread-safe for writes; a `CompactThetaSketch` is immutable and safe to share.
+
+### Default-element handling
+
+The sketch stores hash values, not elements, so there is no empty-slot sentinel among the
+elements. `default(T)` — a zero `int`, `Guid.Empty`, or the empty string — is counted like
+any other element. An empty table slot is marked by `0`, which no sample value can be, since
+sample values start at `1`. A `null` reference is mapped to a fixed base hash so the sketch
+never invokes the hasher with `null`, matching the library's out-of-band-`null` convention.
+
+### Performance
+
+Two sets of `ItemCount` elements each sharing half of them, against `HashSet<int>`. Local
+default-job run on an Apple M4. The CI series on the
+[dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) is the contract.
+
+| Operation | 1,000 elements | 100,000 elements |
+| --- | ---: | ---: |
+| Size of the intersection (`Intersect` of two compact sketches vs a `HashSet.Contains` pass) | 1.71 µs vs 2.18 µs (1.28x) | 10.1 µs vs 818 µs (81x) |
+| Build one set (`Add` × n vs `HashSet<int>.Add` × n) | 5.21 µs vs 5.99 µs (1.15x) | 675 µs vs 1,103 µs (1.6x) |
+| Allocated per build | 32,744 B vs 58,600 B | 131,097 B vs 4,831,074 B |
+
+At 1,000 elements the sketch is still exact, so the intersection is a sorted merge against
+hash probes and the answer is exact too. At 100,000 it samples: the intersection merges the two samples, between 4,096 and
+6,144 values each, instead of probing 100,000 elements, and the estimate of the 50,000 shared
+elements carries a relative standard error of about 2.8%. The compact snapshots were taken
+outside the measured region, which is how they are used: frozen once, queried many times;
+`Compact()` itself copies and sorts the retained values. The build stays ahead because once
+the sketch samples, most elements are rejected by one compare against the threshold.
+
+The intersection's error grows as the overlap shrinks. In the accuracy tests, at a 1%
+overlap of two 100,000-element sets and equal memory (32&#160;KB each), the theta
+intersection's error was smaller than `HyperLogLog` inclusion–exclusion's.
+
+### Choosing it
+
+Reach for `ThetaSketch` when you need **distinct counts of set expressions** over data too
+large to keep: audience overlap ("users who saw campaign A and campaign B"), retention
+("users active last week and this week"), funnel steps, or deduplicated counts sliced by
+several dimensions and recombined at query time. Keep one compact sketch per slice, and
+answer `|A ∩ B|` or `|A \ B|` from two of them without touching the raw data. Per-shard
+sketches merge with `UnionWith`.
+
+Use something else when:
+
+- you only need **one** distinct count, or unions: `HyperLogLog<T, THasher>` is smaller for
+  the same error (16&#160;KB for ~0.8% at its default precision, against 64&#160;KB for ~1.6%
+  here) and also mergeable;
+- you need the **similarity** of two sets as a ratio, from a fixed and smaller footprint:
+  [`MinHashSketch`](#minhashsketcht-thasher);
+- you need the **exact** answer, or the elements themselves: `HashSet<T>`;
+- the intersection is a **tiny** share of the union. Its estimate rests on the few sampled
+  values that land in it, so check `GetLowerBound` / `GetUpperBound` before acting on it, or
+  raise the precision.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+using Celerity.Hashing;
+
+// One sketch per page, built from the user ids that visited it.
+var pricing = new ThetaSketch<long, Int64Murmur3Hasher>();
+var signup = new ThetaSketch<long, Int64Murmur3Hasher>();
+foreach (var visit in visits)
+{
+    if (visit.Page == "/pricing")
+        pricing.Add(visit.UserId);
+    else if (visit.Page == "/signup")
+        signup.Add(visit.UserId);
+}
+
+Console.WriteLine(pricing.EstimateCardinality()); // distinct visitors of /pricing
+
+// Freeze them to combine: who visited both pages, and who visited /pricing but not /signup.
+// The sketches keep hashes, not timestamps, so "both" says nothing about which came first.
+var p = pricing.Compact();
+var s = signup.Compact();
+var both = CompactThetaSketch<long, Int64Murmur3Hasher>.Intersect(p, s);
+var pricingOnly = CompactThetaSketch<long, Int64Murmur3Hasher>.Except(p, s);
+
+Console.WriteLine($"{both.EstimateCardinality():F0} visited both " +
+    $"(95%: {both.GetLowerBound(2):F0}–{both.GetUpperBound(2):F0})");
+Console.WriteLine($"{pricingOnly.EstimateCardinality():F0} visited /pricing but not /signup");
+
+// Per-shard sketches merge into one.
+pricing.UnionWith(pricingFromOtherShard);
 ```
 
 ## InvertibleBloomFilter
@@ -10417,6 +10967,149 @@ features.TryGetBounds(out double minX, out double minY, out double maxX, out dou
 Console.WriteLine($"{minX}, {minY} .. {maxX}, {maxY}");                // -8.6, 49.9 .. 1.8, 60.9
 ```
 
+## HnswIndex&lt;TValue, TDistance&gt;
+
+```csharp
+public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
+    where TDistance : struct, IVectorDistance
+```
+
+An **approximate nearest-neighbour index** over fixed-length `float` vectors: embeddings for retrieval and RAG, recommendation candidates, image or audio fingerprints, near-duplicate rows. Given a query vector it returns the `k` stored vectors nearest to it, after looking at several hundred of them rather than all `n`.
+
+.NET has no nearest-neighbour index at any dimension. [`KdTree<TValue>`](#kdtreetvalue) and the other spatial types here index only the plane, and a space-partitioning tree stops pruning past a dozen or so dimensions anyway, because every query box then touches nearly every cell. So at 64 to 1,536 dimensions the alternative is the **exact scan**: measure every stored vector, keep the best `k`. That is `O(n · d)` a query, which is about half a millisecond at 100,000 64-dimensional vectors.
+
+### How it works
+
+The index is a **Hierarchical Navigable Small World** graph (Malkov & Yashunin, *IEEE TPAMI* 2018), the structure behind hnswlib, FAISS's `IndexHNSW`, pgvector and Lucene's vector search. Every vector is a node linked to up to `M` near neighbours (`2 · M` on the base layer). Each node also gets a random top layer, drawn so that each layer holds about `1 / M` of the one below it, which makes the upper layers a sparse express network over the dense base.
+
+A query walks greedily down from the top layer, moving to whichever neighbour is nearer, and then runs a best-first search of the base layer that keeps the `EfSearch` nearest nodes it has seen and stops once no unexplored node can beat them. Adding a vector runs the same search with `EfConstruction` as its width, then links the new node to a diverse subset of what it found: a candidate is skipped when it is nearer to an already chosen neighbour than to the new node, so the links point in different directions.
+
+The textbook heuristic can cut nodes off: re-selecting a full row can drop a node's every way in, after which no search, however wide, returns it. The randomized suites found that within minutes, on small `M` and on duplicate-heavy data, so the index adds three things:
+
+- **A spanning tree whose links are never dropped.** Each new node takes a base-layer parent — the nearest node its search found that has fewer than `M` children, or, if none has, the node added just before it — and the links between a node and its parent, in both directions, survive every re-selection. Every node can walk up to the root and back down, so the base layer is strongly connected.
+- **A full neighbour row loses exactly one link.** Re-selection tops the row back up with the nearest of the candidates the heuristic passed over, rather than shrinking it to its diverse core.
+- **Under `SquaredEuclideanDistance`, a duplicate never costs a node links.** A candidate at distance zero from a neighbour already chosen is the same point again and adds no direction, so the heuristic passes over it; a new node's row is topped up with those duplicates, but not with candidates rejected for pointing the same way, which measurably cost recall. `CosineDistance` and `DotProductDistance` can leave a vector a rounding error away from its own copy. A copy of a neighbour already chosen then counts as pointing the same way and is passed over, so a new node can get fewer links; a new node that is itself a copy sits exactly as far from its copies as they sit from each other, so it keeps them all and fills its row with them. On duplicate-heavy data, narrow searches lose a little recall. Reachability does not depend on this: the spanning tree provides it.
+
+### The answer is approximate
+
+A search can miss a true neighbour, and nothing reports when it did. The measure is **recall**: the fraction of the true `k` nearest that a search returns. On the benchmark's embedding-shaped data (64 dimensions, 100 Gaussian clusters, 100,000 vectors), over 4,800 distinct queries per width, recall@10 measured:
+
+| `EfSearch` | Recall@10 | Query time vs. the exact scan |
+| --- | --- | --- |
+| 16 | 0.857 | 44x faster |
+| 32 | 0.956 | 28x faster |
+| **64 (default)** | **0.992** | **16x faster** |
+| 128 | 0.999 | 10x faster |
+
+These are a development machine's Stopwatch figures, with every query timed once, so no width reruns queries the caches have already seen; the benchmark section below has BDN's. Raise `EfSearch` for recall, lower it for speed; it can be changed between queries and does not change the graph. A higher `M` or `EfConstruction` builds a better graph, more slowly and, for `M`, with more memory.
+
+Because the spanning tree keeps every node reachable, a search whose width covers the index — `EfSearch` at least `Count` — keeps every node it can reach, which is all of them, and so returns the **exact** answer (with ties broken arbitrarily). That is a scan with extra steps, not a mode to run in; it is what the randomized suites check on every build, and what over 200,000 generated indexes, duplicate-heavy ones included, confirmed during development. At practical widths the answer is approximate as described above. When the exact answer matters, scan.
+
+### The metric: `IVectorDistance`
+
+```csharp
+public interface IVectorDistance
+{
+    float Compute(ReadOnlySpan<float> x, ReadOnlySpan<float> y);
+}
+```
+
+The metric is a struct passed as a generic argument, the same rule as the hashers: the JIT specializes the index for it and inlines the distance into the search loop. A smaller result is nearer. Three ship, each computed with `Vector<float>`:
+
+| Metric | Computes | Use it for |
+| --- | --- | --- |
+| `SquaredEuclideanDistance` | `Σ (xᵢ − yᵢ)²` | Raw feature vectors and coordinates. The root is skipped, since it does not change which vector is nearest. |
+| `CosineDistance` | `1 − (x · y) / (‖x‖ ‖y‖)` | Vectors whose length means nothing. A zero vector is at distance `1` from everything, itself included; vectors so small that their component products underflow a `float` are recomputed in `double`, so they keep their direction. |
+| `DotProductDistance` | `1 − x · y` | Embeddings already normalised to unit length, where it equals the cosine distance without the two norms. |
+
+`DotProductDistance` on vectors that are *not* unit length still orders by inner product, but the result can be negative and the graph's neighbour selection assumes something close to a metric, so recall suffers; normalise first or use `CosineDistance`. Each metric throws `ArgumentException` when the two spans differ in length.
+
+### The result: `HnswMatch<TValue>`
+
+```csharp
+public readonly struct HnswMatch<TValue>
+{
+    public int Id { get; }         // the id Add returned
+    public float Distance { get; } // under the index's metric
+    public TValue Value { get; }
+}
+```
+
+### Constructor
+
+```csharp
+public HnswIndex(int dimension, int capacity = 0, int m = 16, int efConstruction = 200, ulong seed = DefaultSeed)
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `dimension` | Components per vector, `1` to `MaxDimension` (`2^20`). |
+| `capacity` | Vectors to allocate room for up front. |
+| `m` | Links per node on the upper layers; the base layer keeps `2 · m`. `MinM` (2) to `MaxM` (512); 12–48 is the usual range. |
+| `efConstruction` | The search width used while adding. At least 1; raised to `m` if lower. |
+| `seed` | Seeds the generator that draws each node's top layer, so a given seed and insertion order build the same graph on one machine and runtime configuration. Across them the graph can differ, because the distance kernels sum `Vector<float>` lanes, whose width depends on the hardware. |
+
+**Throws** `ArgumentOutOfRangeException` for a `dimension` or `m` out of range, an `efConstruction` below 1, or a `capacity` that is negative or more vectors than an index of this shape can address — checked before anything is allocated.
+
+### Methods and properties
+
+| Member | Description |
+| --- | --- |
+| `Add(vector, value)` | Copies the vector in, links it into the graph, and returns its **id**: `0` for the first vector and one more for each after. Costs a search of width `EfConstruction` per layer the node joins. |
+| `Search(query, destination)` | Writes the `destination.Length` nearest matches, nearest first, and returns how many it wrote. Searches with width `max(EfSearch, k)`. Allocation-free once its scratch buffers have grown to the largest search the workload makes: the frontier of nodes still to expand is not bounded by the width, so a query that explores more of the graph than any before can still grow them. |
+| `Search(query, count)` | The `count` nearest, as a new array. |
+| `GetVector(id)` | The stored components, as a span over the index's own storage, valid until the next `Add` or `Clear`. |
+| `this[id]` | The value stored with that vector. |
+| `EfSearch` | The query's search width (default 64). Settable, at least 1. |
+| `Count`, `Dimension`, `M`, `EfConstruction` | As constructed. |
+| `Clear()` | Removes every vector and reseeds the level generator, so re-adding the same vectors in order rebuilds the same graph. A no-op on an empty index, which leaves enumerators valid. |
+| `GetEnumerator()` | Struct enumerator over the values in id order; fails fast if the index is modified. |
+
+**Throws** `ArgumentException` when a vector or query has the wrong length, or a component that is `NaN`, infinite, or larger than `MaxMagnitude` (`1e15`) in magnitude. That bound keeps every squared distance, dot product and squared norm finite at the largest dimension, so no comparison is ever between two infinities. `ArgumentOutOfRangeException` for an id not handed out or a negative `count`. `InvalidOperationException` from `Add` once the index holds as many vectors as an index of this shape can address.
+
+### Append-only, and a query is a write
+
+There is no `Remove`. Deleting a node from an HNSW graph without eroding its connectivity has no good answer; the tombstone schemes other libraries ship skip deleted nodes at query time and let recall decay as they accumulate. If vectors must go, rebuild.
+
+The index is not thread-safe, and that includes reads: a search reuses the index's own heaps and visited marks, so **two concurrent searches with no writer still need a lock**. Per vector it holds `4 · Dimension` bytes of components, `4 · (2 · M + 1)` bytes of base-layer links, 18 bytes of bookkeeping (in a 64-bit process) and the value; about one node in `M` also holds upper-layer links. At 100,000 64-dimensional vectors that came to 1.6x the flat `float[]` the scan needs.
+
+### Choosing it
+
+Reach for `HnswIndex` when you hold **tens of thousands of vectors or more** and query them repeatedly: semantic search and RAG over embedded chunks, "more like this" recommendations, fingerprint and near-duplicate lookup. Pair it with `DotProductDistance` for normalised embeddings, which most embedding models emit.
+
+Do not reach for it when the set is **small** — at 1,000 vectors the exact scan is more than twice as fast, and exact — when **every answer must be exact**, when vectors are **deleted often**, or when the data is **two-dimensional**, where [`KdTree<TValue>`](#kdtreetvalue) answers exactly. For near-duplicate *sets* rather than vectors, see [`MinHashLshIndex`](#minhashlshindextkey-t-thasher).
+
+### The documented BCL-beating workload
+
+Against the exact scan with the same `Vector<float>` distance kernel and a sorted top-10 buffer (the honest hand-roll), 100 queries for the 10 nearest, on an Apple M4 under BenchmarkDotNet. Each invocation takes the next 100 of 16,000 distinct queries, so none replays a batch the caches and the branch predictor have already learned:
+
+| Vectors (64-d) | Exact scan | `HnswIndex` at `EfSearch` 64 | |
+| --- | --- | --- | --- |
+| 100,000 | 52.2 ms | 3.37 ms | **15.5x faster**, recall@10 ≈ 0.99 |
+| 1,000 | 0.69 ms | 1.58 ms | **2.3x slower** |
+
+Neither side allocates per query in this benchmark. Building costs about **64 µs a vector** at 100,000 (6.4 s, against 2.2 ms to copy the vectors into a flat array) and 38 µs a vector at 1,000, so the index pays for itself only across many queries.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// 384-dimensional sentence embeddings, already normalised to unit length.
+var index = new HnswIndex<string, DotProductDistance>(dimension: 384, capacity: chunks.Count);
+foreach (var (text, embedding) in chunks)
+    index.Add(embedding, text);
+
+// The 5 passages nearest a question, nearest first.
+foreach (HnswMatch<string> match in index.Search(Embed(question), 5))
+    Console.WriteLine($"{1 - match.Distance:F3}  {match.Value}"); // cosine similarity, passage
+
+// Allocation-free form for a hot path (reuse the buffer), and a wider search for higher recall.
+index.EfSearch = 128;
+var top = new HnswMatch<string>[10];
+int found = index.Search(Embed(question), top);
+```
+
 ## IntervalTree&lt;TKey, TValue, TComparer&gt;
 
 ```csharp
@@ -11428,6 +12121,107 @@ Console.WriteLine(string.Join(" ", incoming.Neighbors(4).ToArray()));     // 1 3
 var reached = new int[builds.VertexCount];
 int count = builds.CopyBreadthFirstOrder(0, reached);
 Console.WriteLine(string.Join(" ", reached[..count]));  // 0 1 3 4
+```
+
+## AncestryIndex
+
+```csharp
+public sealed class AncestryIndex
+```
+
+A build-once, immutable index over a **rooted forest** given as a parent array — an org chart, a category taxonomy, a directory tree, a bill of materials, a commit history's first-parent chain. It answers *is `a` above `b`?* in `O(1)`, the **lowest common ancestor** and the **distance** between two nodes in `O(1)`, the ancestor `k` levels up in `O(log n)`, and hands back every descendant of a node as a `ReadOnlySpan<int>` slice with no traversal.
+
+.NET ships no tree type, so a hierarchy is almost always an `int[] parents` (or a parent property on an entity) and a loop that walks it. Every step of that walk is a load that depends on the one before, so each query costs the tree's depth in dependent cache misses — cheap on a shallow tree that fits in cache, and linear in the depth on a deep one, which is the shape (long management chains, deep folder trees, version histories) where these questions get asked most. The baseline in the benchmark is that walk at its best: given a precomputed depth array, so the deeper node is lifted straight to the other's level.
+
+### How it works
+
+The constructor numbers the nodes in **preorder** — children in ascending id order, trees in ascending root id order — which puts every subtree in one contiguous run. That gives three things at once:
+
+- **Ancestry is a range check.** `a` is an ancestor of `b` exactly when `b`'s preorder number falls inside `a`'s run: one subtraction and one unsigned compare, over a 16-byte per-node entry that holds the parent, depth, preorder number and subtree size together.
+- **The lowest common ancestor is a range minimum.** For `u` before `v` in preorder, the shallowest node strictly after `u` and up to `v` is a child of their common ancestor, so the answer is that node's parent. The range minimum is `O(1)`: a sparse table over blocks of 64 positions covers the whole blocks, and a 64-bit mask per position — a monotonic stack recorded as bits — answers the partial blocks at either end with one trailing-zero count each. In a forest, two nodes in different trees always have a root between them in preorder, and a root's parent is `-1`, so the same query answers "no common ancestor" with no separate check.
+- **A subtree is a slice.** `GetSubtree(v)` is `Preorder.Slice(GetPreorderIndex(v), GetSubtreeSize(v))`, so "everyone under this manager" needs no traversal and no allocation, and a per-node value array laid out in preorder turns subtree totals into range queries on a [`FenwickTree<T>`](#fenwicktreet) or [`SegmentTree<T, TMonoid>`](#segmenttreet-tmonoid).
+
+The level ancestor binary-searches the nodes at the target depth, stored in preorder: the ancestor is the last of them before the node, because any later one at that depth would sit inside the ancestor's own subtree, where every node is deeper.
+
+Construction is a counting pass for the child lists, a breadth-first pass for depths, a bottom-up pass for sizes and a top-down pass for preorder numbers — all linear and none recursive, so a path of a million nodes builds without a stack overflow — plus the block sparse table, which holds `(n / 64) · (⌊log₂(n / 64)⌋ + 1)` entries. That makes the whole build `O(n + (n / 64) log(n / 64))`: not strictly linear, but the table stays under `0.4n` entries for any forest an array can hold.
+
+The index retains **40 bytes of array payload per node**, plus the block table (137,544 bytes at 100,000 nodes, about 1.4 per node) and four bytes per distinct depth — negligible on a bushy tree, up to four more per node on a path. `MemoryUsageInBytes` reports the exact payload; it does not count object headers or the temporary arrays the constructor drops.
+
+<a id="measured-ancestryindex"></a>
+
+### Measured
+
+Apple M4, .NET 10, BenchmarkDotNet default job. Each invocation answers the next batch from a fixed pool of query pairs and moves on, rather than replaying one batch: 4,096 queries from a pool of 524,288 pairs on the shallow tree (128 distinct batches), and 256 from a pool of 16,384 on the deep tree (64 batches), where each baseline query already walks hundreds to tens of thousands of levels. Rotating limits how much of the walk's loop-exit pattern the branch predictor can learn from a replayed batch; it does not rule that out. Node ids are shuffled, so neither side gets the locality of a "parents before children" numbering. The baseline is the parent walk **given a precomputed depth array**, its best case.
+
+| Arm | Tree | 1,000 nodes | 100,000 nodes |
+| --- | --- | --- | --- |
+| `IsAncestor` | shallow (random recursive, depth ≈ ln n) | **4.3x** (42.9 → 9.9 µs) | **4.6x** (65.6 → 14.3 µs) |
+| `LowestCommonAncestor` | shallow | **0.97x — a tie** (97.8 → 94.5 µs) | **1.75x** (230 → 132 µs) |
+| `LowestCommonAncestor` | deep (depth ≈ 0.4 n) | **12.6x** (51.4 → 4.1 µs) | **~2,700x** (17.6 ms → 6.5 µs) |
+| Build | shallow | **7.4x slower** (3.4 → 25.4 µs) | **5.7x slower** (0.94 → 5.36 ms) |
+
+Neither side allocates on a query. The build row compares the whole index against the baseline's only precomputation, the depth array.
+
+**Read the shallow rows as the floor.** A random recursive tree is about 7 levels deep at a thousand nodes and 12 at a hundred thousand, so the walk is a handful of loads; on a thousand nodes the index also fits in L1, and its range-minimum query — itself a chain of about five dependent loads — lands level with the walk. `IsAncestor` still wins there, because it is one range check rather than a range minimum. The deep rows are where the type earns its place: the walk's cost grows with the depth and the index's does not.
+
+**The build is the price.** At 100,000 nodes it costs about 4.4 ms more than computing depths, which `IsAncestor` repays after roughly 350,000 queries on the shallow tree and the deep-tree LCA after about 65. At 1,000 nodes the break-even is about 2,700 and 120 queries. A hierarchy rebuilt more often than that is better served by the walk.
+
+### API
+
+| Member | Behaviour |
+| --- | --- |
+| `AncestryIndex(ReadOnlySpan<int> parents)` | Build, `O(n + (n / 64) log(n / 64))`. `parents[i]` is node `i`'s parent or `-1` for a root; any number of roots, including none. The span is copied. `ArgumentException` (parameter `parents`) for an entry below `-1`, at or above `parents.Length`, equal to its own index, or a cycle of parent links. |
+| `int Count { get; }` | Number of nodes. Ids run over `[0, Count)`. |
+| `int RootCount { get; }` | Number of roots. |
+| `int Height { get; }` | Number of distinct depths: `0` for an empty forest, otherwise the deepest node's depth plus one. |
+| `ReadOnlySpan<int> Preorder { get; }` | Every node in preorder (children by ascending id, trees by ascending root id). |
+| `long MemoryUsageInBytes { get; }` | Payload bytes of the arrays the index retains (no object headers, no construction temporaries). |
+| `int GetParent(int node)` | The parent, or `-1` for a root. `O(1)`. |
+| `int GetDepth(int node)` | Edges to the root; `0` for a root. `O(1)`. |
+| `int GetSubtreeSize(int node)` | Nodes in the subtree, itself included. `O(1)`. |
+| `int GetPreorderIndex(int node)` | The node's position in `Preorder`; its subtree is the next `GetSubtreeSize(node)` positions. `O(1)`. |
+| `ReadOnlySpan<int> GetSubtree(int node)` | The node and its descendants in preorder, as a slice of `Preorder`. `O(1)`, no allocation. |
+| `bool IsAncestor(int ancestor, int node)` | Inclusive: `true` when `ancestor == node`. `false` across trees. `O(1)`. |
+| `int LowestCommonAncestor(int first, int second)` | The deepest common ancestor, each node counting as its own; `-1` across trees. `O(1)`. |
+| `int Distance(int first, int second)` | Edges on the path between them; `-1` across trees. `O(1)`. |
+| `int GetAncestor(int node, int levels)` | The ancestor `levels` steps up: the node for `0`, the parent for `1`; `-1` past the root. `O(log n)`. `ArgumentOutOfRangeException` for negative `levels`. |
+| `int GetRoot(int node)` | The root of the node's tree. `O(log n)`. |
+
+Every member that takes a node id throws `ArgumentOutOfRangeException` for one outside `[0, Count)`, naming the offending parameter.
+
+### Behaviour notes
+
+- **Build-once.** The index is immutable; a changed hierarchy means building a new one, as with [`CompressedGraph`](#compressedgraph) and [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid). Nothing mutates, so concurrent readers need no synchronization.
+- **Dense ids only.** Node ids are array indices. A hierarchy keyed by strings or GUIDs maps them to `[0, n)` first (a `Dictionary<TKey, int>` built once alongside the parent array), and keeps any per-node payload in arrays indexed the same way.
+- **Ancestry is inclusive.** A node is its own ancestor, which is the convention that makes `LowestCommonAncestor(v, v) == v` and `LowestCommonAncestor(a, b) == a` whenever `a` is above `b`. For a strict test, also check `ancestor != node`.
+- **No edge weights.** `Distance` counts edges. A weighted path length is `w(u) + w(v) - 2 * w(lca)` over a per-node "weight from the root" array of your own, computed once in `Preorder` order.
+- **Where it loses.** On a hierarchy that changes on every request, the walk's zero setup wins; and on a small, shallow tree that fits in cache, the walk is a handful of cached loads, so the margin there is modest — see the 1,000-node rows above.
+
+### Example
+
+```csharp
+// parents[i] is the parent of node i, or -1 for a root.
+//        0
+//      /   \
+//     1     2
+//    / \     \
+//   3   4     5
+var tree = new AncestryIndex(new[] { -1, 0, 0, 1, 1, 2 });
+
+tree.IsAncestor(1, 4);            // true
+tree.LowestCommonAncestor(3, 5);  // 0
+tree.Distance(3, 5);              // 4
+tree.GetAncestor(4, 2);           // 0
+tree.GetSubtree(1).ToArray();     // [1, 3, 4]
+
+// Subtree totals as range sums: lay a per-node value out in preorder once.
+int[] headcountCost = { 10, 20, 30, 40, 50, 60 };
+long[] prefix = new long[tree.Count + 1];
+for (int i = 0; i < tree.Count; i++)
+    prefix[i + 1] = prefix[i] + headcountCost[tree.Preorder[i]];
+
+int start = tree.GetPreorderIndex(1);
+long underNode1 = prefix[start + tree.GetSubtreeSize(1)] - prefix[start];   // 20 + 40 + 50 = 110
 ```
 
 ## SuffixArray
@@ -12518,6 +13312,221 @@ int record = offsets.CountLessThan(7_000_000_001) - 1;
 
 // How many records start inside the first gigabyte?
 int inFirstGiB = offsets.CountLessThan(1L << 30);
+```
+
+## CompressedTimeSeries
+
+```csharp
+public sealed class CompressedTimeSeries : IReadOnlyCollection<TimeSeriesPoint>
+public readonly struct TimeSeriesPoint   // (long Timestamp, double Value)
+```
+
+An **append-only**, compressed series of `(timestamp, value)` samples: a gauge or counter sampled
+every few seconds, a sensor feed, per-request latencies. Points go in with `Append(timestamp, value)`
+in non-decreasing timestamp order and come back out bit for bit, in order, through the enumerator or
+a time-range query (`GetRange(from, to)`). On metric-shaped data a point costs **5 to 20 bits**
+instead of the 128 a `List<(long, double)>` spends.
+
+### The gap it fills
+
+.NET has no compressed numeric sequence of any kind. Samples held in memory sit in a
+`List<(long, double)>`, a `List` of a struct, or two parallel arrays, at **16 bytes a point however
+regular the timestamps and however slowly the value moves**. Nothing else in this library covers the
+shape:
+
+- [`EliasFanoSequence`](#eliasfanosequence) compresses monotone `long`s, but it is build-once (no
+  append) and has no value channel.
+- [`BitPackedArray`](#bitpackedarray) sizes every value to the widest one and has no notion of a
+  `double`.
+- [`CompressedIntSet`](#compressedintset) and [`CompressedLongSet`](#compressedlongset) are sets: no
+  duplicates and no payload.
+
+Prometheus's TSDB and InfluxDB both compress float samples with the scheme this type builds on,
+Facebook's Gorilla encoding (Pelkonen et al., VLDB 2015).
+
+### When *not* to use this — read first
+
+- **Every read is a decode.** Walking the series costs several times what walking a `List<T>` does,
+  and there is **no random access by position**: `GetRange` finds a time window through the block
+  index, but the `i`-th point is reached only by decoding up to it. If the samples are read far more
+  than they are kept, or read by index, keep the list.
+- **The win depends on the data.** Regular timestamps, repeated values, integers and short decimals
+  compress well. A value that jumps to an unrelated number every sample (random noise, a hash) costs
+  about as much as the raw eight bytes, slightly more with the header. `BitsPerPoint` reports what a
+  given series achieved.
+- **Append-only.** There is no insert, remove or in-place update, and timestamps must not go
+  backwards. `Clear` empties it.
+
+### Measured
+
+Compression on 100,000 points with millisecond timestamps at a 1,000 ms interval (one sample in ten
+jittered by up to 5 ms), after `TrimExcess`. `List` is 16 bytes a point.
+
+| Value shape | Bits a point | vs the `List` |
+| --- | --- | --- |
+| A tenths gauge that moves on 10% of samples | 5.3 | **24.1× smaller** |
+| An integer gauge that moves on half the samples | 7.5 | **17.1× smaller** |
+| A tenths gauge that moves on half the samples (the benchmark's data) | 9.7 | **13.2× smaller** |
+| A two-decimal price that moves by a cent on two samples in three | 11.2 | **11.5× smaller** |
+| A counter that grows by 0–50 every sample | 18.5 | **6.9× smaller** |
+| A two-decimal sine that changes every sample | 19.4 | **6.6× smaller** |
+| Uniformly random doubles | 61.4 | 2.1× smaller (timestamps only) |
+
+The benchmark's row is one draw of its generator (seed 42). Thirty other draws land between 9.6 and
+10.6 bits a point, 12.1× to 13.3× smaller.
+
+Timing, BenchmarkDotNet default job, .NET 10, Apple Silicon (M4), `CompressedTimeSeriesBenchmark`. The
+data is the tenths gauge that moves on half the samples. The baseline is a
+`List<TimeSeriesPoint>`: `List.Add` for `Append` (neither side pre-sized), a `foreach` for
+`Enumerate`, a binary search plus a walk for `Range`, sixteen windows each holding 1% of the
+points, and a full scan with the window as a filter for `RangeScan`, over the same windows.
+
+| Arm | `ItemCount` | `List<TimeSeriesPoint>` | `CompressedTimeSeries` | Ratio |
+| --- | --- | --- | --- | --- |
+| `Append` | 100,000 | 396.3 µs | 760.4 µs | 1.92× *slower* |
+| `Enumerate` | 100,000 | 65.2 µs | 873.1 µs | 13.4× *slower* |
+| `Range` | 100,000 | 9.28 µs | 146.9 µs | 15.8× *slower* |
+| `RangeScan` | 100,000 | 428.3 µs | 147.0 µs | **2.91× faster** |
+| `Append` | 1,024 | 2.16 µs | 6.04 µs | 2.80× *slower* |
+| `Enumerate` | 1,024 | 620.2 ns | 7.19 µs | 11.6× *slower* |
+| `Range` | 1,024 | 169.0 ns | 10.02 µs | 59.3× *slower* |
+| `RangeScan` | 1,024 | 4.64 µs | 10.03 µs | 2.16× *slower* |
+
+The `Range` and `RangeScan` rows come from a second run on the same machine. Each invocation takes
+the next sixteen of 512 windows drawn at setup. A window decodes from the start of its block, so at
+100,000 points the pool decodes every block of the series about six times before the windows
+repeat: the branch predictor sees the whole series' decode, as in `Enumerate`, rather than the
+roughly 20,000 points one replayed set of sixteen decodes. That replay let it learn the series'
+decode branches and made the series about a fifth faster. At 1,024 points every window decodes
+from one of the series' two blocks, so the decode repeats whatever the windows.
+
+A sequential pass decodes about 8.7 ns a point against the list's 0.65. Roughly a third of that is
+the decimal restore (a multiply, a round and a divide per changed value); the rest is the bit-level
+decode, whose branches follow the data, so a series whose values change at random mispredicts on
+about half its points.
+
+**Footprint is the number the type exists for, and the timing table does not show it.**
+`[MemoryDiagnoser]` reports bytes allocated during a run, not bytes a structure retains. On the
+benchmark's 100,000 points the series retains **121,312 bytes after `TrimExcess`, against the list's 1,600,000: 13.2× smaller**, or 9.7 bits a
+point against 128. Untrimmed, with the doubling arrays' spare capacity, it holds 135,168 bytes against
+the untrimmed list's 2,097,152 (15.5×). `Append`'s allocation column shows the growth garbage of each:
+271,041 B against 4,195,293 B.
+
+**`Range` is where the block index matters, and where it shows its limit.** The series
+binary-searches its block index and decodes from the last block that starts before the window, so a
+narrow window costs up to `PointsPerBlock` (512) decoded points before it, plus the first point after
+it, which ends the scan. The list's binary search lands on the window directly. A smaller
+`PointsPerBlock` narrows the gap, at a price beyond the 192 bits of header and index a block: each
+block also restarts the interval and the value window, so this data takes 12.2 bits a point in
+128-point blocks against 9.7 at 512. Against a full scan of the list,
+the `RangeScan` rows, the index is what wins at 100,000 points: the scan compares every point for
+each window, while the series starts decoding near it. At 1,024 points scanning the whole list
+costs less than decoding from the start of a block.
+
+The kill criteria filed with [#686](https://github.com/marius-bughiu/Celerity/issues/686) were:
+
+- retained memory at least **5×** smaller than `List<(long, double)>` on a slowly varying gauge at
+  100,000 points: **13.2×**, cleared. Plain Gorilla reached only **4.4×** on this tenths data, because
+  the binary noise of each decimal costs ~50 bits a changed value; decimal erasure is what cleared it;
+- `Append` within **4×** of `List.Add`: **1.92×** at 100,000 points and **2.80×** at 1,024, cleared;
+- a 1% `GetRange` faster than a full `List` scan with a filter at 100,000 points: **2.91×
+  faster**, cleared. The `RangeScan` arm measures that shape over the same windows: the list,
+  compared point by point and summing only the points inside each window, took 428.3 µs against
+  the series' 147.0 µs. At 1,024 points the scan wins, by 2.16×. Against the stronger baseline, a
+  binary search over the list (the `Range` arm), the series is **15.8× slower**.
+
+The issue made only the footprint criterion a ship blocker, because footprint is the type's case.
+
+These are local figures. The CI series on the dashboard is the contract.
+
+### How it works
+
+Points are grouped into blocks of `PointsPerBlock` (512 by default). A block opens with its first
+value stored raw; the series keeps its first timestamp and its bit offset in a block index, two
+`long`s a block. Every other point is written as a timestamp code followed by a value code, most
+significant bit first, into one growable `ulong[]` bit stream. Each block restarts the interval and
+the value window, so it decodes on its own; that restart, as well as the header and index, is what a
+block costs. Larger blocks pay for themselves only up to a few thousand points: a value window stays
+in use while later values fit it (below), and only a new block resets it, so one draw of the
+benchmark's generator took 16.5 bits a point in 16,384-point blocks against 10.0 at 512.
+
+**Timestamps** are stored as the *delta of the delta*: the change in the interval since the previous
+sample. A perfectly regular interval is `0`, written as a single bit; otherwise a prefix picks a
+bucket of 7, 9, 12, 32 or 64 payload bits (`10`, `110`, `1110`, `11110`, `11111`). Two's-complement
+arithmetic carries it through intervals wider than `long.MaxValue`, so any non-decreasing sequence of
+`long`s round-trips.
+
+**Values** are XORed with the previous stored value. An unchanged value is one bit. A changed one
+pays a bit to say so and a bit for its storage mode (below), then stores only the run of bits that
+differ, as Gorilla does: reusing the previous run's position costs one more bit of header, describing
+a new run costs twelve. A run is reused whenever the new bits fit inside it, however much wider it is.
+
+**Decimal erasure.** A decimal like `50.3` is not exact in binary (it is
+`50.29999999999999715…`), so the low mantissa bits of consecutive decimals differ almost at random,
+and plain XOR compression pays for that noise on every changed sample. Following Elf (Li et al.,
+ICDE 2023), each value is checked for the smallest number of decimal places `d` at which it rounds
+back to itself, and the mantissa bits worth less than a quarter of one unit in the `d`-th place are
+cleared before the XOR. The decoder restores the value as `Math.Round(stored * 10^d) / 10^d`. An
+erasure is kept only if that restore reproduces every bit of the original, so a value the arithmetic
+cannot round-trip is stored as is and **nothing is ever lost**: `NaN` payloads, `-0.0`, infinities and
+subnormals come back exactly. The decimal mode is sticky: a series of tenths stays in "one decimal
+place" and pays one bit for it; switching costs six.
+
+### Constructors
+
+```csharp
+public CompressedTimeSeries()
+public CompressedTimeSeries(int pointsPerBlock)
+```
+
+The parameterless form uses `DefaultPointsPerBlock` (512). `pointsPerBlock` below 1 throws
+`ArgumentOutOfRangeException`. Neither allocates; the arrays grow on the first append.
+
+### Methods and properties
+
+| Member | Description |
+| --- | --- |
+| `void Append(long timestamp, double value)` | Appends a sample, amortized `O(1)`. `timestamp` must be at least the last one appended (equal is allowed), or `ArgumentOutOfRangeException` is thrown and nothing changes. A point the bit stream cannot reserve room for without passing `Array.MaxLength` words, about 16 GiB of encoded points, throws `InvalidOperationException`, and one past `int.MaxValue` points throws `OverflowException`, again with nothing changed. |
+| `int Count { get; }` | The number of points. |
+| `int PointsPerBlock { get; }` | How many points share a block. |
+| `double BitsPerPoint { get; }` | The average encoded size of a point: bit stream plus block index, without spare capacity. Compare against 128. `0` when empty. |
+| `long MemoryUsageInBytes { get; }` | The payload of the arrays held, spare capacity included, excluding CLR array headers, the same accounting `EliasFanoSequence.MemoryUsageInBytes` uses. |
+| `bool TryGetFirst(out TimeSeriesPoint point)` / `TryGetLast(...)` | The first or last point in `O(1)`, without decoding. `false` when empty. |
+| `RangeEnumerable GetRange(long fromInclusive, long toInclusive)` | The points with `fromInclusive <= Timestamp <= toInclusive`, in order, allocation-free: `O(log b + k + PointsPerBlock)` for `b` blocks and `k` points returned. An inverted range yields nothing. The block search runs when enumeration starts, so a range taken before further appends sees them. |
+| `Enumerator GetEnumerator()` | Decodes every point in order, allocation-free. |
+| `void Clear()` | Removes every point and keeps the arrays. The next append may use any timestamp. A clear of an empty series changes nothing and leaves enumerators valid. |
+| `void TrimExcess()` | Shrinks the arrays to what the points use, plus one zero word the decoder reads past the last bit. Does not invalidate enumerators. |
+
+`TimeSeriesPoint` is a `readonly struct` with `Timestamp`, `Value`, a constructor, `Deconstruct` and
+`ToString`. Enumerators fail fast: an `Append`, or a `Clear` that removes points, makes the next
+`MoveNext` or `Reset` throw `InvalidOperationException`. The type is not thread-safe.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// An hour of a per-second CPU gauge at 0.1% resolution, with millisecond timestamps.
+var cpu = new CompressedTimeSeries();
+for (int i = 0; i < 3_600; i++)
+    cpu.Append(start + i * 1_000L, ReadCpuPercent());
+
+cpu.TrimExcess();
+Console.WriteLine($"{cpu.Count} points in {cpu.MemoryUsageInBytes:N0} bytes " +
+                  $"({cpu.BitsPerPoint:F1} bits a point; a List would take {cpu.Count * 16:N0})");
+
+// The last five minutes, decoded from the block that holds them rather than from the front.
+double sum = 0;
+int samples = 0;
+foreach ((long timestamp, double percent) in cpu.GetRange(start + 3_300_000, long.MaxValue))
+{
+    sum += percent;
+    samples++;
+}
+
+Console.WriteLine($"5-minute average over {samples} samples: {sum / samples:F1}%");   // 300 samples
+
+cpu.TryGetLast(out TimeSeriesPoint latest);   // O(1), nothing decoded
 ```
 
 ## FrozenSortedSet&lt;T&gt;
