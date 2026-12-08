@@ -13100,8 +13100,9 @@ less. Nothing else in this library compresses the shape as tightly:
   access, but `w` must cover the *largest* value: a million offsets about 100 apart need 27 bits a
   value against Elias–Fano's 10 or so. It has no lower-bound query either.
 
-- [`CompressedIntSet`](#compressedintset) is a 32-bit **set**. It has no duplicates and no
-  positional access, and it cannot hold a 64-bit offset.
+- [`CompressedIntSet`](#compressedintset) and its 64-bit sibling
+  [`CompressedLongSet`](#compressedlongset) are **sets**. They have no duplicates and no
+  positional access.
 - [`RankSelectBitVector`](#rankselectbitvector) built over the values themselves needs one bit
   per point of the *value range*. That is out of reach for byte offsets into a large file.
 - A delta-plus-[`VarInt`](utilities.md#varint-span-varint-codec) stream can be smaller still, but it has no

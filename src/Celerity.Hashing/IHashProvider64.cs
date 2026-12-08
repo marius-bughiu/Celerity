@@ -26,6 +26,13 @@ namespace Celerity.Hashing;
 /// 10^8 distinct elements the entropy floor dominates the estimator's own noise.
 /// </para>
 /// <para>
+/// <c>MinimalPerfectHash</c> takes the 64-bit path as well, and meets the floor far sooner, though there a
+/// collision costs memory rather than a wrong answer. Its levels store no keys either, so keys whose hashes
+/// match can never be told apart there, and construction moves them into a small exact table that stores
+/// the keys themselves. With a 32-bit hash such a pair is likely from about 100,000 keys, and at a million
+/// keys about 230 of them land in that table; a 64-bit hash keeps it empty in practice.
+/// </para>
+/// <para>
 /// Implementing this interface says the hasher produces a genuine 64-bit result — one
 /// derived from at least 64 bits of internal state and avalanched so every input bit
 /// influences every output bit. Widening a 32-bit code does <em>not</em> qualify, and a
