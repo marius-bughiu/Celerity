@@ -15,6 +15,11 @@ using Celerity.Collections;
 // models produce, so they would measure a workload nobody runs.
 //
 // Two categories. KNearest asks for the 10 nearest of 100 queries; the index runs at its default EfSearch (64).
+// Every invocation takes the next 100 queries of a pool of 16,000 distinct ones, so no invocation replays the
+// last one's. One fixed batch of 100, replayed by every invocation, touched the same ~54,000 nodes at 100,000
+// vectors each time, about 14 MB that the caches could keep, and repeated the same ~81,000 data-dependent search
+// steps for the branch predictor to learn, while the scan streams every vector whatever the query. Both arms
+// advance the same cursor by the same 100, so their invocations do statistically identical work.
 // The index is approximate, which a benchmark cannot show, so the recall that goes with each number is measured
 // separately and quoted next to it in the docs: on this data the default width returns about 99% of the true
 // 10 nearest. Build is the price of the index — each Add is itself a search of width EfConstruction — against
@@ -36,11 +41,16 @@ public class HnswIndexBenchmark
     private const int Dimension = 64;
     private const int Clusters = 100;
     private const int QueryCount = 100;
+
+    // Distinct queries the invocations rotate through, 160 batches of QueryCount: at 100,000 vectors that is about
+    // 13 million distance evaluations before the order repeats, far more than a predictor or a cache can hold.
+    private const int QueryPoolSize = 160 * QueryCount;
     private const int NeighbourCount = 10;
 
     private float[][] vectors = null!;
     private float[] flat = null!;
     private float[][] queries = null!;
+    private int cursor;
     private HnswIndex<int, SquaredEuclideanDistance> index = null!;
     private HnswMatch<int>[] matches = null!;
     private int[] bestIds = null!;
@@ -83,8 +93,9 @@ public class HnswIndexBenchmark
             vectors[i].CopyTo(flat, i * Dimension);
         }
 
-        queries = new float[QueryCount][];
-        for (int q = 0; q < QueryCount; q++)
+        // Drawn after the vectors, so the data and the first batch are what the fixed batch used to be.
+        queries = new float[QueryPoolSize][];
+        for (int q = 0; q < QueryPoolSize; q++)
             queries[q] = Draw();
 
         index = BuildIndex();
@@ -101,9 +112,9 @@ public class HnswIndexBenchmark
     {
         var metric = default(SquaredEuclideanDistance);
         int checksum = 0;
-        for (int q = 0; q < queries.Length; q++)
+        foreach (float[] next in NextQueries())
         {
-            ReadOnlySpan<float> query = queries[q];
+            ReadOnlySpan<float> query = next;
             int held = 0;
             for (int i = 0; i < ItemCount; i++)
             {
@@ -135,9 +146,9 @@ public class HnswIndexBenchmark
     public int HnswIndex_KNearest()
     {
         int checksum = 0;
-        for (int q = 0; q < queries.Length; q++)
+        foreach (float[] query in NextQueries())
         {
-            index.Search(queries[q], matches);
+            index.Search(query, matches);
             checksum += matches[0].Id;
         }
 
@@ -159,6 +170,14 @@ public class HnswIndexBenchmark
     [Benchmark]
     [BenchmarkCategory("Build")]
     public HnswIndex<int, SquaredEuclideanDistance> HnswIndex_Build() => BuildIndex();
+
+    // The next QueryCount queries of the pool, wrapping at its end.
+    private ReadOnlySpan<float[]> NextQueries()
+    {
+        int start = cursor;
+        cursor = (start + QueryCount) % QueryPoolSize;
+        return queries.AsSpan(start, QueryCount);
+    }
 
     private HnswIndex<int, SquaredEuclideanDistance> BuildIndex()
     {
