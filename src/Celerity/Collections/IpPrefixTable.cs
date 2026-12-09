@@ -24,13 +24,15 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// <b>Layout.</b> This is the compressed trie of Asai &amp; Ohara's <i>Poptrie</i> (SIGCOMM 2015). Each node
-/// consumes six bits of the address, so an IPv4 lookup reads at most six nodes and a match at <c>/24</c> or
-/// shorter at most four. A node is two 64-bit bitmaps and two base indices (24 bytes): one bitmap marks which
+/// consumes six bits of the address, so an IPv4 lookup reads at most six nodes. A lookup descends as deep as
+/// the longest stored prefix along the address's path, whatever length it finally matches: where no stored
+/// prefix on that path is longer than <c>/24</c>, it reads at most four. A node is two 64-bit bitmaps and two base indices (24 bytes): one bitmap marks which
 /// of the 64 slots descend to a child, the other where a run of equal answers starts, and a population count
 /// over either turns a slot into an index into the node's contiguous children or answers. Every slot that does
 /// not descend already holds the longest match for its range (the shorter prefixes are pushed down at build),
 /// so a lookup stops at the first slot without a child and never backtracks. IPv6 uses the same nodes, at most
-/// 22 deep; typical IPv6 prefixes (<c>/32</c> to <c>/64</c>) stop within six to eleven.
+/// 22 deep; where the longest prefix on an address's path is <c>/32</c> to <c>/64</c>, it stops within six to
+/// eleven.
 /// </para>
 /// <para>
 /// <b>Build once, query many.</b> There is no mutating member, which matches how these tables are used: a
