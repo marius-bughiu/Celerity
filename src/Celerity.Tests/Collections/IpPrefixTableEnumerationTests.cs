@@ -49,33 +49,53 @@ public class IpPrefixTableEnumerationTests
     }
 
     [Fact]
-    public void Keys_ShouldBeMaterializedOnce_AndShared()
+    public void WritingToAReturnedAddress_ShouldNotChangeTheTable()
     {
-        IpPrefixTable<int> table = Sample();
+        // Regression: the prefixes used to be cached and shared, so writing to a returned IPAddress (through the
+        // obsolete Address setter, or ScopeId on IPv6) changed what the table enumerated and returned while the
+        // trie still matched the original prefix.
+        var table = new IpPrefixTable<int>(new[]
+        {
+            new KeyValuePair<IPNetwork, int>(IPNetwork.Parse("10.0.0.0/8"), 1),
+            new KeyValuePair<IPNetwork, int>(IPNetwork.Parse("fe80::/10"), 2),
+        });
 
-        ReadOnlySpan<IPNetwork> first = table.Keys;
-        Assert.True(table.TryGetLongestPrefix(IPAddress.Parse("10.0.1.1"), out IPNetwork prefix, out _));
-        ReadOnlySpan<IPNetwork> second = table.Keys;
+#pragma warning disable CS0618 // IPAddress.Address is obsolete, and it is exactly the writer this test guards against
+        table.Keys.First().BaseAddress.Address = IPAddress.Parse("11.0.0.0").Address;
+        foreach (KeyValuePair<IPNetwork, int> entry in table)
+        {
+            if (entry.Value == 1)
+                entry.Key.BaseAddress.Address = IPAddress.Parse("12.0.0.0").Address;
+        }
 
-        Assert.True(first.Overlaps(second));
-        Assert.Same(first[2].BaseAddress, prefix.BaseAddress);
-        Assert.Same(first[0].BaseAddress, second[0].BaseAddress);
+        Assert.True(table.TryGetLongestPrefix(IPAddress.Parse("10.1.1.1"), out IPNetwork match, out _));
+        match.BaseAddress.Address = IPAddress.Parse("13.0.0.0").Address;
+#pragma warning restore CS0618
+        Assert.True(table.TryGetLongestPrefix(IPAddress.Parse("fe80::1"), out IPNetwork v6Match, out _));
+        v6Match.BaseAddress.ScopeId = 9;
+
+        Assert.Equal(new[] { "10.0.0.0/8", "fe80::/10" }, table.Keys.Select(k => k.ToString()));
+        Assert.Equal(new[] { "10.0.0.0/8", "fe80::/10" }, table.Select(e => e.Key.ToString()));
+        Assert.True(table.TryGetLongestPrefix(IPAddress.Parse("10.1.1.1"), out match, out _));
+        Assert.Equal(IPNetwork.Parse("10.0.0.0/8"), match);
+        Assert.True(table.TryGetLongestPrefix(IPAddress.Parse("fe80::1"), out v6Match, out _));
+        Assert.Equal(0, v6Match.BaseAddress.ScopeId);
+        Assert.True(table.ContainsKey(IPNetwork.Parse("10.0.0.0/8")));
     }
 
     [Fact]
-    public void Keys_ShouldAgree_WhenMaterializedFromManyThreadsAtOnce()
+    public void EveryRead_ShouldHandOutItsOwnAddress()
     {
         IpPrefixTable<int> table = Sample();
-        var seen = new IPAddress[16];
 
-        Parallel.For(0, seen.Length, i =>
-        {
-            table.TryGetLongestPrefix(IPAddress.Parse("2001:db8::1"), out IPNetwork prefix, out _);
-            seen[i] = prefix.BaseAddress;
-        });
+        IPNetwork first = table.Keys.First();
+        IPNetwork again = table.Keys.First();
+        Assert.True(table.TryGetLongestPrefix(IPAddress.Parse("1.2.3.4"), out IPNetwork matched, out _));
 
-        // However the race fell, every reader ends up with the one array the table kept.
-        Assert.All(seen, address => Assert.Same(table.Keys[5].BaseAddress, address));
+        Assert.Equal(first, again);
+        Assert.Equal(first, matched);
+        Assert.NotSame(first.BaseAddress, again.BaseAddress);
+        Assert.NotSame(first.BaseAddress, matched.BaseAddress);
     }
 
     [Fact]
@@ -132,7 +152,7 @@ public class IpPrefixTableEnumerationTests
         var table = new IpPrefixTable<int>(Array.Empty<KeyValuePair<IPNetwork, int>>());
 
         Assert.False(table.GetEnumerator().MoveNext());
-        Assert.True(table.Keys.IsEmpty);
+        Assert.Empty(table.Keys);
         Assert.True(table.Values.IsEmpty);
     }
 }

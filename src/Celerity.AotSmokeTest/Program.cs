@@ -3106,7 +3106,7 @@ void Check(bool condition, string message)
         && prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("2001:db8::2").GetAddressBytes(), out string? ipDocNet) && ipDocNet == "doc"
         && !prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("2001:db9::1"), out _), "IpPrefixTable IPv6 longest match");
     Check(prefixTable[System.Net.IPNetwork.Parse("10.0.0.0/8")] == "ten" && !prefixTable.ContainsKey(System.Net.IPNetwork.Parse("10.1.0.0/16"))
-        && prefixTable.Keys[0].ToString() == "0.0.0.0/0" && prefixTable.Keys[^1].ToString() == "2001:db8::1/128", "IpPrefixTable exact lookup and order");
+        && prefixTable.Keys.First().ToString() == "0.0.0.0/0" && prefixTable.Keys.Last().ToString() == "2001:db8::1/128", "IpPrefixTable exact lookup and order");
 }
 
 // MinimalPerfectHash — build-once key -> [0, n) bijection that stores no keys. Exercise the 32-bit and

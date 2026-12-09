@@ -11339,7 +11339,7 @@ A **build-once map from IP prefixes to values** that answers **longest-prefix ma
 
 This is the compressed trie of Asai & Ohara's *Poptrie* (SIGCOMM 2015). Each node consumes six bits of the address, so an IPv4 lookup reads at most six nodes. It descends as deep as the longest stored prefix along the address's path, whatever length it finally matches, so where no stored prefix on that path is longer than `/24` it reads at most four. A node is two 64-bit bitmaps and two base indices, 24 bytes: one bitmap marks which of its 64 slots descend to a child, the other where a run of equal answers starts. A population count over either turns a slot into an index into the node's contiguous block of children or of answers. Shorter prefixes are pushed down into every slot they cover at build time, so the first slot without a child already holds the longest match, and a lookup never backtracks. IPv6 uses the same nodes, at most 22 deep; where the longest prefix on an address's path is `/32` to `/64`, a lookup stops within six to eleven.
 
-The prefixes themselves are kept sorted beside the trie, as packed numbers, for the exact `IReadOnlyDictionary` lookups (a binary search) and for enumeration. The `IPNetwork` values those members hand back are created on first use, once, so a table used only for longest-prefix lookups holds no `IPAddress` per prefix.
+The prefixes themselves are kept sorted beside the trie, as packed numbers, for the exact `IReadOnlyDictionary` lookups (a binary search) and for enumeration. Every `IPNetwork` the table hands back (from `Keys`, the enumerator, or the lookup that returns the matched prefix) is created over a new `IPAddress`. That costs an allocation each, and it means writing to a returned address (`ScopeId`, or the obsolete `Address` setter) cannot change the table.
 
 ### What it wins, and what it does not
 
@@ -11363,13 +11363,13 @@ Lookup speed holds on any prefix layout; memory does not. The trie spends a 24-b
 | `const int MaxCount` | 2^26 (67,108,864) prefixes, far past any real routing table. |
 | `int Count` / `int IPv4Count` / `int IPv6Count` | Prefixes stored, in total and per family. |
 | `bool TryGetLongestPrefix(IPAddress address, out TValue? value)` | Longest-prefix match. `false` when no prefix of the address's family covers it. Does not allocate. `ArgumentNullException` on `null`. |
-| `bool TryGetLongestPrefix(IPAddress address, out IPNetwork prefix, out TValue? value)` | The same, also returning the matched prefix. |
+| `bool TryGetLongestPrefix(IPAddress address, out IPNetwork prefix, out TValue? value)` | The same, also returning the matched prefix, over a new `IPAddress` (one allocation per match). |
 | `bool TryGetLongestPrefix(ReadOnlySpan<byte> address, out TValue? value)` | The address as its bytes in network order: 4 for IPv4, 16 for IPv6 (what `IPAddress.TryWriteBytes` writes). `ArgumentException` on any other length. |
 | `bool TryGetLongestPrefixV4(uint address, out TValue? value)` / `bool TryGetLongestPrefixV6(UInt128 address, out TValue? value)` | The address as a number, first octet most significant (`192.0.2.1` is `0xC0000201`). The fastest form. |
 | `TValue this[IPNetwork key]` / `bool TryGetValue(IPNetwork key, out TValue? value)` / `bool ContainsKey(IPNetwork key)` | **Exact** prefix lookup, `O(log n)`: a table holding only `10.0.0.0/8` has no entry for `10.1.0.0/16`. The indexer throws `KeyNotFoundException`. |
 | `bool ContainsValue(TValue value)` | Linear scan of the values. |
-| `ReadOnlySpan<IPNetwork> Keys` / `ReadOnlySpan<TValue> Values` | The prefixes and values in enumeration order. |
-| `Enumerator GetEnumerator()` | Struct enumerator in ascending order: IPv4 before IPv6, then by address, then shorter prefix first. |
+| `IEnumerable<IPNetwork> Keys` / `ReadOnlySpan<TValue> Values` | The prefixes (each over a new `IPAddress`) and the values, in enumeration order. |
+| `Enumerator GetEnumerator()` | Struct enumerator in ascending order: IPv4 before IPv6, then by address, then shorter prefix first. Each entry's prefix is over a new `IPAddress`. |
 
 ### Caveats
 

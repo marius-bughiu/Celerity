@@ -102,8 +102,6 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
     // The values: IPv4 entries first, in _v4Keys order, then IPv6 entries in _v6Bits order.
     private readonly TValue[] _values;
 
-    // Materialized on first use, so a table used only for lookups does not hold an IPAddress per prefix.
-    private IPNetwork[]? _networks;
 
     /// <summary>
     /// Builds the table from <paramref name="source"/>, whose entries may be in any order and may mix IPv4 and
@@ -241,16 +239,28 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
     public int IPv6Count => _v6Bits.Length;
 
     /// <summary>
-    /// Gets the prefixes in enumeration order (IPv4 before IPv6, then by address, then shorter first). The
-    /// first call materializes them; later calls return the same storage.
+    /// Gets the prefixes in enumeration order (IPv4 before IPv6, then by address, then shorter first).
     /// </summary>
-    public ReadOnlySpan<IPNetwork> Keys => Networks;
+    /// <remarks>
+    /// The table stores its prefixes as packed numbers, so each one read here is a new <see cref="IPNetwork"/>
+    /// over a new <see cref="IPAddress"/>. That costs an allocation a prefix, and it means a caller cannot change
+    /// the table by writing to a returned address (<see cref="IPAddress"/> has a writable
+    /// <see cref="IPAddress.ScopeId"/> and an obsolete writable <c>Address</c>).
+    /// </remarks>
+    public IEnumerable<IPNetwork> Keys
+    {
+        get
+        {
+            for (int i = 0; i < _values.Length; i++)
+                yield return NetworkAt(i);
+        }
+    }
 
     /// <summary>Gets the values in the same order as <see cref="Keys"/>, as a read-only span over the table's storage.</summary>
     public ReadOnlySpan<TValue> Values => _values;
 
     // Wrapped, so a caller cannot cast the interface views back to the backing arrays and write through them.
-    IEnumerable<IPNetwork> IReadOnlyDictionary<IPNetwork, TValue>.Keys => Array.AsReadOnly(Networks);
+    IEnumerable<IPNetwork> IReadOnlyDictionary<IPNetwork, TValue>.Keys => Keys;
 
     IEnumerable<TValue> IReadOnlyDictionary<IPNetwork, TValue>.Values => Array.AsReadOnly(_values);
 
@@ -327,15 +337,16 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
     /// <returns><c>true</c> if some prefix of the address's family covers it.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="address"/> is <c>null</c>.</exception>
     /// <remarks>
-    /// The first call to this overload (or to <see cref="Keys"/> or the enumerator) materializes the stored
-    /// prefixes as <see cref="IPNetwork"/> values, once; after that it does not allocate.
+    /// A match allocates the returned prefix's <see cref="IPAddress"/>, a new instance on every call, so writing
+    /// to it cannot change the table. Use <see cref="TryGetLongestPrefix(IPAddress, out TValue)"/> to look up
+    /// without allocating.
     /// </remarks>
     public bool TryGetLongestPrefix(IPAddress address, out IPNetwork prefix, [MaybeNullWhen(false)] out TValue value)
     {
         int index = Find(address);
         if (index >= 0)
         {
-            prefix = Networks[index];
+            prefix = NetworkAt(index);
             value = _values[index];
             return true;
         }
@@ -388,38 +399,29 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
     /// <summary>Returns an enumerator over the entries in ascending order, IPv4 before IPv6.</summary>
     /// <returns>A struct enumerator over the entries.</returns>
     /// <remarks>
-    /// The first enumeration materializes the prefixes as <see cref="IPNetwork"/> values (see
-    /// <see cref="Keys"/>); later ones do not allocate.
+    /// Each entry's prefix is a new <see cref="IPNetwork"/> over a new <see cref="IPAddress"/>, so enumeration
+    /// allocates one address an entry (see <see cref="Keys"/>).
     /// </remarks>
-    public Enumerator GetEnumerator() => new(Networks, _values);
+    public Enumerator GetEnumerator() => new(this);
 
     IEnumerator<KeyValuePair<IPNetwork, TValue>> IEnumerable<KeyValuePair<IPNetwork, TValue>>.GetEnumerator() =>
         GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    private IPNetwork[] Networks => _networks ?? CreateNetworks();
-
-    private IPNetwork[] CreateNetworks()
+    // The prefix at `index` in enumeration order, over a fresh IPAddress the caller may keep or change.
+    private IPNetwork NetworkAt(int index)
     {
-        var networks = new IPNetwork[_values.Length];
         Span<byte> bytes = stackalloc byte[16];
         int v4Count = _v4Keys.Length;
-        for (int i = 0; i < v4Count; i++)
+        if (index < v4Count)
         {
-            BinaryPrimitives.WriteUInt32BigEndian(bytes, (uint)(_v4Keys[i] >> 8));
-            networks[i] = new IPNetwork(new IPAddress(bytes[..4]), (int)(_v4Keys[i] & 0xFF));
+            BinaryPrimitives.WriteUInt32BigEndian(bytes, (uint)(_v4Keys[index] >> 8));
+            return new IPNetwork(new IPAddress(bytes[..4]), (int)(_v4Keys[index] & 0xFF));
         }
 
-        for (int i = 0; i < _v6Bits.Length; i++)
-        {
-            BinaryPrimitives.WriteUInt128BigEndian(bytes, _v6Bits[i]);
-            networks[v4Count + i] = new IPNetwork(new IPAddress(bytes), _v6Lengths[i]);
-        }
-
-        // Two threads may both build the array; they build equal ones, and every caller gets the one that won.
-        Interlocked.CompareExchange(ref _networks, networks, null);
-        return _networks!;
+        BinaryPrimitives.WriteUInt128BigEndian(bytes, _v6Bits[index - v4Count]);
+        return new IPNetwork(new IPAddress(bytes), _v6Lengths[index - v4Count]);
     }
 
     private bool TryGetValueAt(int index, [MaybeNullWhen(false)] out TValue value)
@@ -653,20 +655,21 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
     }
 
     /// <summary>
-    /// Enumerates the entries in ascending order, IPv4 before IPv6, without allocating. The table is immutable,
-    /// so there is no version to check.
+    /// Enumerates the entries in ascending order, IPv4 before IPv6. The enumerator itself is a struct, but each
+    /// entry's prefix is created over a new <see cref="IPAddress"/>. The table is immutable, so there is no version
+    /// to check.
     /// </summary>
     public struct Enumerator : IEnumerator<KeyValuePair<IPNetwork, TValue>>
     {
-        private readonly IPNetwork[] _keys;
+        private readonly IpPrefixTable<TValue> _table;
         private readonly TValue[] _values;
         private int _index;
         private KeyValuePair<IPNetwork, TValue> _current;
 
-        internal Enumerator(IPNetwork[] keys, TValue[] values)
+        internal Enumerator(IpPrefixTable<TValue> table)
         {
-            _keys = keys;
-            _values = values;
+            _table = table;
+            _values = table._values;
             _index = -1;
             _current = default;
         }
@@ -684,7 +687,7 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
             if (next < _values.Length)
             {
                 _index = next;
-                _current = new KeyValuePair<IPNetwork, TValue>(_keys[next], _values[next]);
+                _current = new KeyValuePair<IPNetwork, TValue>(_table.NetworkAt(next), _values[next]);
                 return true;
             }
 
