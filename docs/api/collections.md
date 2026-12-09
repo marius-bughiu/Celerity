@@ -11325,6 +11325,83 @@ foreach (Interval<int, string> range in owners.EnumerateOverlapping(200, 300))
     Console.WriteLine(range);             // [0, 256) = node-a, then [256, 700) = node-b
 ```
 
+## IpPrefixTable&lt;TValue&gt;
+
+```csharp
+public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValue>
+```
+
+A **build-once map from IP prefixes to values** that answers **longest-prefix match**: given an address, the value of the most specific stored prefix that covers it. IPv4 and IPv6 prefixes share one table, each family in its own trie. It is the lookup behind a routing table, a GeoIP or ASN database, an allow or block list with exceptions (`10.0.0.0/8` blocked, `10.1.2.0/24` allowed), and per-network rate limits or tenant settings.
+
+.NET can test one prefix at a time with `IPNetwork.Contains` and has nothing that answers over many. Neither does the rest of this library: [`IntervalTree`](#intervaltreetkey-tvalue-tcomparer) returns *every* covering range and leaves picking the narrowest to the caller, [`RangeMap`](#rangemaptkey-tvalue-tcomparer) and [`FrozenSortedMap`](#frozensortedmaptkey-tvalue) need nested prefixes flattened into disjoint ranges by hand, and [`Trie`](#trietvalue) is `string`-keyed. The usual hand-roll is one `Dictionary` per prefix length, probed from the longest length present down to the shortest with the address masked each time, which is up to one hash probe for every distinct length in the table (twenty-five in a realistic IPv4 table).
+
+### How it works
+
+This is the compressed trie of Asai & Ohara's *Poptrie* (SIGCOMM 2015). Each node consumes six bits of the address, so an IPv4 lookup reads at most six nodes. It descends as deep as the longest stored prefix along the address's path, whatever length it finally matches, so where no stored prefix on that path is longer than `/24` it reads at most four. A node is two 64-bit bitmaps and two base indices, 24 bytes: one bitmap marks which of its 64 slots descend to a child, the other where a run of equal answers starts. A population count over either turns a slot into an index into the node's contiguous block of children or of answers. Shorter prefixes are pushed down into every slot they cover at build time, so the first slot without a child already holds the longest match, and a lookup never backtracks. IPv6 uses the same nodes, at most 22 deep; where the longest prefix on an address's path is `/32` to `/64`, a lookup stops within six to eleven.
+
+The prefixes themselves are kept sorted beside the trie, as packed numbers, for the exact `IReadOnlyDictionary` lookups (a binary search) and for enumeration. Every `IPNetwork` the table hands back (from `Keys`, the enumerator, or the lookup that returns the matched prefix) is created over a new `IPAddress`. That costs an allocation each, and it means writing to a returned address (`ScopeId`, or the obsolete `Address` setter) cannot change the table.
+
+### What it wins, and what it does not
+
+Measured against the per-length `Dictionary` hand-roll (pre-sized, probing only the lengths present, longest first) on an Apple M4 / .NET 10, BenchmarkDotNet short job. The tables hold four IPv4 prefixes to each IPv6 one; IPv4 lengths follow a BGP-like mix (about 60% `/24`), clustered about twenty to a `/16`, and IPv6 prefixes are mostly `/32` to `/48`. Half the queries fall inside a stored prefix.
+
+| | 1,000 prefixes | 100,000 prefixes |
+| --- | --- | --- |
+| IPv4 lookup (`TryGetLongestPrefixV4`) | **6.2x faster** | **6.8x faster** (26 ns against 174) |
+| IPv6 lookup (`TryGetLongestPrefixV6`) | **6.7x faster** | **7.1x faster** |
+| Build | 6.0x slower | 7.9x slower |
+
+A lookup is a few dependent node reads however many lengths the table holds, where the hand-roll pays a hash probe for each length it tries before the one that matches.
+
+Lookup speed holds on any prefix layout; memory does not. The trie spends a 24-byte node wherever a prefix ends deeper than its neighbours share, so a table is compact when prefixes cluster inside allocated blocks, as real tables do (about twenty to a `/16` at full-table density): there it measured 25 bytes a prefix at 100,000 IPv4 prefixes, against 28 for the dictionaries. Prefixes scattered uniformly at random over the address space are the worst case, 43 bytes a prefix against 29, **1.5x the dictionaries' footprint**, and 2.2x at 1,000, where the top levels' nodes are shared by few prefixes. (The dictionaries' figure counts their entry and bucket arrays. All these memory figures are for IPv4 tables; IPv6 memory was not measured separately.) Building costs a sort and one pass over the nodes, 6–8x the dictionaries' build, and the lookups pay it back quickly: after about 550 lookups at 1,000 prefixes and 60,000 at 100,000, fewer than one a prefix.
+
+### API
+
+| Member | Behaviour |
+| --- | --- |
+| `IpPrefixTable(IEnumerable<KeyValuePair<IPNetwork, TValue>> source)` | Build from prefixes in any order, IPv4 and IPv6 mixed. `ArgumentNullException` on `null`; `ArgumentException` on a repeated prefix (same family, address and length) or more than `MaxCount` entries, a counted source checked before anything is allocated. `default(IPNetwork)` is `0.0.0.0/0`, as the BCL treats it. |
+| `const int MaxCount` | 2^26 (67,108,864) prefixes, far past any real routing table. |
+| `int Count` / `int IPv4Count` / `int IPv6Count` | Prefixes stored, in total and per family. |
+| `bool TryGetLongestPrefix(IPAddress address, out TValue? value)` | Longest-prefix match. `false` when no prefix of the address's family covers it. Does not allocate. `ArgumentNullException` on `null`. |
+| `bool TryGetLongestPrefix(IPAddress address, out IPNetwork prefix, out TValue? value)` | The same, also returning the matched prefix, over a new `IPAddress` (one allocation per match). |
+| `bool TryGetLongestPrefix(ReadOnlySpan<byte> address, out TValue? value)` | The address as its bytes in network order: 4 for IPv4, 16 for IPv6 (what `IPAddress.TryWriteBytes` writes). `ArgumentException` on any other length. |
+| `bool TryGetLongestPrefixV4(uint address, out TValue? value)` / `bool TryGetLongestPrefixV6(UInt128 address, out TValue? value)` | The address as a number, first octet most significant (`192.0.2.1` is `0xC0000201`). The fastest form. |
+| `TValue this[IPNetwork key]` / `bool TryGetValue(IPNetwork key, out TValue? value)` / `bool ContainsKey(IPNetwork key)` | **Exact** prefix lookup, `O(log n)`: a table holding only `10.0.0.0/8` has no entry for `10.1.0.0/16`. The indexer throws `KeyNotFoundException`. |
+| `bool ContainsValue(TValue value)` | Linear scan of the values. |
+| `IEnumerable<IPNetwork> Keys` / `ReadOnlySpan<TValue> Values` | The prefixes (each over a new `IPAddress`) and the values, in enumeration order. |
+| `Enumerator GetEnumerator()` | Struct enumerator in ascending order: IPv4 before IPv6, then by address, then shorter prefix first. Each entry's prefix is over a new `IPAddress`. |
+
+### Caveats
+
+- **Families are separate.** An address matches only prefixes of its own family, as with `IPNetwork.Contains`. An IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) is IPv6 here; call `IPAddress.MapToIPv4()` first to match it against IPv4 prefixes. A scope id is ignored.
+- **Build once.** There is no mutating member. A routing, GeoIP or blocklist update builds a new table and swaps the reference, which is how such tables are used. An instance holds no state a lookup can change, so it is safe to share across threads.
+- **Memory depends on layout.** See above: compact for clustered prefixes, 1.5x a per-length dictionary hand-roll at 100,000 and 2.2x at 1,000 for prefixes scattered uniformly at random. These figures are for IPv4; IPv6 memory was not measured separately.
+
+### Usage example
+
+```csharp
+using System.Net;
+using Celerity.Collections;
+
+var acl = new IpPrefixTable<string>(new Dictionary<IPNetwork, string>
+{
+    [IPNetwork.Parse("0.0.0.0/0")] = "allow",
+    [IPNetwork.Parse("10.0.0.0/8")] = "deny",
+    [IPNetwork.Parse("10.1.2.0/24")] = "allow",       // an exception inside the /8
+    [IPNetwork.Parse("2001:db8::/32")] = "deny",
+});
+
+acl.TryGetLongestPrefix(IPAddress.Parse("10.1.2.3"), out string? rule);   // true, "allow" (the /24)
+
+acl.TryGetLongestPrefix(IPAddress.Parse("10.9.9.9"), out IPNetwork match, out rule);
+Console.WriteLine($"{match} {rule}");                                    // 10.0.0.0/8 deny
+
+acl.TryGetLongestPrefixV4(0xC0000201, out rule);                         // 192.0.2.1: "allow" (the /0)
+acl.TryGetLongestPrefix(IPAddress.Parse("2001:db9::1"), out rule);       // false: no IPv6 prefix covers it
+
+Console.WriteLine(acl[IPNetwork.Parse("10.0.0.0/8")]);                   // deny (exact lookup)
+```
+
 ## BTreeDictionary&lt;TKey, TValue, TComparer&gt;
 
 ```csharp

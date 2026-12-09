@@ -946,6 +946,7 @@ The values are coordinate-compressed, so the cost follows the number of *distinc
 - `HnswIndex<TValue, TDistance>` — **approximate nearest-neighbour search over high-dimensional vectors** (embeddings, feature vectors, fingerprints): *which stored vectors are nearest to this one*, after visiting several hundred of them instead of all. It is a Hierarchical Navigable Small World graph, the index behind most vector databases; .NET has none at any dimension, and a k-d tree stops pruning past a dozen or so, so the alternative is the exact scan. At 100,000 64-dimensional vectors a 10-nearest query is **15.5x** faster than that scan and returns about **99%** of the true neighbours at the default width. The metric is a struct (`SquaredEuclideanDistance`, `CosineDistance`, or `DotProductDistance` for unit embeddings). Approximate, append-only, and slower than the scan below a few thousand vectors.
 - `IntervalTree<TKey, TValue>` — a **build-once index over half-open `[start, end)` ranges** answering *which ranges cover this point* and *which overlap this window* in time that tracks the matches found rather than the intervals stored (`O(log n + k)` when they cluster, `O(min(n, (k + 1) log n))` when scattered, `O(n)` worst case once zero-length intervals are stored). The BCL has no interval structure at all, so the alternative is a `List<T>` scanned per query; sorting it by start lets the scan stop at the upper bound but not skip the front, since a range beginning far to the left can still cover the point, so it stays linear (both baselines are benchmarked). Booking- and scheduling-conflict checks, IP-range lookup, effective-dated pricing, "which trace spans were live at *t*". The whole structure is four flat arrays with no per-interval node, every query shape shares one traversal specialized per `struct` visitor, and the predicate / count / copy tiers allocate nothing.
 - `RangeMap<TKey, TValue>` — a **mutable map from disjoint half-open ranges** of keys to values: the coalescing interval map `IntervalTree` is not. Assigning a value to `[start, end)` overwrites whatever was there, splitting any range that straddles either edge, and ranges left adjacent with equal values merge, so the map always holds the maximal runs. The BCL has nothing for it; the alternative is a `List<T>` kept sorted by start, which binary-searches a lookup well but memmoves its tail on every assignment. Keyspace and IP-range ownership edited as shards move, an allocator's used-versus-free map, effective-dated configuration edited in place, style runs. A B-tree keyed by each range's end, so a lookup is one descent and an assignment `O((k + 1) log n)` for the `k` ranges it overwrites.
+- `IpPrefixTable<TValue>` — a **build-once map from IP prefixes to values answering longest-prefix match**: the value of the most specific stored CIDR prefix covering an address, IPv4 and IPv6 in one table. .NET tests one prefix at a time with `IPNetwork.Contains`; the usual hand-roll is a `Dictionary` per prefix length probed longest first, a hash probe for each length tried. Routing tables, GeoIP and ASN lookup, allow or block lists with exceptions, per-network rate limits. A Poptrie-style compressed trie: an IPv4 lookup reads at most six nodes, and at most four where no stored prefix on the address's path is longer than `/24`; **6.8x** the hand-roll on IPv4 and **7.1x** on IPv6 at 100,000 prefixes. Smaller than the dictionaries when IPv4 prefixes cluster as real tables do; 1.5x larger at 100,000 and 2.2x at 1,000 when they are scattered uniformly at random.
 
 ### Examples
 
@@ -1097,6 +1098,26 @@ foreach (var range in owners.EnumerateOverlapping(200, 300))
 ```
 
 A write that changes nothing — assigning a value a single range already holds, removing an unmapped range — leaves the map and its enumerators untouched. It is for maps you keep **editing**: if the ranges are built once and only read, a sorted array's binary search is the faster lookup.
+
+#### The most specific prefix that covers an address — IpPrefixTable
+
+`IpPrefixTable<TValue>` maps IP prefixes to values and answers **longest-prefix match**: the value of the most specific stored prefix covering an address. .NET has `IPNetwork.Contains`, one prefix at a time, and nothing over many; the hand-roll is one `Dictionary` per prefix length, probed from the longest down.
+
+```csharp
+var acl = new IpPrefixTable<string>(new Dictionary<IPNetwork, string>
+{
+    [IPNetwork.Parse("0.0.0.0/0")] = "allow",
+    [IPNetwork.Parse("10.0.0.0/8")] = "deny",
+    [IPNetwork.Parse("10.1.2.0/24")] = "allow",       // an exception inside the /8
+    [IPNetwork.Parse("2001:db8::/32")] = "deny",
+});
+
+acl.TryGetLongestPrefix(IPAddress.Parse("10.1.2.3"), out string? rule);              // "allow" (the /24)
+acl.TryGetLongestPrefix(IPAddress.Parse("10.9.9.9"), out IPNetwork match, out rule); // 10.0.0.0/8, "deny"
+acl.TryGetLongestPrefixV4(0xC0000201, out rule);                                    // 192.0.2.1: "allow"
+```
+
+It is build-once: a routing, GeoIP or blocklist update builds a new table and swaps the reference. IPv4 and IPv6 are matched separately, as `IPNetwork.Contains` does, so map an IPv4-mapped IPv6 address with `MapToIPv4()` first.
 
 ## Graphs
 

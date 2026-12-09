@@ -39,7 +39,7 @@ if (byName.TryGetValue("bob", out int id))
 | [Span-keyed string lookups](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#span-keyed-string-lookups) | `StringInternTable` |
 | [Sorted collections](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#sorted-ordered-collections) | `BTreeDictionary`, `BTreeSet`, `RankedSet`, `RankedDictionary`, `RankedMultiSet`, `FrozenSortedSet`, `FrozenSortedMap` |
 | [Range aggregates](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#range-aggregates) | `FenwickTree`, `SegmentTree`, `LazySegmentTree`, `SparseTable`, `AggregatingQueue`, `WaveletTree` |
-| [Spatial & interval indexes](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `HnswIndex`, `IntervalTree`, `RangeMap` |
+| [Spatial & interval indexes](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `HnswIndex`, `IntervalTree`, `RangeMap`, `IpPrefixTable` |
 | [Graphs](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#graphs) | `CompressedGraph`, `AncestryIndex` |
 | [Text](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#text) | `SuffixArray`, `AhoCorasick`, `EditDistanceIndex`, `Rope` |
 | [Timers](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#timers) | `TimerWheel` |
