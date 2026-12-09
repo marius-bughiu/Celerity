@@ -71,6 +71,7 @@ internal static class Differential
         ("XorFilter", XorFilterCase),
         ("BinaryFuseFilter", BinaryFuseFilterCase),
         ("RangeFilter", RangeFilterCase),
+        ("IpPrefixTable", IpPrefixTableCase),
         ("MinimalPerfectHash", MinimalPerfectHashCase),
         ("BitSet", BitSetCase),
         ("BitPackedArray", BitPackedArrayCase),
@@ -2788,6 +2789,105 @@ internal static class Differential
             bool mustBeExact = sut.IsExact || sorted.Length == 0 || high < sorted[0] || low > sorted[^1];
             Check(!mustBeExact || actual == expected, $"RangeFilter false positive on exact query [{low}, {high}]");
         }
+    }
+
+    // ---- IP prefix table -------------------------------------------------------
+
+    // IpPrefixTable is immutable, so the randomization is in the build: a mix of IPv4 and IPv6 prefixes of every
+    // length, drawn around a few base addresses so they nest, abut and punch holes in each other (where a
+    // leaf-pushed trie loses a shorter prefix or fails to resume it after a longer one). Every lookup overload is
+    // reconciled with a scan of the stored prefixes through IPNetwork.Contains, keeping the longest match, over
+    // each prefix's first and last address, the addresses either side, and random ones; every stored prefix is
+    // then looked up exactly.
+    private static void IpPrefixTableCase(Random rng)
+    {
+        int bases = rng.Next(1, 10);
+        var v4Bases = new uint[bases];
+        var v6Bases = new UInt128[bases];
+        for (int i = 0; i < bases; i++)
+        {
+            v4Bases[i] = (uint)rng.NextInt64();
+            v6Bases[i] = new UInt128((ulong)rng.NextInt64(), (ulong)rng.NextInt64());
+        }
+
+        var prefixes = new HashSet<System.Net.IPNetwork>();
+        int v4Count = rng.Next(0, 120);
+        int v6Count = rng.Next(0, 60);
+        Span<byte> bytes = stackalloc byte[16];
+        for (int i = 0; i < v4Count; i++)
+        {
+            int length = rng.Next(0, 33);
+            uint bits = v4Bases[rng.Next(bases)] ^ (uint)(rng.NextInt64() >> rng.Next(0, 64));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(bytes, length == 0 ? 0 : bits & (uint.MaxValue << (32 - length)));
+            prefixes.Add(new System.Net.IPNetwork(new System.Net.IPAddress(bytes[..4]), length));
+        }
+
+        for (int i = 0; i < v6Count; i++)
+        {
+            int length = rng.Next(0, 129);
+            UInt128 bits = v6Bases[rng.Next(bases)] ^ (new UInt128((ulong)rng.NextInt64(), (ulong)rng.NextInt64()) >> rng.Next(0, 129));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt128BigEndian(bytes, length == 0 ? UInt128.Zero : bits & (UInt128.MaxValue << (128 - length)));
+            prefixes.Add(new System.Net.IPNetwork(new System.Net.IPAddress(bytes), length));
+        }
+
+        System.Net.IPNetwork[] stored = prefixes.ToArray();
+        var sut = new IpPrefixTable<int>(stored.Select((p, i) => new KeyValuePair<System.Net.IPNetwork, int>(p, i)));
+        Check(sut.Count == stored.Length, "IpPrefixTable Count disagreed");
+
+        for (int i = 0; i < stored.Length; i++)
+            Check(sut.TryGetValue(stored[i], out int exact) && exact == i, $"IpPrefixTable lost the exact prefix {stored[i]}");
+
+        var queries = new List<System.Net.IPAddress>();
+        foreach (System.Net.IPNetwork prefix in stored)
+        {
+            byte[] first = prefix.BaseAddress.GetAddressBytes();
+            byte[] last = (byte[])first.Clone();
+            for (int bit = prefix.PrefixLength; bit < last.Length * 8; bit++)
+                last[bit / 8] |= (byte)(0x80 >> (bit % 8));
+
+            queries.Add(new System.Net.IPAddress(first));
+            queries.Add(new System.Net.IPAddress(last));
+            queries.Add(new System.Net.IPAddress(StepAddress(first, -1)));
+            queries.Add(new System.Net.IPAddress(StepAddress(last, +1)));
+        }
+
+        for (int i = 0; i < 100; i++)
+        {
+            var random = new byte[rng.Next(2) == 0 ? 4 : 16];
+            rng.NextBytes(random);
+            queries.Add(new System.Net.IPAddress(random));
+        }
+
+        foreach (System.Net.IPAddress query in queries)
+        {
+            int expected = -1;
+            for (int i = 0; i < stored.Length; i++)
+            {
+                if (stored[i].Contains(query) && (expected < 0 || stored[i].PrefixLength > stored[expected].PrefixLength))
+                    expected = i;
+            }
+
+            bool found = sut.TryGetLongestPrefix(query, out System.Net.IPNetwork match, out int value);
+            Check(found == expected >= 0 && (!found || (value == expected && match == stored[expected])),
+                $"IpPrefixTable longest match for {query} was {(found ? match.ToString() : "none")}, expected {(expected >= 0 ? stored[expected].ToString() : "none")}");
+            Check(sut.TryGetLongestPrefix(query.GetAddressBytes(), out int fromBytes) == found && (!found || fromBytes == expected),
+                $"IpPrefixTable byte overload disagreed for {query}");
+        }
+    }
+
+    // The address one above or below `address`, wrapping at the ends of the space.
+    private static byte[] StepAddress(byte[] address, int delta)
+    {
+        byte[] bytes = (byte[])address.Clone();
+        for (int i = bytes.Length - 1; i >= 0; i--)
+        {
+            int next = bytes[i] + delta;
+            bytes[i] = (byte)next;
+            if (next is >= 0 and <= 255)
+                break;
+        }
+
+        return bytes;
     }
 
     // ---- Elias-Fano sequence --------------------------------------------------

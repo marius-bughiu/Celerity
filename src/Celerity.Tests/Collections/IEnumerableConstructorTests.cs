@@ -2834,4 +2834,61 @@ public class IEnumerableConstructorTests
         Assert.Equal("two", map[2]);
         Assert.Equal("three", map[3]);
     }
+
+    // ──────────────────────────────────────────────────────────────
+    //  IpPrefixTable — IEnumerable source ctor (its only ctor)
+    //  No capacity / loadFactor parameters. A duplicate prefix throws, as a duplicate key does for Dictionary
+    //  and FrozenSortedMap. IPNetwork has no null: its default is 0.0.0.0/0, an ordinary prefix.
+    // ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void IpPrefixTable_ShouldThrow_WhenSourceIsNull()
+    {
+        IEnumerable<KeyValuePair<System.Net.IPNetwork, string>>? source = null;
+
+        var ex = Assert.Throws<ArgumentNullException>(() => new IpPrefixTable<string>(source!));
+
+        Assert.Equal("source", ex.ParamName);
+    }
+
+    [Fact]
+    public void IpPrefixTable_ShouldThrow_OnDuplicatePrefixesInSource()
+    {
+        var source = new[]
+        {
+            new KeyValuePair<System.Net.IPNetwork, string>(System.Net.IPNetwork.Parse("10.0.0.0/8"), "one"),
+            new KeyValuePair<System.Net.IPNetwork, string>(System.Net.IPNetwork.Parse("10.0.0.0/16"), "two"),
+            new KeyValuePair<System.Net.IPNetwork, string>(System.Net.IPNetwork.Parse("10.0.0.0/8"), "dup"),
+        };
+
+        var ex = Assert.Throws<ArgumentException>(() => new IpPrefixTable<string>(source));
+
+        Assert.Equal("source", ex.ParamName);
+    }
+
+    [Fact]
+    public void IpPrefixTable_ShouldSupportEmptySource()
+    {
+        var table = new IpPrefixTable<string>(Array.Empty<KeyValuePair<System.Net.IPNetwork, string>>());
+
+        Assert.Empty(table);
+        Assert.False(table.TryGetLongestPrefix(System.Net.IPAddress.Loopback, out _));
+        Assert.False(table.TryGetLongestPrefix(System.Net.IPAddress.IPv6Loopback, out _));
+    }
+
+    [Fact]
+    public void IpPrefixTable_ShouldAcceptALazySequence()
+    {
+        IEnumerable<KeyValuePair<System.Net.IPNetwork, int>> Yield()
+        {
+            yield return new(System.Net.IPNetwork.Parse("192.168.0.0/16"), 1);
+            yield return new(System.Net.IPNetwork.Parse("fe80::/10"), 2);
+        }
+
+        var table = new IpPrefixTable<int>(Yield());
+
+        Assert.Equal(2, table.Count);
+        Assert.True(table.TryGetLongestPrefix(System.Net.IPAddress.Parse("fe80::1"), out int value));
+        Assert.Equal(2, value);
+    }
 }

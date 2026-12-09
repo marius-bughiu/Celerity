@@ -434,6 +434,7 @@
     { key: 'HnswIndex',           title: 'HnswIndex<int, SquaredEuclidean> (vectors)', vs: 'float[] exact scan + top-k buffer' },
     { key: 'IntervalTree',        title: 'IntervalTree<int, int>',                vs: 'List<T> (linear scan)' },
     { key: 'RangeMap',            title: 'RangeMap<int, int>',                    vs: 'sorted List<T> (binary search, patched in place)' },
+    { key: 'IpPrefixTable',       title: 'IpPrefixTable<int>',                    vs: 'one Dictionary per prefix length (longest first)' },
     { key: 'CompressedGraph',     title: 'CompressedGraph (CSR)',                 vs: 'Dictionary<int, List<int>>; List<int>[] on the Neighbors/TraverseArray/Topological/Reverse cards; exact-sized int[][] on the *Tight cards' },
     { key: 'AncestryIndex',       title: 'AncestryIndex (rooted forest)',         vs: 'int[] parents walked with a precomputed depth array; a shallow random tree on IsAncestor/Lca, a deep one on DeepLca' },
     { key: 'SuffixArray',         title: 'SuffixArray (text index)',              vs: 'string.IndexOf scan; a Dictionary<string, int[]> k-gram index on the CountIndexed/Build cards' },

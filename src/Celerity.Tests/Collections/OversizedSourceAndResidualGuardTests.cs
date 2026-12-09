@@ -34,7 +34,8 @@ namespace Celerity.Tests.Collections;
 /// <see cref="FrozenSortedSet{T}"/> checks a counted source against its own ceiling, the largest whole number of
 /// cache-line nodes one array holds, before it allocates the padded leaf array it copies into.
 /// <see cref="FrozenSortedMap{TKey, TValue}"/> holds its keys in the same layout and checks the same ceiling
-/// before it copies the source's pairs. <see cref="AggregatingQueue{T, TMonoid}"/> sizes its ring from a counted
+/// before it copies the source's pairs. <see cref="IpPrefixTable{TValue}"/> checks its <c>2^26</c>-prefix ceiling
+/// (<see cref="IpPrefixTable{TValue}.MaxCount"/>) the same way, before the pair copy. <see cref="AggregatingQueue{T, TMonoid}"/> sizes its ring from a counted
 /// source and rejects a count past its <c>2^30</c> ceiling before it allocates the ring or enumerates anything.
 /// </para>
 ///
@@ -339,6 +340,31 @@ public class OversizedSourceAndResidualGuardTests
         var oversized = new LyingCountCollection<KeyValuePair<byte, int>>(ceiling + 1);
 
         ArgumentException ex = Assert.Throws<ArgumentException>(() => new FrozenSortedMap<byte, int>(oversized));
+
+        Assert.Equal("source", ex.ParamName);
+    }
+
+    // ---- IpPrefixTable: its 2^26 ceiling, checked before the pair copy -----------------------------
+
+    [Fact]
+    public void IpPrefixTableConstructor_ShouldThrowArgumentException_WhenCountedSourceExceedsTheMaximumLength()
+    {
+        // Reaching the ArgumentException rather than a NotSupportedException from CopyTo proves the ceiling runs
+        // before the table copies the source.
+        var oversized = new LyingCountCollection<KeyValuePair<System.Net.IPNetwork, int>>(int.MaxValue);
+
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => new IpPrefixTable<int>(oversized));
+
+        Assert.Equal("source", ex.ParamName);
+        Assert.Contains("holds at most", ex.Message);
+    }
+
+    [Fact]
+    public void IpPrefixTableConstructor_ShouldThrowArgumentException_WhenCountedSourceIsOneOverTheCeiling()
+    {
+        var oversized = new LyingCountCollection<KeyValuePair<System.Net.IPNetwork, int>>(IpPrefixTable<int>.MaxCount + 1);
+
+        ArgumentException ex = Assert.Throws<ArgumentException>(() => new IpPrefixTable<int>(oversized));
 
         Assert.Equal("source", ex.ParamName);
     }

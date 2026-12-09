@@ -233,6 +233,23 @@ public class IndexerReturnTypeTests
     }
 
     [Fact]
+    public void IpPrefixTable_PrimaryIndexer_ReturnsNonNullableTValue()
+    {
+        AssertPrimaryIndexerReturnsTValue(typeof(IpPrefixTable<string>), keyType: typeof(System.Net.IPNetwork), valueGenericIndex: 0);
+    }
+
+    [Fact]
+    public void IpPrefixTable_StringValue_IndexerAssignsToNonNullableLocal_WithoutWarning()
+    {
+        var prefix = System.Net.IPNetwork.Parse("10.0.0.0/8");
+        var table = new IpPrefixTable<string>(new[] { new KeyValuePair<System.Net.IPNetwork, string>(prefix, "hello") });
+
+        string value = table[prefix];
+
+        Assert.Equal("hello", value);
+    }
+
+    [Fact]
     public void SmallDictionary_PrimaryIndexer_ReturnsNonNullableTValue()
     {
         AssertPrimaryIndexerReturnsTValue(typeof(SmallDictionary<string, int>), keyType: typeof(string), valueGenericIndex: 1);

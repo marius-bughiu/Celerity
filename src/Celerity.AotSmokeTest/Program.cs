@@ -3081,6 +3081,34 @@ void Check(bool condition, string message)
     Check(empty.Count == 0 && !empty.MayContainRange(0, ulong.MaxValue), "RangeFilter empty reports absent");
 }
 
+// IpPrefixTable — build-once longest-prefix match over IPv4 and IPv6 prefixes in a 64-way compressed trie.
+// Exercise both families, a nested chain with a hole that the shorter prefix must resume after, the host
+// routes in each family's padded last level, every lookup overload (IPAddress, bytes, numeric), the lazily
+// materialized IPNetwork keys, and an exact lookup, so the AOT publish compiles each path.
+{
+    var prefixTable = new IpPrefixTable<string>(new Dictionary<System.Net.IPNetwork, string>
+    {
+        [System.Net.IPNetwork.Parse("0.0.0.0/0")] = "default",
+        [System.Net.IPNetwork.Parse("10.0.0.0/8")] = "ten",
+        [System.Net.IPNetwork.Parse("10.1.2.0/24")] = "lan",
+        [System.Net.IPNetwork.Parse("10.1.2.3/32")] = "host",
+        [System.Net.IPNetwork.Parse("2001:db8::/32")] = "doc",
+        [System.Net.IPNetwork.Parse("2001:db8::1/128")] = "doc-host",
+    });
+
+    Check(prefixTable.Count == 6 && prefixTable.IPv4Count == 4 && prefixTable.IPv6Count == 2, "IpPrefixTable counts");
+    Check(prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("10.1.2.3"), out string? ipHost) && ipHost == "host"
+        && prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("10.1.2.4"), out string? ipLan) && ipLan == "lan"
+        && prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("10.1.3.0"), out string? ipTen) && ipTen == "ten"
+        && prefixTable.TryGetLongestPrefixV4(0x0B00_0000, out string? ipDefault) && ipDefault == "default", "IpPrefixTable IPv4 longest match");
+    Check(prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("2001:db8::1"), out System.Net.IPNetwork ipMatch, out string? ipDoc)
+        && ipDoc == "doc-host" && ipMatch.PrefixLength == 128
+        && prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("2001:db8::2").GetAddressBytes(), out string? ipDocNet) && ipDocNet == "doc"
+        && !prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("2001:db9::1"), out _), "IpPrefixTable IPv6 longest match");
+    Check(prefixTable[System.Net.IPNetwork.Parse("10.0.0.0/8")] == "ten" && !prefixTable.ContainsKey(System.Net.IPNetwork.Parse("10.1.0.0/16"))
+        && prefixTable.Keys[0].ToString() == "0.0.0.0/0" && prefixTable.Keys[^1].ToString() == "2001:db8::1/128", "IpPrefixTable exact lookup and order");
+}
+
 // MinimalPerfectHash — build-once key -> [0, n) bijection that stores no keys. Exercise the 32-bit and
 // 64-bit hasher paths, the sort-based duplicate fold, the exact table for keys sharing a full hash, the
 // null key that must never reach the string hasher, and the rank lookup across several levels.
