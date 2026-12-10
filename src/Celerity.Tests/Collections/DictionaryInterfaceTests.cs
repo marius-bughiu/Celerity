@@ -40,9 +40,11 @@ namespace Celerity.Tests.Collections;
 /// construction, so all three keep the read-only interface only. <see cref="LruCache{TKey, TValue, THasher}"/>,
 /// <see cref="LfuCache{TKey, TValue, THasher}"/>, <see cref="SieveCache{TKey, TValue, THasher}"/> and
 /// <see cref="TinyLfuCache{TKey, TValue, THasher}"/> evict on insert (so <c>Add</c> could silently drop
-/// an unrelated entry, which the interface's contract does not allow), and
-/// <see cref="CelerityMultiMap{TKey, TValue, THasher}"/> holds many values per key; those five implement neither dictionary interface — the caches are
-/// <see cref="IReadOnlyCollection{T}"/> of pairs and the multi-map is an
+/// an unrelated entry, which the interface's contract does not allow), as does
+/// <see cref="TtlCache{TKey, TValue, THasher}"/>, whose entries also vanish as the clock moves, and
+/// <see cref="CelerityMultiMap{TKey, TValue, THasher}"/> holds many values per key; those six implement neither dictionary interface — the caches are
+/// <see cref="IReadOnlyCollection{T}"/> of pairs (<see cref="TtlCache{TKey, TValue, THasher}"/> only
+/// <see cref="IEnumerable{T}"/>, since its count includes expired entries a write has not yet purged) and the multi-map is an
 /// <see cref="System.Linq.ILookup{TKey, TElement}"/>. <see cref="SlotMap{TValue}"/> keeps the
 /// read-only interface, for a different
 /// reason: it issues its own keys, so the interface's <c>Add(key, value)</c> — insertion under a

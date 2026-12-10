@@ -414,6 +414,7 @@ foreach (int id in free.EnumerateRange(5, 12))
 - `LfuCache<TKey, TValue, THasher>` — fixed-capacity **least-frequently-used cache** with expected-`O(1)` get/put and ties broken by least-recently-used. Its *eviction bookkeeping* is `O(1)` **worst case** rather than logarithmic; the key-index lookup is what leaves the end-to-end bound expected, as everywhere else in the library. It covers the failure mode recency cannot see: **an LRU is scan-vulnerable**, so one sequential pass over a capacity's worth of cold keys evicts the whole hot set. Here a scan key arrives at frequency 1, so **a scan of any length costs at most one entry that has been read more than once**. Entries still at frequency 1 are not protected: they sit at the scan's own frequency and are older, so a scan takes them. That is the policy, not a gap in it — an entry used exactly once has demonstrated no reuse to protect. Frequency buckets and their entry chains sit in fixed-size arrays, so the hot path **allocates nothing** — against an idiomatic `Dictionary` + `SortedSet` LFU that is `O(log n)` per operation and allocates a tree node per insert. Frequencies never age, which is the tradeoff: use it for a stable, skewed popularity distribution and keep `LruCache` for recency-dominated ones.
 - `SieveCache<TKey, TValue, THasher>` — fixed-capacity cache with **SIEVE eviction** (NSDI 2024). A hit sets one visited flag instead of relinking a node, so reads are cheaper than an LRU's and **leave active enumerators valid**; an insert into a full cache sweeps a hand over an insertion-ordered queue and evicts the first entry not used since the hand last passed it. On a Zipf(1.0) trace it misses **40% of the time against `LruCache`'s 49%**, about level with `LfuCache` without counts that never age. Fixed node storage, so the hot path **allocates nothing**. Hits are 11.3x faster than an idiomatic `Dictionary` + `LinkedList` LRU and eviction churn is faster too; only misses over a wide key space are slower, about 2x, as they are for `LruCache`.
 - `TinyLfuCache<TKey, TValue, THasher>` — fixed-capacity cache with **W-TinyLFU admission** (the policy behind Java's Caffeine). New keys enter a 1% LRU window; a key leaving the window displaces the main region's victim only if a **frequency sketch** says it was used more often recently, and the sketch remembers keys that are no longer resident and halves its counts as it goes. The other three caches forget a key once it is evicted, so on a **loop over more keys than the cache holds** (a batch job re-reading a table, a crawler revisiting a site) they all miss every request; this one misses **34%** on a loop over 1.5x its capacity. It is level with the best of them on a stationary Zipf stream, and its counts age where `LfuCache`'s do not. A fixed 1% window can lose to `LruCache` on recency-dominated traffic. Fixed node storage plus 8–16 bytes of sketch per entry, so the hot path **allocates nothing**. Hits are 1.9x faster than an idiomatic `Dictionary` + `LinkedList` LRU but 3.7x slower than `LruCache`'s, and eviction churn is 1.8x slower than the baseline: the sketch is the price, worth paying when a miss is expensive.
+- `TtlCache<TKey, TValue, THasher>` — fixed-capacity **time-to-live cache**: each entry expires a set time after it was written (a default, or one per write), reads treat an expired entry as absent without changing anything, and a full cache drops expired entries first and then the entry **closest to expiry**. The other four caches evict by use and never by age; this one is for values that stop being *valid*, such as DNS answers, tokens and permission lookups. Expiry order is a write-ordered list, so with one time-to-live every operation is `O(1)` amortized (a write purges every expired entry first, each once); a write that would expire before an earlier one goes into a small heap instead. Time comes from a `TimeProvider`, so tests can drive a fake clock, and nothing allocates after construction. See [the API reference](api/collections.md#ttlcachetkey-tvalue-thasher).
 
 ### Examples
 
@@ -475,6 +476,23 @@ for (int pass = 0; pass < 20; pass++)
 
 Console.WriteLine(misses);                       // 1,298 of 3,000; an LruCache of 100 misses all 3,000
 Console.WriteLine(cache.GetFrequencyEstimate(7)); // the sketch's estimate, resident or not
+```
+
+
+`TtlCache` answers a different question from the other four: not which entry is least useful, but which is no longer *valid*. Every entry expires a set time after it was written, the cache's default or a time-to-live named on the write. A read of an expired entry misses, and the next write removes it. When a new key meets a cache that is still full, the entry closest to expiry goes, which with one time-to-live is the oldest write. Reads change nothing, so they never invalidate an enumerator, and an overwrite restarts the entry's time-to-live. The clock is a `TimeProvider`, so a test can move time by hand.
+
+```csharp
+var tokens = new TtlCache<string, string, StringFnV1AHasher>(
+    capacity: 10_000, defaultTimeToLive: TimeSpan.FromMinutes(15));
+
+tokens["alice"] = "token-a";                                   // lives 15 minutes
+tokens.AddOrUpdate("bob", "token-b", TimeSpan.FromSeconds(30)); // this write's own time-to-live
+
+if (tokens.TryGet("alice", out string? token))
+    Console.WriteLine(token);                                  // token-a, until 15 minutes pass
+
+tokens.TryGetTimeToLive("bob", out TimeSpan left);             // about 30 seconds
+tokens.RemoveExpired();                                        // release expired values on a quiet cache
 ```
 
 ## Sequences
