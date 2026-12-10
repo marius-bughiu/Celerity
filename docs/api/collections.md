@@ -7167,7 +7167,7 @@ records where it sits, so an overwrite moves its entry in place and nothing is l
 - **Reads are pure.** The indexer getter, `TryGet`, `ContainsKey` and `TryGetTimeToLive` compare the
   entry's expiry with the clock and change nothing. An expired entry reads as absent.
 - **Writes purge.** `AddOrUpdate`, `TryAdd`, `Add` and `Remove` first remove every entry that has
-  expired, oldest first, at `O(1)` each for list entries. An expired entry therefore stays resident,
+  expired, at `O(1)` each for list entries and `O(log h)` for heap entries. An expired entry therefore stays resident,
   and keeps its value reachable, until the next write or `RemoveExpired()`, and `Count` includes it
   until then.
 - **Eviction.** A new key that meets a cache still full after the purge evicts the entry with the
@@ -7186,8 +7186,11 @@ the clock to represent.
 ### Cost
 
 A read is one index lookup, one clock read and a compare. A write is one index lookup, one clock read
-and `O(1)` list work when its expiry is in write order, `O(log h)` when it is not, plus `O(1)` for
-each expired list entry it purges. Nothing allocates after construction.
+and `O(1)` list work when its expiry is in write order, `O(log h)` when it is not, where `h` is the
+number of heap entries. Removing an entry, whether by `Remove`, eviction or purge, is `O(1)` from the
+list and `O(log h)` from the heap. On top of that, a write pays for every entry it purges, so one write
+after a quiet spell can purge up to `Capacity` entries. Each entry is purged at most once, so with one
+time-to-live writes are `O(1)` **amortized**, not worst case. Nothing allocates after construction.
 
 ### Performance
 

@@ -8,7 +8,8 @@ namespace Celerity.Collections;
 /// <summary>
 /// A fixed-capacity <b>time-to-live (TTL) cache</b>: a map whose entries expire a set time after they
 /// were written, and which, when full, drops expired entries first and then the entry closest to
-/// expiry. Lookups are <c>O(1)</c>, and so are writes that all use one time-to-live. Parameterized on a custom
+/// expiry. Lookups are <c>O(1)</c>, and writes that all use one time-to-live are <c>O(1)</c> amortized
+/// (a write first purges every expired entry, each at most once). Parameterized on a custom
 /// <see cref="IHashProvider{T}"/> so key hashing devirtualizes and inlines.
 /// </summary>
 /// <typeparam name="TKey">The type of the keys.</typeparam>
@@ -416,7 +417,8 @@ public class TtlCache<TKey, TValue, THasher>
     /// <remarks>
     /// Writes already do this, so a cache that is written regularly needs no call. Call it to release
     /// expired values from a cache that has gone quiet, or before reading <see cref="Count"/>. The cost
-    /// is <c>O(log n)</c> per entry removed, and <c>O(1)</c> when nothing has expired.
+    /// is <c>O(1)</c> per entry removed from the in-order list, <c>O(log h)</c> per entry removed from
+    /// the heap of <c>h</c> out-of-order entries, and <c>O(1)</c> when nothing has expired.
     /// </remarks>
     public int RemoveExpired() => PurgeExpired(Now());
 
