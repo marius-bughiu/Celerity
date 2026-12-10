@@ -24,7 +24,7 @@ src/
 │   ├── Collections/          CelerityDictionary, IntDictionary, ...
 │   └── TypeForwarders.cs     [TypeForwardedTo] for every type moved to a lower package (binary back-compat).
 ├── Celerity.Hashing/         The Celerity.Hashing package. IHashProvider<T>, the hashers, the evaluators.
-├── Celerity.Primitives/      The Celerity.Primitives package. FastUtils, struct PRNGs, VarInt, FastGuid.
+├── Celerity.Primitives/      The Celerity.Primitives package. FastUtils, struct PRNGs, VarInt, StreamVByte, SpanBits, FastGuid, SortedSpan, ValueListBuilder.
 ├── Celerity.Sorting/         The Celerity.Sorting package. RadixSort, CountingSort, PartialSort, StringSort, KWayMerge, StableSort.
 ├── Celerity.Statistics/      The Celerity.Statistics package. DDSketch, KllSketch, ReservoirSampler, WeightedReservoirSampler, RunningStatistics, RunningCovariance, RollingQuantile, AliasTable, DynamicWeightedSampler.
 ├── Celerity.Ring/            The Celerity.Ring package. Consistent-hash, rendezvous, Maglev and AnchorHash routing.
