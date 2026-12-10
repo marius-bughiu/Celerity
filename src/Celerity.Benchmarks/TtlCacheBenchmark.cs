@@ -14,8 +14,9 @@ using Celerity.Hashing;
 // write, and evict the entry closest to expiry when a new key meets a full cache.
 //
 // Put, Get and GetMissing run on the system clock with a one-hour time-to-live, so nothing expires: Put is
-// eviction churn (a stream of fresh keys into a full cache), Get and GetMissing are hits and misses on a
-// warm one. Refresh overwrites resident keys, the write a session or token cache makes on every renewal;
+// eviction churn (a stream of fresh keys into a warm cache), Get and GetMissing are hits and misses on a
+// warm one. The warm set is min(Capacity, ItemCount) keys, as in LruCacheBenchmark, so at ItemCount 1,000
+// the first 24 Puts fill free slots and the other 976 evict; both sides run the same sequence. Refresh overwrites resident keys, the write a session or token cache makes on every renewal;
 // it is where the hand-roll's queue grows. Expire runs on a manual clock that advances one tick per write
 // with a time-to-live of half the capacity, so the cache never fills and every write expires exactly one
 // older entry instead. The baseline is named `Dictionary_*` so the dashboard classifies it as the BCL

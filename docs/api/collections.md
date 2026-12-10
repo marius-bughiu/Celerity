@@ -7198,7 +7198,9 @@ From `TtlCacheBenchmark` (capacity 1,024, Apple M-series, .NET 10). The baseline
 described above, a `Dictionary` of value and expiry plus a `PriorityQueue` of expiries, reading the
 same clock as often. `Put`, `Get`, `GetMissing` and `Refresh` run on the system clock with a one-hour
 time-to-live, so nothing expires. `Expire` runs on a manual clock that advances one tick per write with
-a time-to-live of half the capacity, so every write expires one older entry instead of evicting.
+a time-to-live of half the capacity, so every write expires one older entry instead of evicting. As in
+`LruCacheBenchmark`, the warm set is the smaller of the capacity and the item count, so at 1,000 items
+the first 24 `Put` writes fill free slots before eviction starts.
 
 | Arm | Items | Hand-roll | `TtlCache` | Ratio |
 |---|---:|---:|---:|---:|
