@@ -2211,19 +2211,9 @@ internal static class Differential
                     break;
                 case < 21:
                 {
-                    bool added = rng.Next(0, 2) == 0 ? sut.TryAdd(key, value) : sut.TryAdd(key, value, span);
-                    // The reference cannot know which overload ran, so read the cache's choice of expiry back.
-                    bool expectedAdded = !(map.TryGetValue(key, out var e) && clock.Now < e.Expiry);
-                    Check(added == expectedAdded, $"TryAdd({key})");
-                    if (added)
-                    {
-                        Check(sut.TryGetTimeToLive(key, out TimeSpan left), $"TryAdd({key}) live");
-                        Write(key, value, left == Timeout.InfiniteTimeSpan ? Never : left.Ticks, overwrite: false);
-                    }
-                    else
-                    {
-                        Purge();
-                    }
+                    bool useDefault = rng.Next(0, 2) == 0;
+                    bool added = useDefault ? sut.TryAdd(key, value) : sut.TryAdd(key, value, span);
+                    Check(added == Write(key, value, useDefault ? DefaultTicks : ticks, overwrite: false), $"TryAdd({key})");
                     break;
                 }
                 case < 27:

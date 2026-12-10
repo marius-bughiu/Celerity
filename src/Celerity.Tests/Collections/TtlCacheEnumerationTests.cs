@@ -140,6 +140,13 @@ public class TtlCacheEnumerationTests
         cache.AddOrUpdate(2, "b2", TimeSpan.FromTicks(1)); // overwrite moving into expiry order's heap
         Assert.False(cache.TryAdd(1, "x"));            // refused add
         Assert.False(cache.Remove(9));                 // missing key
+
+        // None of that invalidated the enumerator: it still advances and resets.
+        Assert.True(enumerator.MoveNext());
+        Assert.False(enumerator.MoveNext());
+        enumerator.Reset();
+        Assert.True(enumerator.MoveNext());
+
         cache.Clear();                                 // not a no-op: invalidates
         Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
     }
