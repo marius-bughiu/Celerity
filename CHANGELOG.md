@@ -22,6 +22,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 ### Fixed
 
 - `XorFilter`'s docs called its `InvalidOperationException` unreachable. Its seed schedule is fixed, so a source built to plant one fully colliding pair per seed exhausts the retries and throws; the docs now say so, and a regression test pins it. The filter docs also now recommend a 64-bit hasher from about a million elements, where 32-bit collisions start to add measurably to the 0.39% false-positive rate, instead of from 10^8. Closes #677.
+- `SpatialGrid` and `KdTree` radius queries (`ContainsWithin`, `CountWithin`, `CopyWithin`, `GetWithin`) could drop a point that sits on the circle's edge to within the last bit, even though `TryFindNearest` with the same distance found it. The two inclusive members now agree on every input. Closes #710.
 
 ## [4.2.0] - 2026-12-06
 

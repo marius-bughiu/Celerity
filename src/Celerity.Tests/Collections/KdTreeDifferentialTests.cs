@@ -217,6 +217,30 @@ public class KdTreeDifferentialTests
     // A small integer grid, so duplicate coordinates and exactly-on-the-boundary queries are common rather
     // than rare. The value is the point's index, which makes it a stable identity across the oracle and the
     // tree even when several points share a position.
+    // Issue #710. The integer coordinates above keep every squared distance exact, which is exactly why they
+    // could never see this: off-grid coordinates on the circle's edge, where the candidate box and the
+    // squared-distance test round differently. The radius queries must report precisely the points the
+    // documented inclusive test accepts, and agree with the bounded nearest query on the same distance.
+    [Fact]
+    public void RadiusQueries_ShouldMatchTheSquaredDistanceTest_AtOffGridBoundaries()
+    {
+        RadiusBoundaryCases.Gen.Sample(c =>
+        {
+            SpatialPoint<int>[] points = c.Points.Select((p, i) => new SpatialPoint<int>(p.X, p.Y, i)).ToArray();
+            var tree = new KdTree<int>(points);
+
+            int[] expected = points
+                .Where(p => RadiusBoundaryCases.Accepts(p.X, p.Y, c.X, c.Y, c.Radius))
+                .Select(p => p.Value)
+                .ToArray();
+
+            Assert.Equal(expected.Length, tree.CountWithin(c.X, c.Y, c.Radius));
+            Assert.Equal(expected.Length > 0, tree.ContainsWithin(c.X, c.Y, c.Radius));
+            Assert.Equal(expected.Length > 0, tree.TryFindNearest(c.X, c.Y, c.Radius, out _));
+            Assert.Equal(expected, tree.GetWithin(c.X, c.Y, c.Radius).Select(p => p.Value).OrderBy(v => v));
+        }, iter: 2000);
+    }
+
     private static SpatialPoint<int>[] Build(int count, int extent, uint seed)
     {
         var rand = new Random((int)seed);

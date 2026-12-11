@@ -752,4 +752,20 @@ public class SpatialGridTests
 
         Assert.Equal("#0.1", handle.ToString());
     }
+
+    // Regression for #710: the cell range came from y - r rounded in floating point, which landed a hair above
+    // a point the inclusive squared-distance test accepts, so the radius query dropped it while the bounded
+    // nearest query on the same distance found it.
+    [Fact]
+    public void RadiusQuery_ShouldReportABoundaryPointTheNearestQueryFinds()
+    {
+        const double X = 4.400000000000001, Y = 3.300000000000001, Radius = 2.200000000000001;
+        var grid = new SpatialGrid<string>(0, 0, 5.5, 5.5, 1.1);
+        grid.Add(4.400000000000002, 1.0999999999999999, "P");
+
+        Assert.True(grid.TryFindNearest(X, Y, Radius, out _));
+        Assert.True(grid.ContainsWithin(X, Y, Radius));
+        Assert.Equal(1, grid.CountWithin(X, Y, Radius));
+        Assert.Equal("P", Assert.Single(grid.GetWithin(X, Y, Radius)).Value);
+    }
 }

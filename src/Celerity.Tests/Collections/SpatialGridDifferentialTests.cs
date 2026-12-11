@@ -64,6 +64,30 @@ public class SpatialGridDifferentialTests
         }, iter: 200);
     }
 
+    // Issue #710: off-grid points on the circle's edge, where the cell range derived from x - r can round a
+    // hair inside a point the squared-distance test accepts. Several cell sizes, so the cell edges land in
+    // different places relative to the boundary; the answer must not depend on where they fall.
+    [Fact]
+    public void RadiusQueries_ShouldMatchTheSquaredDistanceTest_AtOffGridBoundaries()
+    {
+        Gen.Select(RadiusBoundaryCases.Gen, Gen.OneOfConst(0.3, 0.7, 1.1, 2.2, 5.0)).Sample(spec =>
+        {
+            var c = spec.Item1;
+            var grid = new SpatialGrid<int>(0, 0, 8, 8, spec.Item2);
+            for (int i = 0; i < c.Points.Length; i++)
+                grid.Add(c.Points[i].X, c.Points[i].Y, i);
+
+            int[] expected = Enumerable.Range(0, c.Points.Length)
+                .Where(i => RadiusBoundaryCases.Accepts(c.Points[i].X, c.Points[i].Y, c.X, c.Y, c.Radius))
+                .ToArray();
+
+            Assert.Equal(expected.Length, grid.CountWithin(c.X, c.Y, c.Radius));
+            Assert.Equal(expected.Length > 0, grid.ContainsWithin(c.X, c.Y, c.Radius));
+            Assert.Equal(expected.Length > 0, grid.TryFindNearest(c.X, c.Y, c.Radius, out _));
+            Assert.Equal(expected, grid.GetWithin(c.X, c.Y, c.Radius).Select(p => p.Value).OrderBy(v => v));
+        }, iter: 2000);
+    }
+
     [Fact]
     public void RectangleQueries_ShouldMatchTheBruteForceScan()
     {
