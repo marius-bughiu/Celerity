@@ -752,4 +752,36 @@ public class SpatialGridTests
 
         Assert.Equal("#0.1", handle.ToString());
     }
+
+    // Regression for #710: the cell range came from y - r rounded in floating point, which landed a hair above
+    // a point the inclusive squared-distance test accepts, so the radius query dropped it while the bounded
+    // nearest query on the same distance found it.
+    [Fact]
+    public void RadiusQuery_ShouldReportABoundaryPointTheNearestQueryFinds()
+    {
+        const double X = 4.400000000000001, Y = 3.300000000000001, Radius = 2.200000000000001;
+        var grid = new SpatialGrid<string>(0, 0, 5.5, 5.5, 1.1);
+        grid.Add(4.400000000000002, 1.0999999999999999, "P");
+
+        Assert.True(grid.TryFindNearest(X, Y, Radius, out _));
+        Assert.True(grid.ContainsWithin(X, Y, Radius));
+        Assert.Equal(1, grid.CountWithin(X, Y, Radius));
+        Assert.Equal("P", Assert.Single(grid.GetWithin(X, Y, Radius)).Value);
+    }
+
+    // #710 at the subnormal-square scale the review of #711 raised: at a radius of 1e-160 the squared test
+    // accepts a point a hair beyond the radius, and the cell edge at -1e-160 sits between that point and an
+    // unpadded box edge, so on main the cell holding the point was never visited. (The scaled property in
+    // SpatialGridDifferentialTests is what tells a radius-relative padding apart from the absolute one.)
+    [Fact]
+    public void RadiusQuery_ShouldReportBoundaryPointsWhoseSquaresAreSubnormal()
+    {
+        const double PointX = -1.00001e-160, Radius = 1e-160;
+        var grid = new SpatialGrid<int>(-2e-160, -2e-160, 2e-160, 2e-160, 1e-161);
+        grid.Add(PointX, 0, 0);
+
+        Assert.True((PointX * PointX) <= (Radius * Radius));
+        Assert.True(grid.TryFindNearest(0, 0, Radius, out _));
+        Assert.Equal(1, grid.CountWithin(0, 0, Radius));
+    }
 }
