@@ -768,4 +768,20 @@ public class SpatialGridTests
         Assert.Equal(1, grid.CountWithin(X, Y, Radius));
         Assert.Equal("P", Assert.Single(grid.GetWithin(X, Y, Radius)).Value);
     }
+
+    // #710 at the subnormal-square scale the review of #711 raised: at a radius of 1e-160 the squared test
+    // accepts a point a hair beyond the radius, and the cell edge at -1e-160 sits between that point and an
+    // unpadded box edge, so on main the cell holding the point was never visited. (The scaled property in
+    // SpatialGridDifferentialTests is what tells a radius-relative padding apart from the absolute one.)
+    [Fact]
+    public void RadiusQuery_ShouldReportBoundaryPointsWhoseSquaresAreSubnormal()
+    {
+        const double PointX = -1.00001e-160, Radius = 1e-160;
+        var grid = new SpatialGrid<int>(-2e-160, -2e-160, 2e-160, 2e-160, 1e-161);
+        grid.Add(PointX, 0, 0);
+
+        Assert.True((PointX * PointX) <= (Radius * Radius));
+        Assert.True(grid.TryFindNearest(0, 0, Radius, out _));
+        Assert.Equal(1, grid.CountWithin(0, 0, Radius));
+    }
 }

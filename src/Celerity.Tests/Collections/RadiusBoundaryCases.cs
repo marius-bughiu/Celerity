@@ -18,7 +18,14 @@ namespace Celerity.Tests.Collections;
 /// </remarks>
 internal static class RadiusBoundaryCases
 {
-    internal static readonly Gen<(double X, double Y, double Radius, (double X, double Y)[] Points)> Gen =
+    internal static readonly Gen<(double X, double Y, double Radius, (double X, double Y)[] Points)> Gen = Scaled(1);
+
+    /// <summary>
+    /// The same cases with every coordinate and the radius multiplied by <paramref name="scale"/> before the
+    /// nudges. At a scale around <c>1e-158</c> the squares are subnormal, where the squared test's rounding is
+    /// absolute rather than relative — the regime the review of #711 found a purely relative padding missed.
+    /// </summary>
+    internal static Gen<(double X, double Y, double Radius, (double X, double Y)[] Points)> Scaled(double scale) =>
         CsCheck.Gen.Select(
             CsCheck.Gen.Int[10, 50],
             CsCheck.Gen.Int[10, 50],
@@ -26,9 +33,9 @@ internal static class RadiusBoundaryCases
             CsCheck.Gen.Select(CsCheck.Gen.Int[0, 3], CsCheck.Gen.Int[-3, 3], CsCheck.Gen.Int[-3, 3], CsCheck.Gen.Int[-3, 3]).Array[1, 12])
         .Select(spec =>
         {
-            double x = Nudge(spec.Item1 * 0.1, spec.Item3 % 3);
-            double y = Nudge(spec.Item2 * 0.1, -(spec.Item3 % 2));
-            double radius = spec.Item3 * 0.1;
+            double x = Nudge(spec.Item1 * 0.1 * scale, spec.Item3 % 3);
+            double y = Nudge(spec.Item2 * 0.1 * scale, -(spec.Item3 % 2));
+            double radius = spec.Item3 * 0.1 * scale;
 
             var points = new (double X, double Y)[spec.Item4.Length];
             for (int i = 0; i < points.Length; i++)
@@ -38,13 +45,13 @@ internal static class RadiusBoundaryCases
                 {
                     0 => x + radius,
                     1 => x - radius,
-                    _ => x + (along * 1e-17),
+                    _ => x + (along * 1e-17 * scale),
                 };
                 double py = direction switch
                 {
                     2 => y + radius,
                     3 => y - radius,
-                    _ => y + (along * 1e-17),
+                    _ => y + (along * 1e-17 * scale),
                 };
 
                 points[i] = (Nudge(px, nudgeX), Nudge(py, nudgeY));

@@ -67,13 +67,16 @@ public class SpatialGridDifferentialTests
     // Issue #710: off-grid points on the circle's edge, where the cell range derived from x - r can round a
     // hair inside a point the squared-distance test accepts. Several cell sizes, so the cell edges land in
     // different places relative to the boundary; the answer must not depend on where they fall.
-    [Fact]
-    public void RadiusQueries_ShouldMatchTheSquaredDistanceTest_AtOffGridBoundaries()
+    // The 1e-158 scale makes the squares subnormal, where rounding is absolute rather than relative.
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1e-158)]
+    public void RadiusQueries_ShouldMatchTheSquaredDistanceTest_AtOffGridBoundaries(double scale)
     {
-        Gen.Select(RadiusBoundaryCases.Gen, Gen.OneOfConst(0.3, 0.7, 1.1, 2.2, 5.0)).Sample(spec =>
+        Gen.Select(RadiusBoundaryCases.Scaled(scale), Gen.OneOfConst(0.3, 0.7, 1.1, 2.2, 5.0)).Sample(spec =>
         {
             var c = spec.Item1;
-            var grid = new SpatialGrid<int>(0, 0, 8, 8, spec.Item2);
+            var grid = new SpatialGrid<int>(0, 0, 8 * scale, 8 * scale, spec.Item2 * scale);
             for (int i = 0; i < c.Points.Length; i++)
                 grid.Add(c.Points[i].X, c.Points[i].Y, i);
 

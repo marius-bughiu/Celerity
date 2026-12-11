@@ -221,10 +221,13 @@ public class KdTreeDifferentialTests
     // could never see this: off-grid coordinates on the circle's edge, where the candidate box and the
     // squared-distance test round differently. The radius queries must report precisely the points the
     // documented inclusive test accepts, and agree with the bounded nearest query on the same distance.
-    [Fact]
-    public void RadiusQueries_ShouldMatchTheSquaredDistanceTest_AtOffGridBoundaries()
+    // The 1e-158 scale makes the squares subnormal, where rounding is absolute rather than relative.
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1e-158)]
+    public void RadiusQueries_ShouldMatchTheSquaredDistanceTest_AtOffGridBoundaries(double scale)
     {
-        RadiusBoundaryCases.Gen.Sample(c =>
+        RadiusBoundaryCases.Scaled(scale).Sample(c =>
         {
             SpatialPoint<int>[] points = c.Points.Select((p, i) => new SpatialPoint<int>(p.X, p.Y, i)).ToArray();
             var tree = new KdTree<int>(points);

@@ -602,4 +602,21 @@ public class KdTreeTests
         Assert.Equal(2, tree.CountWithin(X, Y, Radius));
         Assert.Equal(new[] { 0, 1 }, tree.GetWithin(X, Y, Radius).Select(p => p.Value).OrderBy(v => v));
     }
+
+    // Regression for the review of #711: with a radius of 1e-160 the squares are subnormal, so the squared test's
+    // rounding is absolute, and a padding relative to the radius alone still pruned one of two coincident points
+    // the test accepts. 1e-160 is above the documented 1e-162 floor, so the answer is owed.
+    [Fact]
+    public void RadiusQuery_ShouldReportBoundaryPointsWhoseSquaresAreSubnormal()
+    {
+        const double PointX = -1.00001e-160, Radius = 1e-160;
+        var tree = new KdTree<int>(new[]
+        {
+            new SpatialPoint<int>(PointX, 0, 0),
+            new SpatialPoint<int>(PointX, 0, 1),
+        });
+
+        Assert.True((PointX * PointX) <= (Radius * Radius));
+        Assert.Equal(2, tree.CountWithin(0, 0, Radius));
+    }
 }
