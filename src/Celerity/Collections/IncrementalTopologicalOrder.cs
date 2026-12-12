@@ -29,15 +29,15 @@ namespace Celerity.Collections;
 /// adjacency updates.
 /// </para>
 /// <para>
-/// <b>When it wins and when it does not.</b> The win is the search window: the hand-roll's search is bounded by
-/// what the target reaches, this type's by what lies between the endpoints, and an edge that agrees with the
-/// current order searches nothing at all. On 10,000 vertices with an average out-degree of 4 inserted in
-/// random order, the measured lead over the depth-first hand-roll plus one Kahn pass is in
-/// <c>docs/api/collections.md</c> and the benchmark dashboard. The lead grows with density and shrinks on very
-/// sparse graphs (an average out-degree near 2), where everything a target reaches is small and the
-/// hand-roll's search is already cheap. Each reordering insertion still costs time proportional to the window
-/// it searched, so a long stream of edges that each contradict the current order across most of the graph
-/// approaches the hand-roll's cost.
+/// <b>When it wins and when it does not.</b> The hand-roll's check costs whatever a new edge's target reaches;
+/// this type's costs whatever lies between the endpoints, and nothing at all for an edge that agrees with the
+/// current order. So the lead is set by how far reachability spreads. On a DAG whose edges all agree with one
+/// ranking, reachable sets stay small, both are cheap, and the lead is modest (about 1.2x at 1,000 vertices and
+/// 2.5x at 10,000 with an average out-degree of 4). A few back edges make reachable sets span the graph, the
+/// hand-roll's check becomes <c>O(V)</c> per edge, and the lead grows with size (about 2.8x and 3.6x at the
+/// same sizes). The figures are in <c>docs/api/collections.md</c> and the benchmark dashboard. Each reordering
+/// insertion still costs time proportional to the window it searched, so a long stream of edges that each
+/// contradict the current order across most of the graph approaches the hand-roll's cost.
 /// </para>
 /// <para>
 /// <b>Vertices are dense <see cref="int"/> ids, and the type is not generic</b>, for the same reason as

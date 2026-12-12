@@ -12167,27 +12167,30 @@ The type stores the order itself: a position per vertex and the vertex at each p
 - **An edge that disagrees** can only involve vertices whose positions lie between the two endpoints. The type searches forward from `to` over successors whose position is below `from`'s, and rejects the edge if that search reaches `from`. Otherwise it searches backward from `from` over predecessors whose position is above `to`'s. The two sets are disjoint. Their positions are pooled, and the vertices that reach `from` take the lowest of them, in their existing relative order, followed by the vertices reachable from `to`. Every other vertex keeps its position.
 - **Removing an edge** never invalidates an order, so it costs only the two adjacency updates.
 
-Each set's positions are needed in ascending order. When the window is less than eight times wider than the two sets together, the type walks the window once and picks out the visited vertices, which yields both lists already sorted. Otherwise it sorts the two sets. The walk took the 10,000-vertex benchmark from about 128 ms to about 91 ms in a scratch probe, since most reordering windows are only a few times wider than the sets they hold.
+Each set's positions are needed in ascending order. When the window is less than eight times wider than the two sets together, the type walks the window once and picks out the visited vertices, which yields both lists already sorted. Otherwise it sorts the two sets. On the 10,000-vertex reversed stream the walk cut a scratch probe from about 128 ms to about 91 ms, since most of that stream's reordering windows are only a few times wider than the sets they hold.
 
 A per-vertex `ushort` visit stamp marks each search, with one stamp for the forward search and the next for the backward one, so nothing is cleared between insertions and the walk can tell the two sets apart. The search sets and the reordering buffer are reused, so an insertion allocates only when an adjacency list or a buffer grows.
 
 <a id="measured-incrementaltopologicalorder"></a>
 ### Measured
 
-The baseline is the tight hand-roll: a `List<int>[]` adjacency, an `int[]` stack and an `int` stamp per vertex for the depth-first check, `List.Contains` for deduplication, and a flat `int[]` queue for one Kahn pass at the end. The stream is `4 × V` edges between random vertex pairs, oriented by a hidden random ranking, with 10% reversed against it. Both arms make the same cycle decisions and produce a complete order.
+The baseline is the tight hand-roll: a `List<int>[]` adjacency, an `int[]` stack and an `int` stamp per vertex for the depth-first check, `List.Contains` for deduplication, and a flat `int[]` queue for one Kahn pass at the end. Both arms make the same cycle decisions and produce a complete order. Each stream is `4 × V` edges between random vertex pairs, oriented by a hidden random ranking, and the two streams differ only in their other 10%:
+
+- **AddEdges**: exactly 10% of the edges close a cycle, each drawn along an existing path of 1–8 edges, so every accepted edge agrees with the ranking. This is the stream [#712](https://github.com/marius-bughiu/Celerity/issues/712)'s kill criterion specified.
+- **AddEdgesReversed**: 10% of the edges are reversed against the ranking. Those with a path already running the other way are rejected; the rest, about 3% of the stream, stay as back edges.
 
 Measured with BenchmarkDotNet on an Apple M4 under .NET 10, inserting the whole stream into an empty graph:
 
-| Vertices | Hand-roll | `IncrementalTopologicalOrder` | Speed-up | Allocated |
-| --- | --- | --- | --- | --- |
-| 1,000 | 2.31 ms | 0.70 ms | **3.3x** | 1.56x more (174 KB against 111 KB) |
-| 10,000 | 368 ms | 99.6 ms | **3.7x** | 1.55x more (1.71 MB against 1.10 MB) |
+| Stream | Vertices | Hand-roll | `IncrementalTopologicalOrder` | Speed-up | Allocated |
+| --- | --- | --- | --- | --- | --- |
+| AddEdges | 1,000 | 79.8 µs | 66.5 µs | **1.20x** | 1.40x more |
+| AddEdges | 10,000 | 4.57 ms | 1.79 ms | **2.55x** | 1.38x more |
+| AddEdgesReversed | 1,000 | 2.09 ms | 0.76 ms | **2.77x** | 1.53x more |
+| AddEdgesReversed | 10,000 | 369 ms | 101 ms | **3.64x** | 1.55x more |
 
-The hand-roll's 10,000-vertex figure carries a 6% standard deviation, so read that ratio as roughly 3.5–3.9x. The type allocates more because it keeps adjacency in both directions plus the two order arrays, where the hand-roll keeps successors only.
+**What decides the lead is how far the hand-roll's search reaches**, because it explores everything a new edge's target reaches. A DAG whose edges all agree with one ranking is shallow: each step lands higher in the ranking, where vertices have fewer edges left to take, so reachable sets stay small and both arms are cheap. A few back edges let a search climb the ranking and come back down, so reachable sets span most of the graph and the hand-roll's check costs `O(V)` per edge, which is why the same insertion count costs it 80 times more. The type's window does not grow that way, so its lead widens with size on that stream. The 10,000-vertex reversed hand-roll figure carries a 7% standard deviation, so read that ratio as roughly 3.4–3.9x. Sizes stop at 10,000 vertices because on the reversed stream the hand-roll runs for minutes at 100,000. The type allocates more because it keeps adjacency in both directions plus the two order arrays.
 
-The lead depends on density. The hand-roll's check explores everything the new edge's target reaches, which grows quickly with the average out-degree. The type's search is bounded by the window between the endpoints. A scratch Stopwatch probe on the same shape measured about **1.4x at an average out-degree of 2**, where reachable sets stay small, and about **8x at out-degree 8**. Sizes stop at 10,000 vertices because the hand-roll is `O(V)` per insertion on this shape: at 100,000 vertices one run of it takes minutes.
-
-[Issue #712](https://github.com/marius-bughiu/Celerity/issues/712) set the kill criterion before implementation: at least 3x over this hand-roll at 10,000 vertices and average out-degree 4. It was met, but not by the first implementation: sorting both sets on every reordering insertion measured **2.66x** at 10,000 vertices and **2.34x** at 1,000, a miss. Walking the window instead of sorting, together with keeping the search worklists in registers, brought it to the figures above. Both are recorded on the issue.
+**The pre-registered kill criterion was missed.** [Issue #712](https://github.com/marius-bughiu/Celerity/issues/712) set the bar before implementation: at least 3x over this hand-roll at 10,000 vertices, average out-degree 4, with 10% of the edges closing a cycle. On that stream the type measures **2.55x**. The scratch prototype that motivated the bar had used the reversed stream instead, where the shipped type measures 3.64x, so the issue's estimate described a different workload from the one its criterion named. The issue said a miss means the type does not ship; that decision is left to the maintainer rather than taken here.
 
 ### API
 
