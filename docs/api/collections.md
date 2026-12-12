@@ -12149,6 +12149,93 @@ int count = builds.CopyBreadthFirstOrder(0, reached);
 Console.WriteLine(string.Join(" ", reached[..count]));  // 0 1 3 4
 ```
 
+## IncrementalTopologicalOrder
+
+```csharp
+public sealed class IncrementalTopologicalOrder
+```
+
+A mutable **directed acyclic graph** over dense vertex ids `[0, VertexCount)` that keeps a topological order of its vertices current as edges arrive, and rejects any edge that would close a cycle. It implements Pearce and Kelly's dynamic topological sort (*A dynamic topological sort algorithm for directed acyclic graphs*, JEA 2006).
+
+[`CompressedGraph`](#compressedgraph) answers "is this graph acyclic, and in what order" once, for a fixed edge set; adding an edge to it means building a new graph. Graphs that grow one dependency at a time and must *stay* acyclic are the commoner shape: build-step and package graphs as a project is edited, spreadsheet and reactive-formula cells, task schedulers, lock-order checkers, and any API that must refuse a dependency that would close a cycle. .NET has nothing for this. The hand-roll keeps a `List<int>[]` adjacency, runs a depth-first search from the new edge's target looking for its source before every insertion, and runs Kahn's algorithm over the whole graph whenever an order is needed.
+
+### How it works
+
+The type stores the order itself: a position per vertex and the vertex at each position, always inverse permutations of each other. Adjacency is kept in both directions, as a growable `int[]` per vertex.
+
+- **An edge that agrees with the order** (`PositionOf(from) < PositionOf(to)`) costs a duplicate check and an append. The duplicate check scans whichever of `from`'s successors and `to`'s predecessors is shorter.
+- **An edge that disagrees** can only involve vertices whose positions lie between the two endpoints. The type searches forward from `to` over successors whose position is below `from`'s, and rejects the edge if that search reaches `from`. Otherwise it searches backward from `from` over predecessors whose position is above `to`'s. The two sets are disjoint. Their positions are pooled, and the vertices that reach `from` take the lowest of them, in their existing relative order, followed by the vertices reachable from `to`. Every other vertex keeps its position.
+- **Removing an edge** never invalidates an order, so it costs only the two adjacency updates.
+
+Each set's positions are needed in ascending order. When the window is less than eight times wider than the two sets together, the type walks the window once and picks out the visited vertices, which yields both lists already sorted. Otherwise it sorts the two sets. The walk took the 10,000-vertex benchmark from about 128 ms to about 91 ms in a scratch probe, since most reordering windows are only a few times wider than the sets they hold.
+
+A per-vertex `ushort` visit stamp marks each search, with one stamp for the forward search and the next for the backward one, so nothing is cleared between insertions and the walk can tell the two sets apart. The search sets and the reordering buffer are reused, so an insertion allocates only when an adjacency list or a buffer grows.
+
+<a id="measured-incrementaltopologicalorder"></a>
+### Measured
+
+The baseline is the tight hand-roll: a `List<int>[]` adjacency, an `int[]` stack and an `int` stamp per vertex for the depth-first check, `List.Contains` for deduplication, and a flat `int[]` queue for one Kahn pass at the end. The stream is `4 × V` edges between random vertex pairs, oriented by a hidden random ranking, with 10% reversed against it. Both arms make the same cycle decisions and produce a complete order.
+
+Measured with BenchmarkDotNet on an Apple M4 under .NET 10, inserting the whole stream into an empty graph:
+
+| Vertices | Hand-roll | `IncrementalTopologicalOrder` | Speed-up | Allocated |
+| --- | --- | --- | --- | --- |
+| 1,000 | 2.31 ms | 0.70 ms | **3.3x** | 1.56x more (174 KB against 111 KB) |
+| 10,000 | 368 ms | 99.6 ms | **3.7x** | 1.55x more (1.71 MB against 1.10 MB) |
+
+The hand-roll's 10,000-vertex figure carries a 6% standard deviation, so read that ratio as roughly 3.5–3.9x. The type allocates more because it keeps adjacency in both directions plus the two order arrays, where the hand-roll keeps successors only.
+
+The lead depends on density. The hand-roll's check explores everything the new edge's target reaches, which grows quickly with the average out-degree. The type's search is bounded by the window between the endpoints. A scratch Stopwatch probe on the same shape measured about **1.4x at an average out-degree of 2**, where reachable sets stay small, and about **8x at out-degree 8**. Sizes stop at 10,000 vertices because the hand-roll is `O(V)` per insertion on this shape: at 100,000 vertices one run of it takes minutes.
+
+[Issue #712](https://github.com/marius-bughiu/Celerity/issues/712) set the kill criterion before implementation: at least 3x over this hand-roll at 10,000 vertices and average out-degree 4. It was met, but not by the first implementation: sorting both sets on every reordering insertion measured **2.66x** at 10,000 vertices and **2.34x** at 1,000, a miss. Walking the window instead of sorting, together with keeping the search worklists in registers, brought it to the figures above. Both are recorded on the issue.
+
+### API
+
+| Member | Behaviour |
+| --- | --- |
+| `IncrementalTopologicalOrder()` | An empty graph. Add vertices with `AddVertex`. |
+| `IncrementalTopologicalOrder(int vertexCount)` | `vertexCount` vertices and no edges, in the identity order. `ArgumentOutOfRangeException` on a negative count. |
+| `int VertexCount { get; }` | Number of vertices. |
+| `int EdgeCount { get; }` | Number of distinct edges. |
+| `ReadOnlySpan<int> Order { get; }` | The vertex at each position: a valid topological order, always current. A view over the type's own array. |
+| `int PositionOf(int vertex)` | The vertex's position in `Order`. |
+| `ReadOnlySpan<int> Successors(int vertex)` | Targets of the vertex's outgoing edges, in no particular order. A view. |
+| `ReadOnlySpan<int> Predecessors(int vertex)` | Sources of the vertex's incoming edges, in no particular order. A view. |
+| `int AddVertex()` | Appends a vertex with no edges at the end of the order and returns its id. |
+| `bool TryAddEdge(int from, int to)` | Adds the edge, reordering if needed. `true` if the edge is in the graph afterwards (added, or already present). `false` if it would close a cycle, including a self-loop; nothing changes. |
+| `void AddEdge(int from, int to)` | The throwing form: `InvalidOperationException` if the edge would close a cycle. |
+| `bool RemoveEdge(int from, int to)` | Removes the edge; `false` if it was absent. The order is unchanged. |
+| `bool ContainsEdge(int from, int to)` | Is that directed edge present? Scans the shorter of the two adjacency lists. |
+
+Every member that takes a vertex throws `ArgumentOutOfRangeException` naming the parameter (`vertex`, `from` or `to`) when the id is outside `[0, VertexCount)`.
+
+### Caveats
+
+- **Spans are views.** `Order`, `Successors` and `Predecessors` are valid until the next mutation. A successful `TryAddEdge`, `RemoveEdge` or `AddVertex` may change or replace what they show. Copy one with `ToArray()` to keep it.
+- **Which valid order you get depends on the insertion sequence.** It is deterministic for a given sequence, and it is not the order Kahn's algorithm would produce. If you need a particular tie-break, such as the smallest id first, compute it from the edges.
+- **The worst case is the hand-roll's.** Each reordering insertion costs time proportional to the window it searched, so a long stream of edges that each contradict the current order across most of the graph approaches the depth-first check's cost.
+- **Dense ids, no vertex removal, no weights.** Per-vertex payload goes in an array of your own indexed by the same id, as with `CompressedGraph`. If the edge set is fixed, build a `CompressedGraph` instead: it is smaller and its traversals are faster.
+- **Not thread-safe.**
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// Four build steps; an edge means "must run before".
+var steps = new IncrementalTopologicalOrder(4);
+steps.TryAddEdge(2, 0);   // true: 2 moves ahead of 0
+steps.TryAddEdge(0, 3);   // true: already in order, O(1)
+steps.TryAddEdge(3, 2);   // false: 3 -> 2 -> 0 -> 3 would be a cycle
+
+Console.WriteLine(string.Join(" ", steps.Order.ToArray())); // 2 1 0 3
+Console.WriteLine(steps.PositionOf(0));                     // 2
+
+steps.RemoveEdge(0, 3);
+steps.TryAddEdge(3, 2);   // true now: the cycle is gone
+Console.WriteLine(string.Join(" ", steps.Order.ToArray())); // 3 1 2 0
+```
+
 ## AncestryIndex
 
 ```csharp

@@ -1920,6 +1920,26 @@ void Check(bool condition, string message)
     Check(path.GetBreadthFirstOrder(0).Length == 200, "CompressedGraph traversal crosses bitmap words");
 }
 
+// IncrementalTopologicalOrder — the mutable DAG that keeps its order as edges arrive. No generics; what is
+// ILC-specific is the span surface (Order, Successors and Predecessors are ReadOnlySpan<int> views over the
+// type's own arrays) and MemoryExtensions.Sort / Contains / IndexOf over int spans on the reordering and
+// duplicate paths. Exercise the in-order fast path, a reordering insertion, the cycle rejection, removal and
+// vertex growth.
+{
+    var steps = new IncrementalTopologicalOrder(4);
+    Check(steps.TryAddEdge(2, 0), "IncrementalTopologicalOrder reorders on a disagreeing edge");
+    Check(steps.TryAddEdge(0, 3), "IncrementalTopologicalOrder accepts an in-order edge");
+    Check(!steps.TryAddEdge(3, 2), "IncrementalTopologicalOrder rejects a cycle-closing edge");
+    Check(steps.Order.SequenceEqual(new[] { 2, 1, 0, 3 }) && steps.PositionOf(0) == 2,
+        "IncrementalTopologicalOrder order and positions");
+    Check(steps.Successors(2)[0] == 0 && steps.Predecessors(3)[0] == 0 && steps.ContainsEdge(0, 3),
+        "IncrementalTopologicalOrder adjacency spans");
+    Check(steps.RemoveEdge(0, 3) && steps.TryAddEdge(3, 2) && steps.EdgeCount == 2,
+        "IncrementalTopologicalOrder removal breaks the cycle");
+    int added = steps.AddVertex();
+    Check(added == 4 && steps.PositionOf(added) == 4, "IncrementalTopologicalOrder AddVertex appends");
+}
+
 // RangeMap — the mutable coalescing interval map. It closes BTreeDictionary over a private struct value it
 // defines itself, so the tree instantiation it roots is one no other section reaches; exercise the split at
 // both edges, the equal-neighbour merge, the no-op write, both enumerators and a custom comparer.
