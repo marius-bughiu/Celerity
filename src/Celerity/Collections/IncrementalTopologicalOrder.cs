@@ -35,9 +35,16 @@ namespace Celerity.Collections;
 /// ranking, reachable sets stay small, both are cheap, and the lead is modest (about 1.2x at 1,000 vertices and
 /// 2.5x at 10,000 with an average out-degree of 4). A few back edges make reachable sets span the graph, the
 /// hand-roll's check becomes <c>O(V)</c> per edge, and the lead grows with size (about 2.8x and 3.6x at the
-/// same sizes). The figures are in <c>docs/api/collections.md</c> and the benchmark dashboard. Each reordering
-/// insertion still costs time proportional to the window it searched, so a long stream of edges that each
-/// contradict the current order across most of the graph approaches the hand-roll's cost.
+/// same sizes). The figures are in <c>docs/api/collections.md</c> and the benchmark dashboard.
+/// </para>
+/// <para>
+/// <b>What an insertion costs.</b> An edge that agrees with the order costs a scan of the shorter of
+/// <c>from</c>'s successor and <c>to</c>'s predecessor lists. A reordering insertion costs every vertex the two
+/// searches find between the endpoints <i>plus every edge incident to them</i>, including edges that lead out of
+/// the window and are only checked and skipped, so one high-degree vertex inside a narrow window makes it
+/// expensive. Reordering then either sorts the vertices found or walks the window once, whichever is cheaper.
+/// So a long stream of edges that each contradict the current order across most of the graph approaches the
+/// hand-roll's cost.
 /// </para>
 /// <para>
 /// <b>Vertices are dense <see cref="int"/> ids, and the type is not generic</b>, for the same reason as
