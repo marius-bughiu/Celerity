@@ -644,6 +644,12 @@ function escapeHtml(s) {
     // order, against which the traversal and the build both lose at 1k and win only narrowly at 100k, and only
     // the transpose stays decisive.
     { key: 'CompressedGraph',     title: 'CompressedGraph (CSR)',                    vs: 'Dictionary<int, List<int>>, or List<int>[] on the Array/Neighbors/Topological/Reverse cards', ops: ['Neighbors', 'Traverse', 'TraverseArray', 'TraverseTight', 'Topological', 'Reverse', 'ReverseTight', 'Build', 'BuildTight'] },
+    // IncrementalTopologicalOrder is the growing-DAG axis CompressedGraph is build-once for. The baseline is the
+    // hand-roll: a List<int>[] adjacency, a depth-first cycle check from each new edge's target, and one Kahn
+    // pass. AddEdges is a DAG whose edges all agree with one ranking (shallow, small reachable sets: the narrow
+    // card); AddEdgesReversed keeps the back edges that make reachable sets span the graph (the wide one).
+    // Sized 1k/10k, not 100k: on AddEdgesReversed the hand-roll is O(V) per insertion and runs for minutes.
+    { key: 'IncrementalTopologicalOrder', title: 'IncrementalTopologicalOrder (growing DAG)', vs: 'List<int>[] + DFS cycle check per edge + Kahn', ops: ['AddEdges', 'AddEdgesReversed'], items: [1000, 10000] },
     // AncestryIndex is the tree axis: the BCL has no tree type, so the baseline is an int[] of parents walked
     // with a precomputed depth array (its best case). IsAncestor and Lca run on a shallow random recursive tree,
     // where the walk is short and the margin smallest; DeepLca runs on a deep one, where the walk's cost grows

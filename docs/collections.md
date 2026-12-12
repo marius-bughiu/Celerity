@@ -1102,6 +1102,8 @@ A write that changes nothing — assigning a value a single range already holds,
 
 - `CompressedGraph` — a build-once **graph**, stored compressed sparse row (CSR): two flat `int[]`, so a vertex's neighbours are a `ReadOnlySpan<int>` slice of one contiguous array rather than a heap object of their own. .NET ships no graph, no adjacency list and no traversal of any kind, so the idiom is `Dictionary<int, List<int>>` — or `List<int>[]` once you notice the ids are dense — and both are benchmarked. Dependency and build ordering, package and module resolution, link and follower graphs, reachability and impact analysis. Neighbour iteration, breadth-first traversal, `Reverse()` (the transpose, `O(V + E)`, which the adjacency map has to rebuild list by list) and a topological order, with the destination buffer doubling as the traversal queue so a repeated walk allocates nothing once the `ArrayPool` it borrows its visited set from is warm. **Not a speed win over a hand-roll you write carefully**, and the benchmark says so: against an `int[][]` sized exactly and filled in vertex order, the traversal and the build are both within about 1.2x at 100k vertices — a wash — and both *lose* at 1k. What survives is the **transpose (2.5–3.0x)**, a **1.8x smaller footprint**, and not writing or maintaining the traversal, Kahn's algorithm, the transpose and the sorted-target invariant. Against the idiomatic `Dictionary<int, List<int>>` the same arms are 2.5–2.6x, 3.1–3.8x and 3.6x less memory.
 
+- `IncrementalTopologicalOrder` — a mutable **directed acyclic graph** that keeps a topological order current as edges arrive and **rejects any edge that would close a cycle**: build-step and package graphs as a project is edited, spreadsheet and reactive-formula cells, task schedulers, lock-order checks. `CompressedGraph` is build-once, and .NET has nothing that grows, so the idiom is a `List<int>[]` adjacency, a depth-first search from each new edge's target looking for its source, and a Kahn pass whenever an order is needed. That search explores everything the target reaches; this type (Pearce–Kelly) stores the order and searches only the vertices whose positions lie *between* the edge's endpoints, and an edge that already agrees with the order searches nothing. Against the tight hand-roll at average out-degree 4 it measured **1.2–2.55x** on a DAG whose edges all agree with one ranking (small reachable sets) and **2.8–3.6x** when a few back edges make reachable sets span the graph, at 1,000–10,000 vertices; the lead grows with size and density. It missed its pre-registered 3x bar on the first stream. Dense `int` ids, no edge weights, no vertex removal.
+
 - `AncestryIndex` — a build-once index over a **rooted forest** given as a parent array: an org chart, a category taxonomy, a folder tree, a first-parent commit chain. .NET ships no tree type, so the idiom is an `int[]` of parents and a loop that climbs it, paying the tree's depth in dependent loads per query. This answers *is `a` above `b`?*, the lowest common ancestor and the distance between two nodes in `O(1)`, the ancestor `k` levels up in `O(log n)`, and returns a subtree as a `ReadOnlySpan<int>` slice. Against the parent walk given a precomputed depth array, `IsAncestor` measured 4.3–4.6x and the common ancestor on a deep tree 12.6x at 1,000 nodes and about 2,700x at 100,000 (Apple M4). **On a shallow tree the LCA gain is small** — a tie at 1,000 nodes, 1.75x at 100,000 — and the build costs 5.7–7.4x the depth array, so it pays off on a hierarchy that is queried far more often than it changes. About 41–45 bytes per node; immutable.
 
 ### Examples
@@ -1140,6 +1142,27 @@ int count = builds.CopyBreadthFirstOrder(0, reached);   // 0 1 3 4
 ```
 
 Vertices are dense ids in `[0, VertexCount)`, so per-vertex payload goes in an array of your own indexed the same way. Duplicate edges collapse, self-loops are kept, and an undirected graph is built by supplying each edge in both directions. The graph is immutable, so adding an edge means building a new one.
+
+#### Keep a dependency graph acyclic as it grows — IncrementalTopologicalOrder
+
+`IncrementalTopologicalOrder` is for the graph that is never finished: edges arrive one at a time, each must be refused if it would close a cycle, and a valid order must be available at any moment. It holds the order itself, so reading it costs nothing and needs no Kahn pass.
+
+```csharp
+// Four build steps; an edge means "must run before".
+var steps = new IncrementalTopologicalOrder(4);
+steps.TryAddEdge(2, 0);   // true: 2 moves ahead of 0
+steps.TryAddEdge(0, 3);   // true: already in order, O(1)
+steps.TryAddEdge(3, 2);   // false: 3 -> 2 -> 0 -> 3 would be a cycle
+
+Console.WriteLine(string.Join(" ", steps.Order.ToArray())); // 2 1 0 3
+Console.WriteLine(steps.PositionOf(0));                     // 2
+
+steps.RemoveEdge(0, 3);
+steps.TryAddEdge(3, 2);   // true now: the cycle is gone
+Console.WriteLine(string.Join(" ", steps.Order.ToArray())); // 3 1 2 0
+```
+
+`AddEdge` is the throwing form. `Successors(v)` and `Predecessors(v)` are spans over the type's own arrays, like `Order`, and are valid until the next mutation. `AddVertex()` appends a vertex at the end of the order. If the edge set is fixed, build a `CompressedGraph` instead: it is smaller and its traversals are faster.
 
 #### Ask who is above whom in a hierarchy — AncestryIndex
 
