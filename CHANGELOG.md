@@ -4,6 +4,8 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-13
+
 ### Added
 
 - **`DynamicWeightedSampler`** (in `Celerity.Statistics`) draws at random in proportion to weights that change between draws: `O(log n)` to reassign a weight and `O(log n)` a draw, where `AliasTable` must rebuild in `O(n)`. The total never drifts however many updates are made, and a zero weight is never drawn. With an update before every draw it was 11.5x faster than the better hand-roll at 10,000 outcomes on an Apple M4, and 1.27x slower than a linear walk at 100. Closes #695.
@@ -954,7 +956,8 @@ First successful 1.1.x publish. Tags `v1.1.0` and `v1.1.1` exist on the reposito
 
 Initial public versions, including `CelerityDictionary<TKey, TValue, THasher>`, `IntDictionary<TValue>`, the `Int32WangNaiveHasher`, `Int64Murmur3Hasher`, and `StringFnV1AHasher` hash providers, and the BenchmarkDotNet benchmark suite comparing `CelerityDictionary` against the BCL `Dictionary<int, int>`. See the git history under tags `v0.1.*` for specifics.
 
-[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.3.0
 [4.2.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.2.0
 [4.1.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.1.0
 [4.0.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.0.0
