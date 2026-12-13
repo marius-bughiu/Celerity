@@ -18,7 +18,9 @@ namespace Celerity.Collections;
 /// A full bucket moves to a region of twice its capacity at the end of the arena, and the old region becomes
 /// garbage; when the arena runs out, every live bucket is copied into fresh arrays, back to back. So an add is
 /// <c>O(1)</c> amortized however many entries share its key, and a removal is <c>O(1)</c>: each slot's position in
-/// the arena is kept in <see cref="_positions"/>, and the bucket's last entry moves into the gap.
+/// the arena is kept in <see cref="_positions"/>, and the bucket's last entry moves into the gap. A bucket that
+/// falls to a quarter full gives back half its capacity, so churn cannot pin more cells than the live entries
+/// need: the arena stays within a constant factor of the peak entry count.
 /// </para>
 /// <para>
 /// Every allocation happens in <see cref="Reserve"/>, before anything observable changes, and only restructures
@@ -147,10 +149,19 @@ internal sealed class HammingBlockTable
             _positions[moved] = position;
         }
 
-        if (_counts[cell] == 0)
+        int count = _counts[cell];
+        int capacityLog = _capacityLogs[cell];
+        if (count == 0)
         {
-            _live -= 1 << _capacityLogs[cell];
+            _live -= 1 << capacityLog;
             DeleteKey(cell);
+        }
+        else if (count <= (1 << capacityLog) >> 2)
+        {
+            // A quarter full: give back the upper half, which the next compaction reclaims. Halving at a quarter
+            // rather than at a half keeps a bucket from shrinking and regrowing on alternate operations.
+            _capacityLogs[cell] = (byte)(capacityLog - 1);
+            _live -= 1 << (capacityLog - 1);
         }
     }
 

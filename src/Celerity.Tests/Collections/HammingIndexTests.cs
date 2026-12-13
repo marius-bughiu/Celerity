@@ -410,6 +410,44 @@ public class HammingIndexTests
         static ulong Skewed(int i) => ((uint)i & 0xFFFFUL) | (((ulong)(uint)i >> 16) << 32);
     }
 
+    [Fact]
+    public void Remove_ShouldReleaseBucketCapacity_SoChurnCannotPinTheArena()
+    {
+        // Grow each of 1,024 fingerprints to 2,048 copies, then remove all but one. The count never exceeds
+        // 3,071, but buckets that kept their peak capacity pinned 2,097,152 arena cells, since compaction keeps
+        // each bucket's capacity. Buckets now give capacity back as they empty, so the arena stays near the peak.
+        const int Keys = 1024;
+        const int Copies = 2048;
+        var index = new HammingIndex<int>(0);
+        int peak = 0;
+        for (int key = 0; key < Keys; key++)
+        {
+            for (int c = 0; c < Copies; c++)
+                index.Add((ulong)key, c);
+            peak = Math.Max(peak, index.Count);
+            for (int c = 1; c < Copies; c++)
+                Assert.True(index.Remove((ulong)key, c));
+        }
+
+        Assert.Equal(Keys, index.Count);
+        Assert.Equal(Keys + Copies - 1, peak);
+        Assert.True(ArenaCells(index) <= 16 * peak, $"{ArenaCells(index)} arena cells for a peak of {peak} entries");
+        for (int key = 0; key < Keys; key++)
+            Assert.Equal(0, Assert.Single(index.GetWithin((ulong)key, 0)).Value);
+    }
+
+    private static int ArenaCells<TValue>(HammingIndex<TValue> index)
+    {
+        var tables = (Array)typeof(HammingIndex<TValue>)
+            .GetField("_tables", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(index)!;
+        object table = tables.GetValue(0)!;
+        var cells = (ulong[])table.GetType()
+            .GetField("_cellFingerprints", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(table)!;
+        return cells.Length;
+    }
+
     // ---- Clear ----
 
     [Fact]
