@@ -88,6 +88,7 @@ internal static class Differential
         ("TimerWheel", TimerWheelCase),
         ("RTree", RTreeCase),
         ("HnswIndex", HnswIndexCase),
+        ("HammingIndex", HammingIndexCase),
         ("IntervalTree", IntervalTreeCase),
         ("RangeMap", RangeMapCase),
         ("MinMaxHeap", MinMaxHeapCase),
@@ -3549,6 +3550,97 @@ internal static class Differential
         }
 
         Check(hits == asked, $"HnswIndex recall {hits}/{asked} with a search as wide as the index [{typeof(TDistance).Name} n={vectors.Length} d={dimension} m={m} efc={efConstruction} grid={grid}]");
+    }
+
+    // HammingIndex against a linear scan over a plain list of its entries. The index is exact, so every query's
+    // matches must equal the scan's as a multiset of (fingerprint, value, distance), and the nearest match's
+    // distance must be the scan's minimum. The fingerprints vary in a random subset of bit positions — from one
+    // bit, where every fingerprint collides in every block and a probe run fills most of a table, to all 64 —
+    // and removals run at up to two in three operations, so the backward-shift deletion meets long runs that
+    // wrap the table. MaxDistance ranges over the whole supported span, so every block layout is reached.
+    private static void HammingIndexCase(Random rng)
+    {
+        int maxDistance = rng.Next(0, HammingIndex<int>.MaxSupportedDistance + 1);
+        int varyingBits = rng.Next(1, 65);
+        int removePercent = rng.Next(0, 67);
+        int ops = rng.Next(0, 600);
+        ulong baseFingerprint = (ulong)rng.NextInt64() ^ ((ulong)rng.Next(2) << 63);
+        int[] positions = Enumerable.Range(0, 64).OrderBy(_ => rng.Next()).Take(varyingBits).ToArray();
+
+        ulong Draw()
+        {
+            ulong fingerprint = baseFingerprint;
+            foreach (int position in positions)
+            {
+                if (rng.Next(2) == 0)
+                    fingerprint ^= 1UL << position;
+            }
+
+            return fingerprint;
+        }
+
+        var sut = new HammingIndex<int>(maxDistance, rng.Next(0, 3) == 0 ? rng.Next(0, 100) : 0);
+        var model = new List<(ulong Fingerprint, int Value)>();
+        for (int op = 0; op < ops; op++)
+        {
+            if (model.Count > 0 && rng.Next(100) < removePercent)
+            {
+                var victim = model[rng.Next(model.Count)];
+                Check(sut.Remove(victim.Fingerprint, victim.Value), "HammingIndex Remove missed a stored entry");
+                model.Remove(victim);
+            }
+            else if (rng.Next(20) == 0)
+            {
+                ulong fingerprint = Draw();
+                Check(sut.Remove(fingerprint, -1) == false, "HammingIndex Remove found a value never stored");
+            }
+            else
+            {
+                ulong fingerprint = Draw();
+                int value = rng.Next(0, 8);
+                sut.Add(fingerprint, value);
+                model.Add((fingerprint, value));
+            }
+
+            if (rng.Next(2000) == 0)
+            {
+                sut.Clear();
+                model.Clear();
+            }
+
+            if (op % 25 == 0 || op == ops - 1)
+                HammingIndexAgainstScan(rng, sut, model, maxDistance);
+        }
+    }
+
+    private static void HammingIndexAgainstScan(Random rng, HammingIndex<int> sut, List<(ulong Fingerprint, int Value)> model, int maxDistance)
+    {
+        Check(sut.Count == model.Count, "HammingIndex Count disagreed");
+        Check(sut.Select(e => (e.Key, e.Value)).OrderBy(e => e.Key).ThenBy(e => e.Value)
+                .SequenceEqual(model.OrderBy(e => e.Fingerprint).ThenBy(e => e.Value)),
+            "HammingIndex enumeration disagreed");
+
+        for (int q = 0; q < 6; q++)
+        {
+            ulong query = model.Count > 0 && rng.Next(2) == 0
+                ? model[rng.Next(model.Count)].Fingerprint ^ (1UL << rng.Next(64)) ^ (1UL << rng.Next(64))
+                : (ulong)rng.NextInt64();
+            int d = rng.Next(0, maxDistance + 1);
+            var expected = model
+                .Select(e => (e.Fingerprint, e.Value, Distance: System.Numerics.BitOperations.PopCount(e.Fingerprint ^ query)))
+                .Where(e => e.Distance <= d)
+                .OrderBy(e => e.Fingerprint).ThenBy(e => e.Value).ThenBy(e => e.Distance)
+                .ToList();
+
+            Check(sut.CountWithin(query, d) == expected.Count, $"HammingIndex CountWithin disagreed [k={maxDistance} d={d}]");
+            Check(sut.ContainsWithin(query, d) == expected.Count > 0, "HammingIndex ContainsWithin disagreed");
+            Check(sut.GetWithin(query, d).Select(m => (m.Fingerprint, m.Value, m.Distance))
+                    .OrderBy(e => e.Fingerprint).ThenBy(e => e.Value).ThenBy(e => e.Distance).SequenceEqual(expected),
+                $"HammingIndex GetWithin disagreed [k={maxDistance} d={d}]");
+            bool found = sut.TryFindNearest(query, d, out var nearest);
+            Check(found == expected.Count > 0, "HammingIndex TryFindNearest disagreed on whether a match exists");
+            Check(!found || nearest.Distance == expected.Min(e => e.Distance), "HammingIndex TryFindNearest was not the nearest");
+        }
     }
 
     private static float[] HnswVector(Random rng, int dimension, int grid)

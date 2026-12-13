@@ -60,6 +60,7 @@ internal class Program
         typeof(MinHashLshIndexBenchmark),
         typeof(ThetaSketchBenchmark),
         typeof(HnswIndexBenchmark),
+        typeof(HammingIndexBenchmark),
         typeof(CountMinSketchBenchmark),
         typeof(TopKSketchBenchmark),
         typeof(LruCacheBenchmark),

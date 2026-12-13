@@ -101,6 +101,7 @@ const SUPPORTING_TYPES = new Map([
   ['SpatialBox', 'coordinate struct — the query rectangle the spatial indexes take'],
   ['SpatialGridHandle', 'opaque handle returned by SpatialGrid.Add'],
   ['HnswMatch', 'result struct — one neighbour returned by HnswIndex.Search'],
+  ['HammingMatch', 'result struct — one match returned by the HammingIndex queries'],
   ['SquaredEuclideanDistance', 'metric strategy struct — an IVectorDistance for HnswIndex, not a container'],
   ['CosineDistance', 'metric strategy struct — an IVectorDistance for HnswIndex, not a container'],
   ['DotProductDistance', 'metric strategy struct — an IVectorDistance for HnswIndex, not a container'],
