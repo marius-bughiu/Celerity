@@ -3555,9 +3555,10 @@ internal static class Differential
     // HammingIndex against a linear scan over a plain list of its entries. The index is exact, so every query's
     // matches must equal the scan's as a multiset of (fingerprint, value, distance), and the nearest match's
     // distance must be the scan's minimum. The fingerprints vary in a random subset of bit positions — from one
-    // bit, where every fingerprint collides in every block and a probe run fills most of a table, to all 64 —
-    // and removals run at up to two in three operations, so the backward-shift deletion meets long runs that
-    // wrap the table. MaxDistance ranges over the whole supported span, so every block layout is reached.
+    // bit, where every fingerprint shares one bucket in most blocks, to all 64, where the key tables fill and
+    // grow — and removals run at up to two in three operations, so buckets empty and their keys are deleted
+    // while the arenas relocate and compact. MaxDistance ranges over the whole supported span, so every block
+    // layout is reached.
     private static void HammingIndexCase(Random rng)
     {
         int maxDistance = rng.Next(0, HammingIndex<int>.MaxSupportedDistance + 1);

@@ -19,7 +19,7 @@ namespace Celerity.Tests.Collections;
 /// CsCheck generates the axes that decide which paths a case reaches: <see cref="HammingIndex{TValue}.MaxDistance"/>
 /// over its whole range (so every block layout, from one 64-bit block to sixteen 4-bit ones, is tried), the
 /// operation count (through several table growths), the number of bits the fingerprints vary in (from 1, where
-/// every fingerprint collides in every block and a probe run spans most of the table, to 64), the share of
+/// every fingerprint shares one bucket in most blocks, to 64, where the key tables fill and grow), the share of
 /// removals, and the seed that drives the sequence.
 /// </para>
 /// </remarks>

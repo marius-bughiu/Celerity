@@ -332,8 +332,8 @@ public class HammingIndexTests
     [Fact]
     public void Index_ShouldStayExact_AcrossGrowthAndChurnOnClusteredFingerprints()
     {
-        // Fingerprints that vary in only 12 bits make long probe runs and constant block collisions, so the
-        // backward-shift deletion sees runs that wrap the table and cells that must not move.
+        // Fingerprints that vary in only 12 bits make large shared buckets and constant block collisions, so
+        // buckets relocate, empty and lose their keys, and the arenas compact, all under churn.
         var rand = new Random(7);
         foreach (int maxDistance in new[] { 0, 1, 3, 6 })
         {
@@ -371,6 +371,43 @@ public class HammingIndexTests
             model.Clear();
             AssertMatchesModel(index, model, rand, maxDistance);
         }
+    }
+
+    [Fact]
+    public void AddAndRemove_ShouldStayLinear_WhenEveryEntrySharesItsBlocks()
+    {
+        // 100,000 copies of one fingerprint put every entry in the same bucket of every block. The first layout
+        // probed past every earlier copy on each Add — about 2 * 10^10 probes for this build — so the time bound
+        // is a regression check, set far above what the bucketed layout takes. A removal scans the copies to find
+        // the value, so only a few are removed; the skewed half below shows that is all a removal scans.
+        const int Copies = 100_000;
+        var index = new HammingIndex<int>(3);
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < Copies; i++)
+            index.Add(0xDEAD_BEEF_0000_0000UL, i);
+
+        Assert.Equal(Copies, index.CountWithin(0xDEAD_BEEF_0000_0000UL, 0));
+        Assert.Equal(Copies, index.CountWithin(0xDEAD_BEEF_0000_0001UL, 1));
+        Assert.Equal(0, index.CountWithin(0xDEAD_BEEF_0000_0001UL, 0));
+
+        for (int i = 0; i < 100; i++)
+            Assert.True(index.Remove(0xDEAD_BEEF_0000_0000UL, Copies - 1 - i));
+        Assert.Equal(Copies - 100, index.Count);
+
+        // Skewed fingerprints: blocks 1 and 3 of the four are constant, so two buckets hold everything and block
+        // 2 takes only two values; each fingerprint is distinct, and its block-0 bucket holds at most two.
+        var skewed = new HammingIndex<int>(3);
+        for (int i = 0; i < Copies; i++)
+            skewed.Add(0xABCD_0000_0000_0000UL | Skewed(i), i);
+        for (int i = 0; i < Copies; i += 2)
+            Assert.True(skewed.Remove(0xABCD_0000_0000_0000UL | Skewed(i), i));
+        timer.Stop();
+
+        Assert.Equal(Copies / 2, skewed.Count);
+        Assert.Equal(Enumerable.Range(0, Copies / 2).Select(i => 2 * i + 1), skewed.Select(e => e.Value).Order());
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(20), $"took {timer.Elapsed}");
+
+        static ulong Skewed(int i) => ((uint)i & 0xFFFFUL) | (((ulong)(uint)i >> 16) << 32);
     }
 
     // ---- Clear ----

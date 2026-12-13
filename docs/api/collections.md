@@ -11152,11 +11152,13 @@ Near-duplicate detection hashes each item to a short fingerprint built so that s
 
 - **Exact.** Every fingerprint within the distance is reported, with its true distance; none outside it is.
 - **No duplicates.** A fingerprint that agrees with the query on several blocks is reported only from the first, decided by checking the earlier blocks of `stored ^ query`, so no seen-set is kept.
-- **Contiguous.** Each block's table is open-addressed with linear probing and stores the fingerprint inline beside the entry's slot, so a query's candidate scan stays in one array and touches the entry itself only for the matches it reports. Removal shifts later cells back rather than leaving tombstones, so a long-lived index with churn does not slow down.
+- **Contiguous buckets.** Each block's table maps a key (the block's bits) to a bucket that holds every matching fingerprint inline, back to back in one array, so a query reads exactly its candidates from contiguous memory and touches an entry itself only for the matches it reports.
+- **Cheap updates whatever the duplicates.** A full bucket moves to twice the room and the arena compacts when it runs out, so `Add` is `O(k + 1)` amortized even when many entries share a block's bits (copies of one fingerprint, or a block that is constant across the collection). `Remove` swaps the bucket's last entry into the gap in `O(1)`, after finding the entry in the smallest of its `k + 1` buckets, so it costs about as much as the fingerprint has copies.
+- **Failure-safe.** Every allocation an `Add` needs happens before anything observable changes, so an `OutOfMemoryException` leaves the index as it was.
 
 ### The cost: memory and wide distances
 
-Every fingerprint is stored once per block. The tables hold 12 bytes a cell at a load factor between 0.25 and 0.5, so they cost `24 (k + 1)` to `48 (k + 1)` bytes a fingerprint, on top of the dense entry arrays (8 bytes plus one `TValue`). A `HammingIndex<int>` at `k = 3`, pre-sized for 100,000 fingerprints, allocated **14.2 MB** — **17.7x** a flat `ulong[]` of the same fingerprints, and 11.8x a `ulong[]` plus an `int[]` of values.
+Every fingerprint is stored once per block: 12 bytes in its bucket (with room to grow), 4 for its position and a share of the key table, about 40 bytes a fingerprint per block in practice, on top of the dense entry arrays (8 bytes plus one `TValue`). A `HammingIndex<int>` at `k = 3`, pre-sized for 100,000 fingerprints, allocated **17.8 MB** — **22x** a flat `ulong[]` of the same fingerprints, and 15x a `ulong[]` plus an `int[]` of values.
 
 Blocks narrow as `k` grows. A block of `w` bits has `2^w` values, so with uniformly random fingerprints about `Count / 2^w` others share each value, and every one of them is a candidate the query checks. At `k = 3` that is about 60 candidates a query even at a million fingerprints. At `k = 7` (8-bit blocks) it is about `Count / 32` candidates per query, and past `k ≈ 10` (5-bit blocks) the candidates approach the whole collection and the scan is the better choice. `MaxSupportedDistance` is 15, where the blocks are four bits wide. Fingerprints whose bits are far from uniform inflate candidates the same way — a block that is constant across the collection makes every fingerprint a candidate on it — without affecting correctness.
 
@@ -11182,14 +11184,14 @@ public HammingIndex(int maxDistance, int capacity = 0)
 | `maxDistance` | The largest distance any query may ask for, `0` to `MaxSupportedDistance` (15). It decides the block layout, so pick the threshold the workload uses rather than a generous upper bound: a larger value costs memory and query time. |
 | `capacity` | Entries to allocate room for up front. |
 
-**Throws** `ArgumentOutOfRangeException` for a `maxDistance` outside `[0, 15]`, or a `capacity` that is negative or above 2²⁹.
+**Throws** `ArgumentOutOfRangeException` for a `maxDistance` outside `[0, 15]`, or a `capacity` that is negative or above 2²⁷.
 
 ### Methods and properties
 
 | Member | Description |
 | --- | --- |
-| `Add(fingerprint, value)` | Stores an entry. A fingerprint already present is added again, as a separate entry: the index is a multimap. `O(k + 1)` amortized. |
-| `Remove(fingerprint, value)` | Removes one entry whose fingerprint and value (under `EqualityComparer<TValue>.Default`) both match, and returns whether it found one. The most recently stored entry moves into the freed position. |
+| `Add(fingerprint, value)` | Stores an entry. A fingerprint already present is added again, as a separate entry: the index is a multimap. `O(k + 1)` amortized, however many entries share its blocks. |
+| `Remove(fingerprint, value)` | Removes one entry whose fingerprint and value (under `EqualityComparer<TValue>.Default`) both match, and returns whether it found one. Finding it scans the smallest of the fingerprint's buckets, about as many entries as the fingerprint has copies. The most recently stored entry moves into the freed position. |
 | `ContainsWithin(query, maxDistance)` | Whether any entry lies within `maxDistance` bits. Stops at the first match: the "is this a near-duplicate?" check. |
 | `CountWithin(query, maxDistance)` | How many entries lie within `maxDistance` bits. |
 | `CopyWithin(query, maxDistance, destination, destinationIndex = 0)` | Writes the matches into a caller buffer, allocating nothing, and returns how many it wrote; stops when the buffer is full. |
@@ -11200,7 +11202,7 @@ public HammingIndex(int maxDistance, int capacity = 0)
 | `Clear()` | Removes every entry and keeps the capacity. A no-op on an empty index, which leaves enumerators valid. |
 | `GetEnumerator()` | Struct enumerator over the entries as `KeyValuePair<ulong, TValue>` (fingerprint, value), in an unspecified order; fails fast if the index is modified. |
 
-Every query's `maxDistance` must lie in `[0, MaxDistance]` (`ArgumentOutOfRangeException` otherwise): a query wider than the index was built for could miss matches, so it is refused rather than answered wrongly. Matches are reported in an unspecified order. `Add` throws `InvalidOperationException` once the index holds 2²⁹ entries. Not thread-safe.
+Every query's `maxDistance` must lie in `[0, MaxDistance]` (`ArgumentOutOfRangeException` otherwise): a query wider than the index was built for could miss matches, so it is refused rather than answered wrongly. Matches are reported in an unspecified order. `Add` throws `InvalidOperationException` once the index holds 2²⁷ entries. Not thread-safe.
 
 ### Choosing it
 
@@ -11215,11 +11217,11 @@ Against the scan a caller writes — a flat `ulong[]` and one `BitOperations.Pop
 | Fingerprints | Distance (blocks) | `PopCount` scan | `HammingIndex` | |
 | --- | --- | --- | --- | --- |
 | 100,000 | 3 (four 16-bit) | 15.9 ms | 5.9 µs | **~2,700x faster** |
-| 100,000 | 7 (eight 8-bit) | 15.9 ms | 498 µs | **32x faster** |
-| 1,000 | 3 (four 16-bit) | 160 µs | 3.3 µs | **48x faster** |
-| 1,000 | 7 (eight 8-bit) | 160 µs | 13.9 µs | **11.5x faster** |
+| 100,000 | 7 (eight 8-bit) | 15.9 ms | 501 µs | **32x faster** |
+| 1,000 | 3 (four 16-bit) | 160 µs | 2.2 µs | **72x faster** |
+| 1,000 | 7 (eight 8-bit) | 160 µs | 12.2 µs | **13x faster** |
 
-Building is the price: adding 100,000 fingerprints to a pre-sized index took 4.7 ms (about 47 ns an `Add`), **204x** copying them into an array, and allocated 14.2 MB against 0.8 MB (**17.7x**); at 1,000 it was 12.2 µs, 47x the copy, and 13.9x the memory.
+Building is the price: adding 100,000 fingerprints to a pre-sized index took 9.1 ms (about 91 ns an `Add`), **395x** copying them into an array, and allocated 17.8 MB against 0.8 MB (**22x**); at 1,000 it was 26 µs, 99x the copy, and 22x the memory.
 
 Neither query arm allocates. The scan's per-item cost depends on the CPU: on Arm64 a scalar population count is a round trip through a vector register, so the scan above runs at about 1.6 ns a fingerprint, where an x64 `POPCNT` is a single instruction and the scan is several times faster. The gap at 100,000 fingerprints and `k = 3` is three orders of magnitude, so it survives that.
 

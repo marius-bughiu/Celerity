@@ -27,17 +27,19 @@ namespace Celerity.Collections;
 /// <b>How it works.</b> The 64 bits are cut into <see cref="MaxDistance"/> <c>+ 1</c> contiguous blocks. Two
 /// fingerprints that differ in at most <c>k</c> bits cannot differ in every one of <c>k + 1</c> blocks, so they
 /// agree exactly on at least one block — the pigeonhole principle, and the block-table scheme of Manku, Jain and
-/// Das Sarma (WWW 2007). Each block keeps a hash table keyed by that block's bits, so a query makes
-/// <c>k + 1</c> lookups and computes a distance only for the fingerprints that agree with it on some block. The
-/// results are <b>exact</b>: every fingerprint within the distance is reported, once, with its true distance. A
-/// fingerprint is reported only from the first block it agrees on, so no result is repeated and no seen-set is
-/// kept. Each table stores the fingerprint inline beside its entry, so a query reads contiguous memory and
-/// touches the entries themselves only for the fingerprints it reports.
+/// Das Sarma (WWW 2007). Each block keeps a hash table from that block's bits to a contiguous bucket of the
+/// entries that carry them, so a query makes <c>k + 1</c> lookups and computes a distance only for the
+/// fingerprints that agree with it on some block. The results are <b>exact</b>: every fingerprint within the
+/// distance is reported, once, with its true distance. A fingerprint is reported only from the first block it
+/// agrees on, so no result is repeated and no seen-set is kept. Each bucket stores the fingerprints inline, so a
+/// query reads contiguous memory and touches the entries themselves only for the fingerprints it reports. Adding
+/// and removing are <c>O(k + 1)</c> amortized however many entries share a block's bits.
 /// </para>
 /// <para>
 /// <b>What it costs.</b> Every fingerprint is stored once per block, so memory grows with
-/// <see cref="MaxDistance"/>: about <c>24 (k + 1)</c> to <c>48 (k + 1)</c> bytes a fingerprint for the block
-/// tables (load factor 0.25 to 0.5), plus 8 bytes and one <typeparamref name="TValue"/> in the dense entry arrays.
+/// <see cref="MaxDistance"/>: each block holds every fingerprint inline in a bucket (12 bytes, with room to grow)
+/// beside a key table and a position per entry, about 40 bytes a fingerprint per block in practice, plus 8 bytes
+/// and one <typeparamref name="TValue"/> in the dense entry arrays.
 /// And blocks narrow as <c>k</c> grows: a block of <c>w</c> bits has at most <c>2^w</c> values, so for uniformly
 /// random fingerprints each value is shared by about <c>Count / 2^w</c> others, and every one of those is a
 /// candidate the query checks. At <c>k = 3</c> (16-bit blocks) that is about 60 candidates a query even at a
@@ -63,26 +65,19 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
     /// </summary>
     public const int MaxSupportedDistance = 15;
 
-    // The most entries an index can hold. The block tables are kept at twice the dense capacity, a power of
-    // two, so this keeps every table at 2^30 cells — the largest power of two an array can hold.
-    private const int MaxCount = 1 << 29;
+    // The most entries an index can hold. A block's arena can reach about eight cells an entry (buckets at up to
+    // twice their count, the arena at up to twice its live cells), so this keeps every arena within 2^30 cells.
+    private const int MaxCount = 1 << 27;
 
     private const int MinDenseCapacity = 4;
 
     private readonly int _maxDistance;
     private readonly int _blockCount;
 
-    // Per block: the bit offset of the block and the mask of its bits in place.
-    private readonly int[] _blockShifts;
+    // Per block: the mask of its bits in place (so a match can tell whether an earlier block already reported
+    // it), and its table.
     private readonly ulong[] _blockMasks;
-
-    // Per block, an open-addressed (linear-probing) multimap keyed by the block's bits. _cellSlots holds the
-    // entry's dense slot plus one (0 marks an empty cell); _cellFingerprints holds the entry's whole fingerprint,
-    // so the probe loop never leaves the table.
-    private ulong[][] _cellFingerprints;
-    private int[][] _cellSlots;
-    private int _tableMask;
-    private int _hashShift;
+    private readonly HammingBlockTable[] _tables;
 
     // Dense entries.
     private ulong[] _fingerprints;
@@ -113,8 +108,9 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
 
         _maxDistance = maxDistance;
         _blockCount = maxDistance + 1;
-        _blockShifts = new int[_blockCount];
         _blockMasks = new ulong[_blockCount];
+        _tables = new HammingBlockTable[_blockCount];
+        int dense = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(capacity, MinDenseCapacity));
 
         // Spread the 64 bits as evenly as possible: the first (64 % blocks) blocks take one extra bit.
         int baseWidth = 64 / _blockCount;
@@ -123,17 +119,13 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
         for (int j = 0; j < _blockCount; j++)
         {
             int width = baseWidth + (j < wider ? 1 : 0);
-            _blockShifts[j] = shift;
-            _blockMasks[j] = (width == 64 ? ulong.MaxValue : (1UL << width) - 1) << shift;
+            _tables[j] = new HammingBlockTable(shift, width, dense);
+            _blockMasks[j] = _tables[j].MaskInPlace;
             shift += width;
         }
 
-        int dense = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(capacity, MinDenseCapacity));
         _fingerprints = new ulong[dense];
         _values = new TValue[dense];
-        _cellFingerprints = new ulong[_blockCount][];
-        _cellSlots = new int[_blockCount][];
-        AllocateTables(dense * 2);
     }
 
     /// <summary>
@@ -155,12 +147,16 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
         if (_count == _fingerprints.Length)
             Grow();
 
+        // Every allocation happens here, before anything observable changes, so a failure leaves the index intact.
+        for (int j = 0; j < _blockCount; j++)
+            _tables[j].Reserve(fingerprint);
+
         int slot = _count;
         _version++;
         _fingerprints[slot] = fingerprint;
         _values[slot] = value;
         for (int j = 0; j < _blockCount; j++)
-            Insert(j, fingerprint, slot);
+            _tables[j].Insert(fingerprint, slot);
         _count = slot + 1;
     }
 
@@ -172,8 +168,10 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
     /// <param name="value">The value of the entry to remove.</param>
     /// <returns><c>true</c> if an entry was removed; <c>false</c> if no entry matched both.</returns>
     /// <remarks>
-    /// When several entries match, which one is removed is unspecified; they are indistinguishable. Removal
-    /// moves the most recently stored entry into the freed position, which is why enumeration order is
+    /// Finding the entry scans the smallest of the fingerprint's <see cref="MaxDistance"/> <c>+ 1</c> buckets,
+    /// which holds every stored copy of the fingerprint, so a removal costs about as much as the fingerprint has
+    /// copies. When several entries match, which one is removed is unspecified; they are indistinguishable.
+    /// Removal moves the most recently stored entry into the freed position, which is why enumeration order is
     /// unspecified.
     /// </remarks>
     public bool Remove(ulong fingerprint, TValue value)
@@ -184,15 +182,14 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
 
         _version++;
         for (int j = 0; j < _blockCount; j++)
-            Delete(j, fingerprint, slot);
+            _tables[j].Remove(fingerprint, slot);
 
         int last = _count - 1;
         if (slot != last)
         {
-            ulong moved = _fingerprints[last];
             for (int j = 0; j < _blockCount; j++)
-                Relabel(j, moved, last, slot);
-            _fingerprints[slot] = moved;
+                _tables[j].Relabel(last, slot);
+            _fingerprints[slot] = _fingerprints[last];
             _values[slot] = _values[last];
         }
 
@@ -210,7 +207,7 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
             return;
 
         for (int j = 0; j < _blockCount; j++)
-            Array.Clear(_cellSlots[j]);
+            _tables[j].Clear();
         if (RuntimeHelpers.IsReferenceOrContainsReferences<TValue>())
             Array.Clear(_values, 0, _count);
         _count = 0;
@@ -349,40 +346,28 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    // ---- block tables -------------------------------------------------------------------------------
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int Home(int block, ulong fingerprint)
-    {
-        ulong key = (fingerprint & _blockMasks[block]) >> _blockShifts[block];
-        return (int)(((key ^ (key >> 29)) * 0x9E3779B97F4A7C15UL) >> _hashShift);
-    }
+    // ---- search ---------------------------------------------------------------------------------------
 
     private void Search<TVisitor>(ulong query, int maxDistance, ref TVisitor visitor)
         where TVisitor : struct, IMatchVisitor
     {
-        int mask = _tableMask;
         for (int j = 0; j < _blockCount; j++)
         {
-            ulong blockMask = _blockMasks[j];
-            ulong[] cellFingerprints = _cellFingerprints[j];
-            int[] cellSlots = _cellSlots[j];
-            int i = Home(j, query);
-            int stored;
-            while ((stored = cellSlots[i]) != 0)
+            HammingBlockTable table = _tables[j];
+            if (!table.TryGetBucket(query, out int start, out int count))
+                continue;
+
+            ulong[] cellFingerprints = table.CellFingerprints;
+            int[] cellSlots = table.CellSlots;
+            for (int i = start; i < start + count; i++)
             {
                 ulong difference = cellFingerprints[i] ^ query;
-                if ((difference & blockMask) == 0)
+                int distance = BitOperations.PopCount(difference);
+                if (distance <= maxDistance && !AgreesOnEarlierBlock(difference, j) &&
+                    !visitor.Visit(cellSlots[i], distance))
                 {
-                    int distance = BitOperations.PopCount(difference);
-                    if (distance <= maxDistance && !AgreesOnEarlierBlock(difference, j) &&
-                        !visitor.Visit(stored - 1, distance))
-                    {
-                        return;
-                    }
+                    return;
                 }
-
-                i = (i + 1) & mask;
             }
         }
     }
@@ -400,103 +385,58 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
         return false;
     }
 
+    // Every block's bucket for the fingerprint holds all of its copies, so search the smallest: at most the
+    // copies plus whatever shares the fingerprint's least common block.
     private int FindSlot(ulong fingerprint, TValue value)
     {
-        ulong[] cellFingerprints = _cellFingerprints[0];
-        int[] cellSlots = _cellSlots[0];
-        int i = Home(0, fingerprint);
-        int stored;
-        while ((stored = cellSlots[i]) != 0)
+        HammingBlockTable? best = null;
+        int bestStart = 0;
+        int bestCount = int.MaxValue;
+        for (int j = 0; j < _blockCount; j++)
         {
-            if (cellFingerprints[i] == fingerprint && EqualityComparer<TValue>.Default.Equals(_values[stored - 1], value))
-                return stored - 1;
-            i = (i + 1) & _tableMask;
+            if (!_tables[j].TryGetBucket(fingerprint, out int start, out int count))
+                return -1;
+            if (count < bestCount)
+            {
+                best = _tables[j];
+                bestStart = start;
+                bestCount = count;
+            }
+        }
+
+        ulong[] cellFingerprints = best!.CellFingerprints;
+        int[] cellSlots = best.CellSlots;
+        for (int i = bestStart; i < bestStart + bestCount; i++)
+        {
+            int slot = cellSlots[i];
+            if (cellFingerprints[i] == fingerprint && EqualityComparer<TValue>.Default.Equals(_values[slot], value))
+                return slot;
         }
 
         return -1;
     }
 
-    private void Insert(int block, ulong fingerprint, int slot)
-    {
-        int[] cellSlots = _cellSlots[block];
-        int i = Home(block, fingerprint);
-        while (cellSlots[i] != 0)
-            i = (i + 1) & _tableMask;
-        cellSlots[i] = slot + 1;
-        _cellFingerprints[block][i] = fingerprint;
-    }
-
-    // Finds the cell holding `slot` in `block`'s table. The entry is known to be present, so the probe ends.
-    private int Locate(int block, ulong fingerprint, int slot)
-    {
-        int[] cellSlots = _cellSlots[block];
-        int i = Home(block, fingerprint);
-        while (cellSlots[i] != slot + 1)
-            i = (i + 1) & _tableMask;
-        return i;
-    }
-
-    private void Relabel(int block, ulong fingerprint, int from, int to) =>
-        _cellSlots[block][Locate(block, fingerprint, from)] = to + 1;
-
-    // Linear-probing deletion by backward shift: no tombstones, so a probe still ends at the first empty cell.
-    // After emptying cell `hole`, each later cell of the run moves back into the hole unless its home lies
-    // cyclically within (hole, cell] — in which case moving it would put it before its home.
-    private void Delete(int block, ulong fingerprint, int slot)
-    {
-        ulong[] cellFingerprints = _cellFingerprints[block];
-        int[] cellSlots = _cellSlots[block];
-        int mask = _tableMask;
-        int hole = Locate(block, fingerprint, slot);
-        int i = hole;
-        while (true)
-        {
-            i = (i + 1) & mask;
-            int stored = cellSlots[i];
-            if (stored == 0)
-                break;
-
-            ulong candidate = cellFingerprints[i];
-            int home = Home(block, candidate);
-            if (((i - home) & mask) >= ((i - hole) & mask))
-            {
-                cellSlots[hole] = stored;
-                cellFingerprints[hole] = candidate;
-                hole = i;
-            }
-        }
-
-        cellSlots[hole] = 0;
-    }
-
-    private void AllocateTables(int tableSize)
-    {
-        for (int j = 0; j < _blockCount; j++)
-        {
-            _cellFingerprints[j] = new ulong[tableSize];
-            _cellSlots[j] = new int[tableSize];
-        }
-
-        _tableMask = tableSize - 1;
-        _hashShift = 64 - BitOperations.Log2((uint)tableSize);
-    }
-
+    // Allocates every replacement array before publishing any, so an OutOfMemoryException leaves the index as it
+    // was rather than with mismatched capacities.
     private void Grow()
     {
         int capacity = GrowCapacity(_fingerprints.Length);
-        Array.Resize(ref _fingerprints, capacity);
-        Array.Resize(ref _values, capacity);
-        AllocateTables(capacity * 2);
-        for (int slot = 0; slot < _count; slot++)
-        {
-            ulong fingerprint = _fingerprints[slot];
-            for (int j = 0; j < _blockCount; j++)
-                Insert(j, fingerprint, slot);
-        }
+        var fingerprints = new ulong[capacity];
+        var values = new TValue[capacity];
+        var positions = new int[_blockCount][];
+        for (int j = 0; j < _blockCount; j++)
+            positions[j] = new int[capacity];
+
+        Array.Copy(_fingerprints, fingerprints, _count);
+        Array.Copy(_values, values, _count);
+        for (int j = 0; j < _blockCount; j++)
+            _tables[j].AdoptPositions(positions[j], _count);
+        _fingerprints = fingerprints;
+        _values = values;
     }
 
     [ExcludeFromCodeCoverage(Justification =
-        "The full branch needs 2^29 entries and over 10 GB of block tables before it is reached.")]
+        "The full branch needs 2^27 entries, and gigabytes of block tables, before it is reached.")]
     private static int GrowCapacity(int capacity)
     {
         if (capacity >= MaxCount)
