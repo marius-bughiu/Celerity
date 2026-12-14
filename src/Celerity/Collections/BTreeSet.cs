@@ -699,6 +699,13 @@ public class BTreeSet<T, TComparer> : ISet<T>, IReadOnlySet<T>
 
             Fill(node, index);
 
+            // The comparer still runs on the way down, and a comparer that throws would leave this rebalance in
+            // place. Invalidate live enumerators now rather than after the removal completes, and drop an
+            // emptied root at once so a throw cannot leave a zero-element root behind.
+            _version++;
+            if (node.Count == 0)
+                _root = node.Children![0];
+
             // A merge with the left sibling folds the target child into index - 1 and shortens the parent, so
             // the index can now point past the last child. Only the rightmost position can end up there.
             if (index > node.Count)
@@ -718,39 +725,79 @@ public class BTreeSet<T, TComparer> : ISet<T>, IReadOnlySet<T>
 
     // Deletes Keys[index] from an internal node by pulling up its in-order predecessor or successor — or, when
     // both flanking children are at the minimum, by merging them and deleting from the merged node.
-    private void RemoveFromInternal(Node node, int index)
+    //
+    // Once the target is found, nothing below calls the comparer: the predecessor and successor are removed by
+    // walking the rightmost or leftmost path, and the merged separator by its position. A comparer that throws
+    // can therefore never interrupt the removal halfway, with the pulled-up element in two places (#716).
+    private static void RemoveFromInternal(Node node, int index)
     {
         Node left = node.Children![index]!;
         Node right = node.Children[index + 1]!;
 
         if (left.Count > MinKeys)
         {
-            Node cursor = left;
-            while (!cursor.IsLeaf)
-                cursor = cursor.Children![cursor.Count]!;
-
-            T predecessor = cursor.Keys[cursor.Count - 1];
-            node.Keys[index] = predecessor;
-            RemoveFrom(left, predecessor, knownPresent: true);
+            node.Keys[index] = RemoveMax(left);
         }
         else if (right.Count > MinKeys)
         {
-            Node cursor = right;
-            while (!cursor.IsLeaf)
-                cursor = cursor.Children![0]!;
-
-            T successor = cursor.Keys[0];
-            node.Keys[index] = successor;
-            RemoveFrom(right, successor, knownPresent: true);
+            node.Keys[index] = RemoveMin(right);
         }
         else
         {
             // Both are minimal: fold the separator and the right child into the left one (2 * MinKeys + 1 ==
-            // MaxKeys elements, so it still fits) and delete from there.
-            T item = node.Keys[index];
+            // MaxKeys elements, so it still fits). The separator lands at left.Keys[MinKeys], right after the
+            // MinKeys elements the left child already held, so delete it from there by position.
             Merge(node, index);
-            RemoveFrom(left, item, knownPresent: true);
+            RemoveAt(left, MinKeys);
         }
+    }
+
+    // Deletes Keys[index] from a node that holds more than MinKeys elements (or is the root).
+    private static void RemoveAt(Node node, int index)
+    {
+        if (node.IsLeaf)
+            RemoveFromLeaf(node, index);
+        else
+            RemoveFromInternal(node, index);
+    }
+
+    // Removes and returns the largest element of the subtree rooted at `node`, which holds more than MinKeys
+    // elements. Tops each rightmost child up before descending into it, exactly as RemoveFrom would, but
+    // without a comparison.
+    private static T RemoveMax(Node node)
+    {
+        while (!node.IsLeaf)
+        {
+            // Fill borrows from the left sibling or merges into it; either way the rightmost child afterwards
+            // sits at Children[node.Count].
+            if (node.Children![node.Count]!.Count == MinKeys)
+                Fill(node, node.Count);
+
+            node = node.Children![node.Count]!;
+        }
+
+        int last = node.Count - 1;
+        T max = node.Keys[last];
+        node.Keys[last] = default!;
+        node.Count = last;
+        return max;
+    }
+
+    // Removes and returns the smallest element of the subtree rooted at `node`, which holds more than MinKeys
+    // elements. The leftmost child stays at Children[0] whether Fill borrows or merges.
+    private static T RemoveMin(Node node)
+    {
+        while (!node.IsLeaf)
+        {
+            if (node.Children![0]!.Count == MinKeys)
+                Fill(node, 0);
+
+            node = node.Children![0]!;
+        }
+
+        T min = node.Keys[0];
+        RemoveFromLeaf(node, 0);
+        return min;
     }
 
     // Grows Children[index] past MinKeys by borrowing one element from a sibling, or by merging with one.
