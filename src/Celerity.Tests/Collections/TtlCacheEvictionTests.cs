@@ -155,20 +155,23 @@ public class TtlCacheEvictionTests
     [Fact]
     public void EntriesShouldExpireInExpiryOrder_WhateverTheWriteOrder()
     {
+        // All written at time 0: 30, 50 and 60 arrive in expiry order and go to the list; the other five
+        // expire before an earlier write and go to the heap.
         var (cache, clock) = Cache(8);
         long[] ttls = [30, 10, 50, 20, 40, 5, 60, 15];
         for (int i = 0; i < ttls.Length; i++)
             cache.AddOrUpdate(i, i, Ticks(ttls[i]));
 
-        long previous = 0;
+        // A purge stops at the first entry in expiry order that is still live, so at each expiry time it
+        // removes the entry due then only if that entry comes first. ContainsKey could not tell: it reads one
+        // entry's expiry, never the order.
+        int remaining = ttls.Length;
         foreach (long t in ttls.Order())
         {
-            clock.Advance(t - previous);
-            previous = t;
-            for (int i = 0; i < ttls.Length; i++)
-                Assert.Equal(ttls[i] > t, cache.ContainsKey(i));
+            clock.Now = t;
+            Assert.Equal(1, cache.RemoveExpired());
+            Assert.Equal(--remaining, cache.Count);
         }
-        Assert.Equal(8, cache.RemoveExpired());
     }
 
     [Fact]
@@ -232,7 +235,8 @@ public class TtlCacheEvictionTests
     public void RemovingFromTheMiddleOfEitherOrder_ShouldKeepTheRestInOrder()
     {
         var (cache, clock) = Cache(16);
-        // List entries 0..7 (expiry 100..107), heap entries 8..15 (expiry 8..1, all earlier than the list).
+        // List entries 0..7 (expiry 100..107), heap entries 8..15 (written at time 8 with time-to-live 8 down
+        // to 1, so expiry 16 down to 9, all earlier than the list).
         for (int i = 0; i < 8; i++)
         {
             cache[i] = i;
@@ -243,23 +247,42 @@ public class TtlCacheEvictionTests
 
         foreach (int key in new[] { 3, 0, 7, 11, 8, 15, 13 })
             Assert.True(cache.Remove(key));
+        Assert.Equal(9, cache.Count);
 
-        // The survivors still expire in expiry order: heap 14 (2), 12 (4), 10 (6), 9 (7) relative to
-        // time 8, then the list.
-        int[] heapSurvivors = [14, 12, 10, 9];
-        long[] heapExpiry = [10, 12, 14, 15];
-        for (int i = 0; i < heapSurvivors.Length; i++)
+        // The survivors still expire one at a time in expiry order: heap 14, 12, 10 and 9 at times 10, 12,
+        // 14 and 15, then list 1, 2, 4, 5 and 6 at 101, 102, 104, 105 and 106. A purge stops at the first
+        // live entry in that order, so each survivor goes at its own time only if the removals left it first,
+        // and nothing goes at a removed entry's time.
+        long[] due = [10, 12, 14, 15, 101, 102, 104, 105, 106];
+        int remaining = 9;
+        for (long t = 9; t <= 107; t++)
         {
-            clock.Now = heapExpiry[i];
-            Assert.False(cache.ContainsKey(heapSurvivors[i]));
-            for (int j = i + 1; j < heapSurvivors.Length; j++)
-                Assert.True(cache.ContainsKey(heapSurvivors[j]));
+            clock.Now = t;
+            int expired = due.Contains(t) ? 1 : 0;
+            Assert.Equal(expired, cache.RemoveExpired());
+            remaining -= expired;
+            Assert.Equal(remaining, cache.Count);
         }
+        Assert.Equal(0, cache.Count);
+    }
 
-        clock.Now = 101;
-        Assert.False(cache.ContainsKey(1));
-        Assert.True(cache.ContainsKey(2));
-        Assert.Equal(5, cache.RemoveExpired()); // the four heap entries and 1
-        Assert.Equal(4, cache.Count);           // 2, 4, 5, 6
+    [Fact]
+    public void RemovingFromTheMiddleOfTheHeap_ShouldMoveTheLastEntryUpWhenItExpiresSooner()
+    {
+        // One list entry expiring at 1,000, so every write below expires before the list's tail and goes to
+        // the heap. Written in this order at time 0, the heap's array is [1, 10, 2, 11, 12, 4, 3].
+        var (cache, clock) = Cache(8, ttlTicks: 1_000);
+        cache[100] = 100;
+        foreach (long ttl in new long[] { 1, 10, 2, 11, 12, 4, 3 })
+            cache.AddOrUpdate((int)ttl, 0, Ticks(ttl));
+
+        // Removing 11 leaves a hole under 10. The last entry, 3, fills it and has to move above 10; left below
+        // it, 3 is out of reach of a purge that stops at 4.
+        Assert.True(cache.Remove(11));
+        Assert.Equal(7, cache.Count);
+
+        clock.Now = 3;
+        Assert.Equal(3, cache.RemoveExpired()); // 1, 2 and 3
+        Assert.Equal(4, cache.Count);           // 4, 10, 12 and the list's 100
     }
 }

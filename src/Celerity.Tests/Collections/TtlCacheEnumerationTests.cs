@@ -198,21 +198,47 @@ public class TtlCacheEnumerationTests
         Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
     }
 
+    [Theory]
+    [InlineData("overwrite")]
+    [InlineData("refused add")]
+    [InlineData("removal of a missing key")]
+    public void ThePurgeAWriteRuns_ShouldInvalidateAnEnumerator(string write)
+    {
+        var (cache, clock) = Cache();
+        cache[1] = "a";                                   // expires at 10
+        cache.AddOrUpdate(2, "b", TimeSpan.FromTicks(3)); // expires at 3
+        var enumerator = cache.GetEnumerator();           // both live
+        clock.Advance(5);                                 // 2 has expired, 1 has not
+
+        // None of these writes inserts, evicts or removes a live entry, which on its own leaves an enumerator
+        // valid (ReadsAndOverwrites_ShouldLeaveAnEnumeratorValid). The purge each runs first, which removes 2,
+        // is the only thing here that can invalidate it.
+        switch (write)
+        {
+            case "overwrite":
+                cache[1] = "a2";
+                break;
+            case "refused add":
+                Assert.False(cache.TryAdd(1, "x"));
+                break;
+            default:
+                Assert.False(cache.Remove(9));
+                break;
+        }
+
+        Assert.Equal(1, cache.Count);
+        Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
+    }
+
     [Fact]
-    public void ThePurgeAWriteRuns_ShouldInvalidateAnEnumerator()
+    public void RemoveExpired_ShouldInvalidateAnEnumerator_WhenItRemovesAnEntry()
     {
         var (cache, clock) = Cache();
         cache[1] = "a";
-        cache[2] = "b";
         var enumerator = cache.GetEnumerator();
         clock.Advance(10);
 
-        Assert.True(cache.TryAdd(2, "x")); // purges 1 and 2, then adds 2
-        Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
-
-        var second = cache.GetEnumerator();
-        clock.Advance(10);
         Assert.Equal(1, cache.RemoveExpired());
-        Assert.Throws<InvalidOperationException>(() => second.MoveNext());
+        Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
     }
 }

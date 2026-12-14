@@ -193,16 +193,25 @@ public class TtlCacheTests
         Assert.Equal(Timeout.InfiniteTimeSpan, cache.DefaultTimeToLive);
     }
 
-    [Fact]
-    public void ATtlTooLongForTheClock_ShouldBeTreatedAsInfinite()
+    [Theory]
+    [InlineData(long.MaxValue)]           // TimeSpan.MaxValue: about 9.2e20 clock ticks
+    [InlineData(184_467_440_737_095_517)] // about 584 years: 2^64 + 84 clock ticks
+    public void ATtlTooLongForTheClock_ShouldBeTreatedAsInfinite(long timeSpanTicks)
     {
-        // TimeSpan.MaxValue at a nanosecond clock is ~9.2e20 ticks, past long.MaxValue.
+        // Neither fits in a long at a nanosecond clock. Cut to 64 bits, the second would be 84 ticks and
+        // expire almost at once; the first would be -100, which the overflow check on the expiry also catches.
+        TimeSpan ttl = TimeSpan.FromTicks(timeSpanTicks);
         var clock = new ManualTimeProvider(frequency: 1_000_000_000);
-        var cache = new TtlCache<int, int, Int32WangHasher>(4, TimeSpan.MaxValue, clock);
-        cache[1] = 1;
+        var cache = new TtlCache<int, int, Int32WangHasher>(4, ttl, clock);
+        cache[1] = 1;                 // the default time-to-live
+        cache.AddOrUpdate(2, 2, ttl); // the same, named by the write
+        clock.Advance(84);
 
-        Assert.True(cache.TryGetTimeToLive(1, out TimeSpan left));
-        Assert.Equal(Timeout.InfiniteTimeSpan, left);
+        foreach (int key in new[] { 1, 2 })
+        {
+            Assert.True(cache.TryGetTimeToLive(key, out TimeSpan left));
+            Assert.Equal(Timeout.InfiniteTimeSpan, left);
+        }
     }
 
     [Fact]
