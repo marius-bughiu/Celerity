@@ -7205,9 +7205,9 @@ that advances one tick per write, with a time-to-live of half the capacity (512 
 writes only fill the cache, and every later write expires one older entry instead of evicting: 488 of
 the 1,000 writes at 1,000 items, 99,488 of 100,000. As in `LruCacheBenchmark`, the warm set is the
 smaller of the capacity and the item count, so at 1,000 items the first 24 `Put` writes fill free slots
-before eviction starts. `GetMissing` probes keys that were never inserted, drawn from a pool of 2^20 and
-read in order, so the sequence repeats only every million probes and the branch predictor cannot learn
-it.
+before eviction starts. `GetMissing` probes keys that were never inserted, read in order from a pool of
+2^20, so the sequence repeats only about every million probes, too long for the branch predictor to
+learn.
 
 | Arm | Items | Hand-roll | `TtlCache` | Ratio |
 |---|---:|---:|---:|---:|
@@ -7218,14 +7218,15 @@ it.
 | `Refresh` (overwrite resident keys) | 1,000 | 11.70 µs | 12.13 µs | 1.04x slower, 0 B vs 33.5 KB |
 | `Refresh` (overwrite resident keys) | 100,000 | 1.07 ms | 1.01 ms | 1.06x faster, 0 B vs 4.16 MB |
 | `Get` (1,024 warm hits) | 100,000 | 8.51 µs | 9.11 µs | 1.07x slower |
-| `GetMissing` | 100,000 | 160 µs | 391 µs | **2.43x slower** |
+| `GetMissing` | 1,000 | 2.09 µs | 5.41 µs | **2.59x slower** |
+| `GetMissing` | 100,000 | 184 µs | 519 µs | **2.83x slower** |
 
 `Put` and `Expire` are where the hand-roll pays for its queue: each eviction or expiry is a
 `PriorityQueue` dequeue, `O(log n)`, against an unlink here. `Refresh` is a tie on time, and the
 difference is memory. The hand-roll's queue gains one entry per overwrite and sheds them only as
 they reach the top, so a cache renewed 10,000 times a second with a one-hour time-to-live holds
 36 million queue entries; this one holds `Capacity` slots whatever the write rate. Hits cost a few
-percent more. Misses on dense integer keys are the row that loses, for the reason given under
+percent more. Misses on dense integer keys are the rows that lose, for the reason given under
 [LruCache's numbers](#lrucache-performance): the baseline `Dictionary` hashes small integers to
 themselves and lays them out without a collision.
 
