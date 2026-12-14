@@ -13,9 +13,13 @@ using Celerity.Collections;
 // The data is uniformly random 64-bit fingerprints, which is what a good SimHash or perceptual hash produces.
 // Queries are a realistic dedup stream: half are near-duplicates of a stored fingerprint (1 to 3 random bits
 // flipped, so they have at least one match) and half are fresh random fingerprints (almost always no match).
-// Every invocation takes the next 100 queries of a pool of 16,000 distinct ones, so the branch predictor cannot
-// learn one replayed batch; both arms advance the same cursor by the same 100. The scan loop is written out in
-// each baseline arm, with its distance a constant, rather than shared through a helper.
+// Every invocation takes the next 100 queries of a pool of 1,000,000, generated once in GlobalSetup; both arms
+// advance the same cursor by the same 100. The pool has to be that large. A first cut replayed 16,000 queries,
+// and the Apple M4 learned that order: at distance 3 the index took 2.2 us per 100 queries on it at 1,000
+// fingerprints and 5.9 us at 100,000, against 4.2 us and 7.0 us on this pool, while the scan did not move.
+// Timed in one process against a stream that never repeats, this pool came within 2% of it at both sizes, and
+// the 16,000 pool was 1.59x and 1.10x faster. The scan loop is written out in each baseline arm, with its
+// distance a constant, rather than shared through a helper.
 //
 // Categories:
 //   CountWithin      — distance 3 (the usual SimHash threshold) on an index built with MaxDistance 3: four
@@ -24,15 +28,18 @@ using Celerity.Collections;
 //                      is shared by about ItemCount / 256 fingerprints and the candidates grow with the size.
 //   Build            — Add every fingerprint to a pre-sized MaxDistance-3 index, against copying them into the
 //                      scan's flat array.
+//
+// HammingIndexDistanceBenchmark, in the extended suite, sweeps the distance from 10 to 15 on the same stream to
+// find where the scan catches up.
 [MemoryDiagnoser]
 [CategoriesColumn]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
 public class HammingIndexBenchmark
 {
-    private const int QueryCount = 100;
+    internal const int QueryCount = 100;
 
-    // 160 batches of QueryCount: far more distinct queries than a predictor can hold before the order repeats.
-    private const int QueryPoolSize = 160 * QueryCount;
+    // 10,000 batches of QueryCount, so the order repeats too seldom for the branch predictor to learn (see above).
+    internal const int QueryPoolSize = 10_000 * QueryCount;
 
     private const int NarrowDistance = 3;
     private const int WideDistance = 7;
@@ -50,26 +57,8 @@ public class HammingIndexBenchmark
     public void Setup()
     {
         var rand = new Random(42);
-        fingerprints = new ulong[ItemCount];
-        for (int i = 0; i < ItemCount; i++)
-            fingerprints[i] = NextUInt64(rand);
-
-        queries = new ulong[QueryPoolSize];
-        for (int q = 0; q < QueryPoolSize; q++)
-        {
-            if ((q & 1) == 0)
-            {
-                ulong near = fingerprints[rand.Next(ItemCount)];
-                int flips = 1 + rand.Next(3);
-                for (int f = 0; f < flips; f++)
-                    near ^= 1UL << rand.Next(64);
-                queries[q] = near;
-            }
-            else
-            {
-                queries[q] = NextUInt64(rand);
-            }
-        }
+        fingerprints = RandomFingerprints(rand, ItemCount);
+        queries = DedupQueries(rand, fingerprints, QueryPoolSize);
 
         narrow = BuildIndex(NarrowDistance);
         wide = BuildIndex(WideDistance);
@@ -158,13 +147,47 @@ public class HammingIndexBenchmark
         return queries.AsSpan(start, QueryCount);
     }
 
-    private HammingIndex<int> BuildIndex(int maxDistance)
+    private HammingIndex<int> BuildIndex(int maxDistance) => BuildIndex(fingerprints, maxDistance);
+
+    // Pre-sized, as the baseline's array is, so neither side measures growth the other avoids.
+    internal static HammingIndex<int> BuildIndex(ulong[] fingerprints, int maxDistance)
     {
-        // Pre-sized, as the baseline's array is, so neither side measures growth the other avoids.
-        var built = new HammingIndex<int>(maxDistance, ItemCount);
-        for (int i = 0; i < ItemCount; i++)
+        var built = new HammingIndex<int>(maxDistance, fingerprints.Length);
+        for (int i = 0; i < fingerprints.Length; i++)
             built.Add(fingerprints[i], i);
         return built;
+    }
+
+    internal static ulong[] RandomFingerprints(Random rand, int count)
+    {
+        var drawn = new ulong[count];
+        for (int i = 0; i < count; i++)
+            drawn[i] = NextUInt64(rand);
+        return drawn;
+    }
+
+    // The dedup stream: even positions are near-duplicates of a stored fingerprint (1 to 3 random bits flipped),
+    // odd ones fresh random fingerprints.
+    internal static ulong[] DedupQueries(Random rand, ulong[] fingerprints, int count)
+    {
+        var drawn = new ulong[count];
+        for (int q = 0; q < count; q++)
+        {
+            if ((q & 1) == 0)
+            {
+                ulong near = fingerprints[rand.Next(fingerprints.Length)];
+                int flips = 1 + rand.Next(3);
+                for (int f = 0; f < flips; f++)
+                    near ^= 1UL << rand.Next(64);
+                drawn[q] = near;
+            }
+            else
+            {
+                drawn[q] = NextUInt64(rand);
+            }
+        }
+
+        return drawn;
     }
 
     // NextInt64() never sets the top bit, so draw it separately.
