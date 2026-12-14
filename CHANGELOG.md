@@ -4,6 +4,13 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- `BTreeSet` and `BTreeDictionary`: a comparer that threw during `Remove` could lose the removed element, duplicate its neighbour and leave `Count` one too high, even if it throws for only one pair of values. Once the element is found, `Remove` no longer calls the comparer. A throw while still searching now leaves the contents unchanged and invalidates live enumerators if the tree was rebalanced. Closes #716.
+- `SpatialGrid` and `KdTree` radius queries (`ContainsWithin`, `CountWithin`, `CopyWithin`, `GetWithin`) could drop a point that sits on the circle's edge to within the last bit, even though `TryFindNearest` with the same distance found it. The two inclusive members now agree on every input. Closes #710.
+
+## [4.3.0] - 2026-12-13
+
 ### Added
 
 - **`DynamicWeightedSampler`** (in `Celerity.Statistics`) draws at random in proportion to weights that change between draws: `O(log n)` to reassign a weight and `O(log n)` a draw, where `AliasTable` must rebuild in `O(n)`. The total never drifts however many updates are made, and a zero weight is never drawn. With an update before every draw it was 11.5x faster than the better hand-roll at 10,000 outcomes on an Apple M4, and 1.27x slower than a linear walk at 100. Closes #695.
@@ -22,7 +29,6 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 ### Fixed
 
 - `XorFilter`'s docs called its `InvalidOperationException` unreachable. Its seed schedule is fixed, so a source built to plant one fully colliding pair per seed exhausts the retries and throws; the docs now say so, and a regression test pins it. The filter docs also now recommend a 64-bit hasher from about a million elements, where 32-bit collisions start to add measurably to the 0.39% false-positive rate, instead of from 10^8. Closes #677.
-- `SpatialGrid` and `KdTree` radius queries (`ContainsWithin`, `CountWithin`, `CopyWithin`, `GetWithin`) could drop a point that sits on the circle's edge to within the last bit, even though `TryFindNearest` with the same distance found it. The two inclusive members now agree on every input. Closes #710.
 
 ## [4.2.0] - 2026-12-06
 
@@ -955,7 +961,8 @@ First successful 1.1.x publish. Tags `v1.1.0` and `v1.1.1` exist on the reposito
 
 Initial public versions, including `CelerityDictionary<TKey, TValue, THasher>`, `IntDictionary<TValue>`, the `Int32WangNaiveHasher`, `Int64Murmur3Hasher`, and `StringFnV1AHasher` hash providers, and the BenchmarkDotNet benchmark suite comparing `CelerityDictionary` against the BCL `Dictionary<int, int>`. See the git history under tags `v0.1.*` for specifics.
 
-[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.3.0
 [4.2.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.2.0
 [4.1.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.1.0
 [4.0.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.0.0

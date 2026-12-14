@@ -7162,9 +7162,9 @@ internal static class Differential
         return sb.ToString();
     }
 
-    // ---- the IHashProvider64 path on every sketch (one-directional) ---------
+    // ---- the IHashProvider64 path on six sketches (one-directional) --------
 
-    // The five sketches take a hasher's 64-bit surface when it provides one (#304), which is a
+    // These six sketches take a hasher's 64-bit surface when it provides one (#304), which is a
     // *different* code path from the widened 32-bit one the cases above drive: the hash is the
     // hasher's own ulong rather than a SplitMix64 / fmix64 avalanche of a 32-bit code, so the
     // fingerprint, bucket-index and register-rank derivations all see different bits. These cases
