@@ -170,11 +170,12 @@ public class IncrementalTopologicalOrderTests
     }
 
     [Fact]
-    public void TryAddEdge_ShouldInterleaveTheTwoSearchSets_WhenTheirPositionsAlternate()
+    public void TryAddEdge_ShouldSwapTheTwoSearchSets_AndLeaveTheVerticesBetweenThemInPlace()
     {
-        // Positions 0..5 hold vertices 0..5. The chains 4 -> 5 -> ... and ... -> 0 -> 1 are already in order;
-        // adding 5 -> 0 must place {4, 5} (which reach 5) before {0, 1} (reachable from 0). Vertex 2 and 3 are
-        // unrelated and must keep their positions.
+        // Positions 0..5 hold vertices 0..5. Adding 5 -> 0 finds the forward set {0, 1} (through 0 -> 1) at
+        // positions {0, 1} and the backward set {4, 5} (through 4 -> 5) at positions {4, 5}. The backward set must
+        // take the pool's lowest positions and the forward set the rest, while 2 and 3, which neither search
+        // reaches, keep theirs.
         var graph = new IncrementalTopologicalOrder(6);
         graph.AddEdge(0, 1);
         graph.AddEdge(4, 5);
@@ -202,8 +203,8 @@ public class IncrementalTopologicalOrderTests
     [Fact]
     public void TryAddEdge_ShouldReorderCorrectly_WhenTheWindowIsMuchWiderThanTheSets()
     {
-        // Two vertices at opposite ends of a 100-wide window: the reordering sorts the two one-vertex sets
-        // instead of walking 100 positions to find them.
+        // An edge between the two ends of a 100-wide window. The forward set is {0} and the backward set
+        // {99, 98}, three vertices in all, so the reordering sorts them instead of walking 100 positions.
         var graph = new IncrementalTopologicalOrder(100);
         graph.AddEdge(98, 99);
 
@@ -221,7 +222,8 @@ public class IncrementalTopologicalOrderTests
     [Fact]
     public void TryAddEdge_ShouldIgnoreVerticesOutsideTheWindow()
     {
-        // 0 -> 4 leaves the window (positions 1..3) when adding 3 -> 1, and 0 -> 1's source sits before it.
+        // Adding 3 -> 1 searches the window of positions 1..3. The forward search from 1 must skip 1 -> 4, which
+        // leaves the window, and the backward search from 3 must skip 0 -> 3, whose source sits before it.
         var graph = new IncrementalTopologicalOrder(5);
         graph.AddEdge(1, 4);
         graph.AddEdge(0, 3);
@@ -285,22 +287,75 @@ public class IncrementalTopologicalOrderTests
         AssertValidOrder(graph);
     }
 
-    [Fact]
-    public void TryAddEdge_ShouldStayCorrect_AfterTheVisitStampWraps()
+    // Each reordering insertion takes two visit stamps, one per search, from a ushort counter, so the 32,768th
+    // reordering insertion on a graph is the first that would wrap it. The tests below reach it by flipping one
+    // edge back and forth: 1 -> 0, removed, then 0 -> 1, removed, and so on. Every flip contradicts the order
+    // the previous one left, so every flip reorders, and none touches a vertex other than 0 and 1.
+    private const int FlipsBeforeTheWrap = 32_766;
+
+    private static void FlipZeroAndOne(IncrementalTopologicalOrder graph, int flips)
     {
-        // Each reordering insertion takes a fresh stamp; 70,000 of them wrap a ushort, after which the
-        // visited array must be cleared or a stale mark would hide a vertex from a later search.
-        var graph = new IncrementalTopologicalOrder(3);
-        for (int i = 0; i < 70_000; i++)
+        for (int i = 0; i < flips; i++)
         {
             int a = i % 2;
             Assert.True(graph.TryAddEdge(1 - a, a));
+            Assert.True(graph.PositionOf(1 - a) < graph.PositionOf(a), $"Flip {i}: {1 - a} -> {a} points backwards.");
             Assert.True(graph.RemoveEdge(1 - a, a));
         }
+    }
+
+    [Fact]
+    public void TryAddEdge_ShouldStayCorrect_AfterTheVisitStampWraps()
+    {
+        // 70,000 flips wrap the counter twice. A wrap that is not caught hands the forward search 65,535 and the
+        // backward search 0, the mark of a vertex no search has visited, while the window walk looks for
+        // 65,536, which no mark can equal. The wrapping flip's reordering then loses the backward set, and the
+        // check after every flip sees that flip's edge point backwards.
+        var graph = new IncrementalTopologicalOrder(3);
+        FlipZeroAndOne(graph, 70_000);
 
         graph.AddEdge(0, 1);
         graph.AddEdge(1, 2);
         Assert.False(graph.TryAddEdge(2, 0));
+        AssertValidOrder(graph);
+    }
+
+    [Fact]
+    public void TryAddEdge_ShouldRejectACycleThroughAVertexStampedBeforeTheWrap()
+    {
+        // The first reordering insertion, 4 -> 3, stamps 3 with the counter's first forward stamp, and nothing
+        // stamps 3 again. 32,766 flips later, 5 -> 4 is the insertion that wraps the counter and reuses that
+        // stamp, and its forward search must pass through 3 to find the cycle 4 -> 3 -> 5 -> 4. Unless the wrap
+        // clears every stale mark, 3 looks already visited and the cycle is accepted.
+        var graph = new IncrementalTopologicalOrder(6);
+        graph.AddEdge(4, 3);
+        FlipZeroAndOne(graph, FlipsBeforeTheWrap);
+        graph.AddEdge(3, 5); // agrees with the order, so it takes no stamp
+
+        Assert.False(graph.TryAddEdge(5, 4));
+
+        Assert.Equal(2, graph.EdgeCount);
+        Assert.False(graph.ContainsEdge(5, 4));
+        AssertValidOrder(graph);
+    }
+
+    [Fact]
+    public void TryAddEdge_ShouldReorderCorrectly_WhenTheWrappingInsertionMeetsStaleAndUnvisitedVertices()
+    {
+        // As above, 4 -> 3 leaves stale marks on 3 and 4. Then 7 -> 2 wraps the counter: its forward search
+        // from 2 must pass through 3, stamped long ago, to reach 5, and its backward search from 7 must collect
+        // 6, which no search has ever stamped. A stale mark read as a fresh one hides 3 and 5 from the forward
+        // set, or puts 3 and 4 into the window walk's lists, and 6 is lost if the backward stamp is zero.
+        var graph = new IncrementalTopologicalOrder(8);
+        graph.AddEdge(4, 3);
+        FlipZeroAndOne(graph, FlipsBeforeTheWrap);
+        graph.AddEdge(2, 3); // these three agree with the order, so they take no stamps
+        graph.AddEdge(3, 5);
+        graph.AddEdge(6, 7);
+
+        Assert.True(graph.TryAddEdge(7, 2));
+
+        Assert.Equal(5, graph.EdgeCount);
         AssertValidOrder(graph);
     }
 

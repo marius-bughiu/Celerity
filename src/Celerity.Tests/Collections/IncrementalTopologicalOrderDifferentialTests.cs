@@ -15,7 +15,9 @@ namespace Celerity.Tests.Collections;
 /// The second is the reordering: a position pool merged in the wrong order leaves an edge pointing backwards,
 /// which nothing reports until a later insertion trusts the broken order. So after every operation the whole
 /// state is checked: the order is a permutation, <see cref="IncrementalTopologicalOrder.PositionOf"/> inverts
-/// it, every edge points forward in it, and both adjacency directions match the oracle's edge set.
+/// it, every edge points forward in it, and both adjacency directions match the oracle's edge set. At the end
+/// of each stream <see cref="IncrementalTopologicalOrder.ContainsEdge"/> is reconciled over every ordered pair
+/// of vertices, absent edges included.
 /// </para>
 ///
 /// <para>
@@ -68,6 +70,8 @@ public class IncrementalTopologicalOrderDifferentialTests
                 AssertAgrees(graph, oracle);
             }
 
+            AssertEveryLookupAgrees(graph, oracle);
+
             for (int i = 0; i < candidates.Length; i++)
             {
                 if ((used & (1 << i)) != 0)
@@ -112,6 +116,19 @@ public class IncrementalTopologicalOrderDifferentialTests
             }
 
             AssertAgrees(graph, oracle);
+        }
+
+        AssertEveryLookupAgrees(graph, oracle);
+    }
+
+    // ContainsEdge over every ordered pair, absent edges and self-pairs included. AssertAgrees reconciles the
+    // adjacency lists after every operation; this checks the lookup that scans whichever list is shorter.
+    private static void AssertEveryLookupAgrees(IncrementalTopologicalOrder graph, Oracle oracle)
+    {
+        for (int from = 0; from < oracle.VertexCount; from++)
+        {
+            for (int to = 0; to < oracle.VertexCount; to++)
+                Assert.Equal(oracle.Edges.Contains((from, to)), graph.ContainsEdge(from, to));
         }
     }
 

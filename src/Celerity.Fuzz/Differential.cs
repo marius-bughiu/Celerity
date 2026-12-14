@@ -4026,13 +4026,10 @@ internal static class Differential
         }
     }
 
-    // The oracle is the adjacency map the type replaces. What is on trial is the compressed layout: every
-    // answer is a slice of one shared array, so a build that misplaces an offset — by a duplicate collapsed,
-    // an isolated vertex skipped, a scatter cursor not shifted back — returns some *other* vertex's
-    // neighbours, which is a plausible-looking answer of the right shape rather than an obvious failure. The
-    // generated shape therefore mixes duplicate edges, self-loops, isolated vertices and graphs declared
-    // wider than their edges reach, and a third of the cases are acyclic so the topological order is checked
-    // where it succeeds and not only where it reports a cycle.
+    // What is on trial is the window: an insertion that contradicts the order searches only the positions
+    // between its endpoints, so a bound off by one either accepts an edge that closes a cycle or leaves an edge
+    // pointing backwards. Every cycle decision is checked as it is made, and the end state in full: the order,
+    // the positions, and both adjacency directions.
     private static void IncrementalTopologicalOrderCase(Random rng)
     {
         int vertexCount = rng.Next(1, 60);
@@ -4131,6 +4128,13 @@ internal static class Differential
         }
     }
 
+    // The oracle is the adjacency map the type replaces. What is on trial is the compressed layout: every
+    // answer is a slice of one shared array, so a build that misplaces an offset — by a duplicate collapsed,
+    // an isolated vertex skipped, a scatter cursor not shifted back — returns some *other* vertex's
+    // neighbours, which is a plausible-looking answer of the right shape rather than an obvious failure. The
+    // generated shape therefore mixes duplicate edges, self-loops, isolated vertices and graphs declared
+    // wider than their edges reach, and a third of the cases are acyclic so the topological order is checked
+    // where it succeeds and not only where it reports a cycle.
     private static void CompressedGraphCase(Random rng)
     {
         int vertexCount = rng.Next(1, 90);
