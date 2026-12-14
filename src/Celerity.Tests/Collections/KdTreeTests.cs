@@ -583,4 +583,40 @@ public class KdTreeTests
         double dy = point.Y - y;
         return (dx * dx) + (dy * dy);
     }
+
+    // Regression for #710: the pruning box came from x - r rounded in floating point, which landed a hair to
+    // the right of two coincident points the inclusive squared-distance test accepts. The node's own point is
+    // tested without the box and was reported; its duplicate sat in the pruned subtree and was not, so the
+    // radius query counted one point while the bounded nearest query and the documented test both see two.
+    [Fact]
+    public void RadiusQuery_ShouldReportEveryBoundaryPointTheDistanceTestAccepts()
+    {
+        const double X = 1.6000000000000003, Y = 3.7, Radius = 1.6, PointX = 2.2204460492503123E-16;
+        var tree = new KdTree<int>(new[]
+        {
+            new SpatialPoint<int>(PointX, Y, 0),
+            new SpatialPoint<int>(PointX, Y, 1),
+        });
+
+        Assert.True(tree.TryFindNearest(X, Y, Radius, out _));
+        Assert.Equal(2, tree.CountWithin(X, Y, Radius));
+        Assert.Equal(new[] { 0, 1 }, tree.GetWithin(X, Y, Radius).Select(p => p.Value).OrderBy(v => v));
+    }
+
+    // Regression for the review of #711: with a radius of 1e-160 the squares are subnormal, so the squared test's
+    // rounding is absolute, and a padding relative to the radius alone still pruned one of two coincident points
+    // the test accepts. 1e-160 is above the documented 1e-162 floor, so the answer is owed.
+    [Fact]
+    public void RadiusQuery_ShouldReportBoundaryPointsWhoseSquaresAreSubnormal()
+    {
+        const double PointX = -1.00001e-160, Radius = 1e-160;
+        var tree = new KdTree<int>(new[]
+        {
+            new SpatialPoint<int>(PointX, 0, 0),
+            new SpatialPoint<int>(PointX, 0, 1),
+        });
+
+        Assert.True((PointX * PointX) <= (Radius * Radius));
+        Assert.Equal(2, tree.CountWithin(0, 0, Radius));
+    }
 }
