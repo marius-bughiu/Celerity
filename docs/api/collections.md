@@ -7173,8 +7173,9 @@ records where it sits, so an overwrite moves its entry in place and nothing is l
   and keeps its value reachable, until the next write or `RemoveExpired()`, and `Count` includes it
   until then.
 - **Eviction.** A new key that meets a cache still full after the purge evicts the entry with the
-  earliest expiry time: the policy Redis calls `volatile-ttl`. Entries whose expiry times are equal are
-  evicted in no particular order.
+  earliest expiry time. That is Redis's `volatile-ttl` policy, except that entries that never expire
+  are not exempt: once they are all that is left, they are evicted too. Entries whose expiry times are
+  equal are evicted in no particular order.
 - **Expiry is absolute.** An overwrite restarts the entry's time-to-live; a read does not. There is no
   sliding expiration.
 
@@ -7199,10 +7200,14 @@ time-to-live writes are `O(1)` **amortized**, not worst case. Nothing allocates 
 From `TtlCacheBenchmark` (capacity 1,024, Apple M-series, .NET 10). The baseline is the hand-roll
 described above, a `Dictionary` of value and expiry plus a `PriorityQueue` of expiries, reading the
 same clock as often. `Put`, `Get`, `GetMissing` and `Refresh` run on the system clock with a one-hour
-time-to-live, so nothing expires. `Expire` runs on a manual clock that advances one tick per write with
-a time-to-live of half the capacity, so every write expires one older entry instead of evicting. As in
-`LruCacheBenchmark`, the warm set is the smaller of the capacity and the item count, so at 1,000 items
-the first 24 `Put` writes fill free slots before eviction starts.
+time-to-live, so nothing expires. `Expire` starts each iteration from an empty cache on a manual clock
+that advances one tick per write, with a time-to-live of half the capacity (512 ticks). Its first 512
+writes only fill the cache, and every later write expires one older entry instead of evicting: 488 of
+the 1,000 writes at 1,000 items, 99,488 of 100,000. As in `LruCacheBenchmark`, the warm set is the
+smaller of the capacity and the item count, so at 1,000 items the first 24 `Put` writes fill free slots
+before eviction starts. `GetMissing` probes keys that were never inserted, drawn from a pool of 2^20 and
+read in order, so the sequence repeats only every million probes and the branch predictor cannot learn
+it.
 
 | Arm | Items | Hand-roll | `TtlCache` | Ratio |
 |---|---:|---:|---:|---:|
@@ -7269,7 +7274,8 @@ it wrote would share one expiry time, and a `foreach` over `AddOrUpdate` says th
   optionally returning its value. An expired key counts as absent.
 - `int RemoveExpired()` — removes every expired entry and returns how many. Writes already do this; call
   it to release values from a cache that has gone quiet.
-- `void Clear()` — removes all entries; the backing storage is retained.
+- `void Clear()` — removes all entries; the backing storage is retained. On a non-empty cache it resets
+  every slot, so it costs `O(Capacity)` however few entries there are.
 - `Enumerator GetEnumerator()` — an allocation-free struct enumerator over the entries live when it
   was created, in no particular order. It visits every slot, so it costs `O(Capacity)`.
 
@@ -7310,7 +7316,7 @@ IPAddress Resolve(string host)
         return cached!;                     // live: written less than five minutes ago
 
     IPAddress fresh = LookUp(host);
-    dns[host] = fresh;                      // purges expired hosts, evicts the oldest if still full
+    dns[host] = fresh;                      // purges expired hosts; if still full, evicts the one closest to expiry
     return fresh;
 }
 

@@ -57,9 +57,10 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// <b>Eviction.</b> Inserting a new key into a cache that is still full after the purge evicts the
-/// entry with the earliest expiry time: the policy Redis calls <c>volatile-ttl</c>. When every write
-/// uses the same time-to-live this is first-in, first-out by last write. Entries whose expiry times
-/// are equal are evicted in no particular order.
+/// entry with the earliest expiry time. That is Redis's <c>volatile-ttl</c> policy, except that entries
+/// that never expire are not exempt: once they are all that is left, they are evicted too. When every
+/// write uses the same time-to-live this is first-in, first-out by last write. Entries whose expiry
+/// times are equal are evicted in no particular order.
 /// </para>
 /// <para>
 /// <b>Time.</b> The clock is a <see cref="System.TimeProvider"/>, <see cref="TimeProvider.System"/> by
@@ -424,6 +425,8 @@ public class TtlCache<TKey, TValue, THasher>
 
     /// <summary>
     /// Removes all entries from the cache. The backing storage (sized to <see cref="Capacity"/>) is retained.
+    /// Clearing a non-empty cache resets every slot, so it costs <c>O(</c><see cref="Capacity"/><c>)</c>
+    /// however few entries it holds.
     /// </summary>
     public void Clear()
     {
