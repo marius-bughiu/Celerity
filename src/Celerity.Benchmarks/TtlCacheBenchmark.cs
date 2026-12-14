@@ -9,33 +9,44 @@ using Celerity.Hashing;
 // TtlCache<int, int, ...> vs the time-to-live cache a caller writes today when the BCL offers none: a
 // Dictionary of (value, expiry) plus a PriorityQueue of expiries that says what to drop next. The queue
 // cannot change a priority, so every write pushes an entry and an overwrite leaves the old one behind as a
-// stale entry, skipped when it reaches the top; TtlCache keeps an indexed heap and moves the entry in place.
-// Both sides read the same clock the same number of times per operation, drop expired entries before every
-// write, and evict the entry closest to expiry when a new key meets a full cache.
+// stale entry, skipped when it reaches the top. TtlCache appends each write to a write-ordered list (with one
+// time-to-live, every write) and relinks an overwritten entry in place, so nothing goes stale; its heap for
+// out-of-order expiries is unused by these arms. Both sides read the same clock the same number of times per
+// operation, drop expired entries before every write, and evict the entry closest to expiry when a new key
+// meets a full cache.
 //
 // Put, Get and GetMissing run on the system clock with a one-hour time-to-live, so nothing expires: Put is
 // eviction churn (a stream of fresh keys into a warm cache), Get and GetMissing are hits and misses on a
 // warm one. The warm set is min(Capacity, ItemCount) keys, as in LruCacheBenchmark, so at ItemCount 1,000
-// the first 24 Puts fill free slots and the other 976 evict; both sides run the same sequence. Refresh overwrites resident keys, the write a session or token cache makes on every renewal;
-// it is where the hand-roll's queue grows. Expire runs on a manual clock that advances one tick per write
-// with a time-to-live of half the capacity, so the cache never fills and every write expires exactly one
-// older entry instead. The baseline is named `Dictionary_*` so the dashboard classifies it as the BCL
-// reference.
+// the first 24 Puts fill free slots and the other 976 evict; both sides run the same sequence. GetMissing
+// probes the next ItemCount keys of a pool of 2^20 distinct keys that are never inserted, from a cursor
+// that wraps, so its order repeats only every million probes: a replayed 1,000-key batch is learned by the
+// branch predictor and measured as a tie. Each arm has its own cursor over the same pool. Refresh overwrites
+// resident keys, the write a session or token cache makes on every renewal; it is where the hand-roll's
+// queue grows. Expire starts each iteration from an empty cache on a manual clock that advances one tick per
+// write, with a time-to-live of half the capacity (512 ticks), so the cache never fills: the first 512 writes
+// only fill it, and each later write expires exactly one older entry instead of evicting (488 of the 1,000
+// writes at ItemCount 1,000, 99,488 of 100,000). The baseline is named `Dictionary_*` so the dashboard
+// classifies it as the BCL reference.
 [MemoryDiagnoser]
 [CategoriesColumn]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
 public class TtlCacheBenchmark
 {
     private const int Capacity = 1024;
+    private const int MissPoolSize = 1 << 20;
     private static readonly TimeSpan LongTtl = TimeSpan.FromHours(1);
 
     // On the manual clock one tick is one TimeSpan tick, so this is half the capacity in ticks.
     private static readonly TimeSpan ShortTtl = TimeSpan.FromTicks(Capacity / 2);
 
     private int[] hitKeys = null!;      // keys resident in a warm cache (the whole capacity window)
-    private int[] missKeys = null!;     // keys never inserted
+    private int[] missPool = null!;     // distinct keys never inserted, probed ItemCount at a time
     private int[] churnKeys = null!;    // a long stream of fresh keys that forces continuous eviction
     private int[] refreshKeys = null!;  // resident keys in a shuffled order, overwritten one by one
+
+    private int dictionaryMissCursor;
+    private int ttlMissCursor;
 
     private TtlCache<int, int, Int32WangHasher> ttl = null!;
     private DictionaryTtlCache classic = null!;
@@ -49,7 +60,6 @@ public class TtlCacheBenchmark
     {
         int warm = Math.Min(Capacity, ItemCount);
         hitKeys = new int[warm];
-        missKeys = new int[ItemCount];
         churnKeys = new int[ItemCount];
         refreshKeys = new int[ItemCount];
 
@@ -58,15 +68,37 @@ public class TtlCacheBenchmark
             hitKeys[i] = i + 1; // 1..warm
         for (int i = 0; i < ItemCount; i++)
         {
-            missKeys[i] = rand.Next(int.MaxValue / 2, int.MaxValue);
+            // This draw used to fill a replayed miss stream. It stays so refreshKeys keep the sequence the
+            // published Refresh figures were measured on.
+            _ = rand.Next(int.MaxValue / 2, int.MaxValue);
             // Disjoint from the warm set and all distinct, so an insert can only evict, never update.
             // Same shape as LruCacheBenchmark, so the two stay directly comparable.
             churnKeys[i] = warm + 1 + i;
             refreshKeys[i] = hitKeys[rand.Next(warm)];
         }
 
+        // At least int.MaxValue / 2, far above every key any arm inserts, so every probe misses.
+        var missRand = new Random(43);
+        var drawn = new HashSet<int>(MissPoolSize);
+        missPool = new int[MissPoolSize];
+        for (int i = 0; i < MissPoolSize;)
+        {
+            int key = missRand.Next(int.MaxValue / 2, int.MaxValue);
+            if (drawn.Add(key))
+                missPool[i++] = key;
+        }
+
         ttl = WarmTtl();
         classic = WarmClassic();
+    }
+
+    // Where this invocation's ItemCount misses start in the pool. Moves the cursor one batch on, back to the
+    // start before a batch would run past the end.
+    private int NextMissBatch(ref int cursor)
+    {
+        int start = cursor;
+        cursor = start + ItemCount > MissPoolSize - ItemCount ? 0 : start + ItemCount;
+        return start;
     }
 
     private TtlCache<int, int, Int32WangHasher> WarmTtl()
@@ -149,7 +181,7 @@ public class TtlCacheBenchmark
     public int Dictionary_GetMissing()
     {
         int misses = 0;
-        foreach (int k in missKeys)
+        foreach (int k in missPool.AsSpan(NextMissBatch(ref dictionaryMissCursor), ItemCount))
             if (!classic.TryGet(k, out _)) misses++;
         return misses;
     }
@@ -159,7 +191,7 @@ public class TtlCacheBenchmark
     public int TtlCache_GetMissing()
     {
         int misses = 0;
-        foreach (int k in missKeys)
+        foreach (int k in missPool.AsSpan(NextMissBatch(ref ttlMissCursor), ItemCount))
             if (!ttl.TryGet(k, out _)) misses++;
         return misses;
     }
