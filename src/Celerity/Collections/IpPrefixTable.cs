@@ -42,9 +42,11 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// <b>Families.</b> IPv4 and IPv6 prefixes live in separate tries, and an address is looked up only against
-/// its own family, as <see cref="IPNetwork.Contains"/> does. An IPv4-mapped IPv6 address
-/// (<c>::ffff:192.0.2.1</c>) is therefore an IPv6 address here; call <see cref="IPAddress.MapToIPv4"/> first
-/// to match it against IPv4 prefixes. An address's <see cref="IPAddress.ScopeId"/> is ignored.
+/// its own family. An IPv4-mapped IPv6 address (<c>::ffff:192.0.2.1</c>) is therefore an IPv6 address here,
+/// although <see cref="IPNetwork.Contains"/> on .NET 10 matches one against IPv4 networks too; call
+/// <see cref="IPAddress.MapToIPv4"/> first to match it against IPv4 prefixes. An IPv6
+/// <see cref="IPAddress.ScopeId"/> is ignored, on the addresses looked up and on the stored prefixes alike (see
+/// the constructor).
 /// </para>
 /// <para>
 /// The <see cref="IReadOnlyDictionary{TKey, TValue}"/> members (<see cref="TryGetValue"/>, the indexer,
@@ -120,7 +122,9 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
     /// <remarks>
     /// A duplicate prefix is an error, as it is for <see cref="Dictionary{TKey, TValue}"/>, rather than a silent
     /// choice of one of the values. Two prefixes are the same when they have the same family, address and
-    /// length; <c>10.0.0.0/8</c> and <c>10.0.0.0/16</c> are different prefixes. A <c>default</c>
+    /// length; <c>10.0.0.0/8</c> and <c>10.0.0.0/16</c> are different prefixes. An IPv6 scope id is not part
+    /// of a prefix here: <c>fe80::%2/64</c> and <c>fe80::%3/64</c>, which <see cref="IPNetwork.Equals(IPNetwork)"/>
+    /// tells apart, are the same prefix, and the prefixes the table hands back carry no scope id. A <c>default</c>
     /// <see cref="IPNetwork"/> is <c>0.0.0.0/0</c>, as the BCL treats it.
     /// </remarks>
     public IpPrefixTable(IEnumerable<KeyValuePair<IPNetwork, TValue>> source)

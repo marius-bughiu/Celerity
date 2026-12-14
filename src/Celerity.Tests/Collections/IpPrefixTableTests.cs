@@ -149,8 +149,10 @@ public class IpPrefixTableTests
         Assert.Equal("v6", Lookup(table, "2001:db8::1"));
         Assert.Null(Lookup(table, "2001:db9::1"));
 
-        // An IPv4-mapped IPv6 address is IPv6, as for IPNetwork.Contains, until the caller maps it.
+        // An IPv4-mapped IPv6 address is IPv6 here until the caller maps it. IPNetwork.Contains on .NET 10
+        // matches it against an IPv4 network, which the docs say; this pins that difference.
         IPAddress mapped = IPAddress.Parse("::ffff:203.0.113.9");
+        Assert.True(IPNetwork.Parse("203.0.113.0/24").Contains(mapped));
         Assert.False(table.TryGetLongestPrefix(mapped, out _));
         Assert.True(table.TryGetLongestPrefix(mapped.MapToIPv4(), out string? value));
         Assert.Equal("v4", value);
@@ -170,6 +172,24 @@ public class IpPrefixTableTests
         Assert.Equal(7, scoped.ScopeId);
         Assert.True(table.TryGetLongestPrefix(scoped, out string? value));
         Assert.Equal("link-local", value);
+    }
+
+    [Fact]
+    public void StoredPrefixes_ShouldIgnoreTheScopeId()
+    {
+        // IPNetwork.Equals tells these apart; the table does not keep a scope id, so they are one key, as the
+        // constructor's docs say.
+        var onTwo = new IPNetwork(IPAddress.Parse("fe80::%2"), 64);
+        var onThree = new IPNetwork(IPAddress.Parse("fe80::%3"), 64);
+        Assert.NotEqual(onTwo, onThree);
+
+        Assert.Throws<ArgumentException>(() => new IpPrefixTable<int>(
+            new[] { new KeyValuePair<IPNetwork, int>(onTwo, 2), new KeyValuePair<IPNetwork, int>(onThree, 3) }));
+
+        var table = new IpPrefixTable<int>(new[] { new KeyValuePair<IPNetwork, int>(onTwo, 2) });
+        Assert.True(table.TryGetValue(onThree, out int value));
+        Assert.Equal(2, value);
+        Assert.Equal(0, table.Keys.Single().BaseAddress.ScopeId);
     }
 
     [Fact]

@@ -1117,7 +1117,7 @@ acl.TryGetLongestPrefix(IPAddress.Parse("10.9.9.9"), out IPNetwork match, out ru
 acl.TryGetLongestPrefixV4(0xC0000201, out rule);                                    // 192.0.2.1: "allow"
 ```
 
-It is build-once: a routing, GeoIP or blocklist update builds a new table and swaps the reference. IPv4 and IPv6 are matched separately, as `IPNetwork.Contains` does, so map an IPv4-mapped IPv6 address with `MapToIPv4()` first.
+It is build-once: a routing, GeoIP or blocklist update builds a new table and swaps the reference. IPv4 and IPv6 are matched separately, so map an IPv4-mapped IPv6 address with `MapToIPv4()` first (`IPNetwork.Contains` on .NET 10 matches such an address against an IPv4 network; this table does not).
 
 ## Graphs
 

@@ -11361,7 +11361,7 @@ Lookup speed holds on any prefix layout; memory does not. The trie spends a 24-b
 
 | Member | Behaviour |
 | --- | --- |
-| `IpPrefixTable(IEnumerable<KeyValuePair<IPNetwork, TValue>> source)` | Build from prefixes in any order, IPv4 and IPv6 mixed. `ArgumentNullException` on `null`; `ArgumentException` on a repeated prefix (same family, address and length) or more than `MaxCount` entries, a counted source checked before anything is allocated. `default(IPNetwork)` is `0.0.0.0/0`, as the BCL treats it. |
+| `IpPrefixTable(IEnumerable<KeyValuePair<IPNetwork, TValue>> source)` | Build from prefixes in any order, IPv4 and IPv6 mixed. `ArgumentNullException` on `null`; `ArgumentException` on a repeated prefix (same family, address and length; an IPv6 scope id is not part of a prefix here) or more than `MaxCount` entries, a counted source checked before anything is allocated. `default(IPNetwork)` is `0.0.0.0/0`, as the BCL treats it. |
 | `const int MaxCount` | 2^26 (67,108,864) prefixes, far past any real routing table. |
 | `int Count` / `int IPv4Count` / `int IPv6Count` | Prefixes stored, in total and per family. |
 | `bool TryGetLongestPrefix(IPAddress address, out TValue? value)` | Longest-prefix match. `false` when no prefix of the address's family covers it. Does not allocate. `ArgumentNullException` on `null`. |
@@ -11375,7 +11375,8 @@ Lookup speed holds on any prefix layout; memory does not. The trie spends a 24-b
 
 ### Caveats
 
-- **Families are separate.** An address matches only prefixes of its own family, as with `IPNetwork.Contains`. An IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) is IPv6 here; call `IPAddress.MapToIPv4()` first to match it against IPv4 prefixes. A scope id is ignored.
+- **Families are separate.** An address matches only prefixes of its own family. An IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) is IPv6 here, although `IPNetwork.Contains` on .NET 10 matches one against IPv4 networks too; call `IPAddress.MapToIPv4()` first to match it against IPv4 prefixes.
+- **Scope ids are ignored**, on the addresses looked up and on the stored prefixes alike. `fe80::%2/64` and `fe80::%3/64`, which `IPNetwork.Equals` tells apart, are one key here: a source holding both throws as a duplicate, and the prefixes the table hands back carry no scope id.
 - **Build once.** There is no mutating member. A routing, GeoIP or blocklist update builds a new table and swaps the reference, which is how such tables are used. An instance holds no state a lookup can change, so it is safe to share across threads.
 - **Memory depends on layout.** See above: compact for clustered prefixes, 1.5x a per-length dictionary hand-roll at 100,000 and 2.2x at 1,000 for prefixes scattered uniformly at random. These figures are for IPv4; IPv6 memory was not measured separately.
 
