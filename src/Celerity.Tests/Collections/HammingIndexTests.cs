@@ -282,9 +282,10 @@ public class HammingIndexTests
     }
 
     // A search that stops at its first match makes at most k + 1 lookups and checks one entry, so 20,000 of them
-    // take a few milliseconds. One that scans a bucket of the 200,000 copies takes about a millisecond a call, so
-    // the same calls would need tens of seconds: the bound sits far from both. The loop gives up at the bound
-    // rather than running the slow case to the end.
+    // finish in milliseconds. One that went on would check every copy in each bucket the query selects: on an
+    // Apple M4 that took 1 to 1.4 ms a call in a Release build and about 4 ms in Debug, so the same calls would
+    // need 20 seconds or more. The bound sits far from both, and the loop gives up at it rather than running the
+    // slow case to the end.
     private static void AssertEveryCallStopsEarly(Func<bool> search)
     {
         const int Calls = 20_000;
