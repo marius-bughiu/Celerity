@@ -11208,7 +11208,7 @@ Every query's `maxDistance` must lie in `[0, MaxDistance]` (`ArgumentOutOfRangeE
 
 ### Choosing it
 
-Reach for `HammingIndex` when you hold **thousands of fingerprints or more** and ask whether new items are near-duplicates of stored ones at a **small distance**: SimHash dedup of crawled pages, documents or log lines at `k = 3`, perceptual-hash dedup of images at `k` up to about 8, or near-match lookup over binary codes. It suits a stream: an add costs `O(k + 1)`, and a removal scans no more than a `CountWithin` of the same fingerprint does.
+Reach for `HammingIndex` when you hold **thousands of fingerprints or more** and ask whether new items are near-duplicates of stored ones at a **small distance**: SimHash dedup of crawled pages, documents or log lines at `k = 3`, perceptual-hash dedup of images at `k` up to about 10, or near-match lookup over binary codes. It suits a stream: an add costs `O(k + 1)`, and a removal scans no more than a `CountWithin` of the same fingerprint does.
 
 Do not reach for it when **memory is the constraint** (22x a flat array at `k = 3`, and more with every bit of distance: 75x at `k = 10` and 100,000 fingerprints), or when the fingerprints are **wider than 64 bits** (split a 128- or 256-bit code into 64-bit words and query on one, verifying the rest, or scan). At wide distances weigh what that memory buys: on an Apple M4 the index was about 4–5x as fast as the scan at `k = 10`, about 2x at 12, and slightly slower at 15 (measured below). For near-duplicate *sets*, see [`MinHashLshIndex`](#minhashlshindextkey-t-thasher); for float vectors, [`HnswIndex`](#hnswindextvalue-tdistance).
 
