@@ -33,7 +33,9 @@ namespace Celerity.Collections;
 /// distance is reported, once, with its true distance. A fingerprint is reported only from the first block it
 /// agrees on, so no result is repeated and no seen-set is kept. Each bucket stores the fingerprints inline, so a
 /// query reads contiguous memory and touches the entries themselves only for the fingerprints it reports. Adding
-/// and removing are <c>O(k + 1)</c> amortized however many entries share a block's bits.
+/// is <c>O(k + 1)</c> amortized however many entries share a block's bits. Removing has to find the entry first,
+/// in the smallest of the fingerprint's <c>k + 1</c> buckets, so it costs as much as that bucket holds: the
+/// fingerprint's copies and every other fingerprint that shares that block's bits (see <see cref="Remove"/>).
 /// </para>
 /// <para>
 /// <b>What it costs.</b> Every fingerprint is stored once per block, so memory grows with
@@ -43,9 +45,13 @@ namespace Celerity.Collections;
 /// And blocks narrow as <c>k</c> grows: a block of <c>w</c> bits has at most <c>2^w</c> values, so for uniformly
 /// random fingerprints each value is shared by about <c>Count / 2^w</c> others, and every one of those is a
 /// candidate the query checks. At <c>k = 3</c> (16-bit blocks) that is about 60 candidates a query even at a
-/// million fingerprints; past <c>k ≈ 10</c> (5-bit blocks) the candidates approach the whole collection, and the
-/// linear scan is the better choice. Fingerprints whose bits are far from uniform — a block that is constant
-/// across the collection — inflate the candidates the same way; correctness is unaffected.
+/// million fingerprints. At <c>k = 10</c> (nine 6-bit and two 5-bit blocks) a query checks about a fifth of the
+/// collection, and at <see cref="MaxSupportedDistance"/> (4-bit blocks) all of it, as the linear scan does.
+/// Measured against that scan on an Apple M4, the index was about 4 to 5 times as fast at <c>k = 10</c>, about
+/// twice as fast at 12 and slightly slower at 15, while its memory grows with every block, so past about 10 bits
+/// the scan's far smaller footprint can be worth more than the speed. Fingerprints whose bits are far from
+/// uniform — a block that is constant across the collection — inflate the candidates the same way; correctness
+/// is unaffected.
 /// </para>
 /// <para>
 /// <b>Duplicates.</b> The index is a multimap: the same fingerprint may be added any number of times, with the
@@ -168,10 +174,13 @@ public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulon
     /// <param name="value">The value of the entry to remove.</param>
     /// <returns><c>true</c> if an entry was removed; <c>false</c> if no entry matched both.</returns>
     /// <remarks>
-    /// Finding the entry scans the smallest of the fingerprint's <see cref="MaxDistance"/> <c>+ 1</c> buckets,
-    /// which holds every stored copy of the fingerprint, so a removal costs about as much as the fingerprint has
-    /// copies. When several entries match, which one is removed is unspecified; they are indistinguishable.
-    /// Removal moves the most recently stored entry into the freed position, which is why enumeration order is
+    /// Finding the entry scans the smallest of the fingerprint's <see cref="MaxDistance"/> <c>+ 1</c> buckets, so
+    /// a removal costs as much as that bucket holds: every stored copy of the fingerprint, and every other
+    /// fingerprint that shares that block's bits. For uniformly random fingerprints with <c>w</c>-bit blocks that
+    /// is about <c>Count / 2^w</c> others, and on skewed data it can be most of the index. With many copies of one
+    /// fingerprint each removal scans them, so removing all <c>c</c> of them can take <c>O(c²)</c>. When several
+    /// entries match, which one is removed is unspecified; they are indistinguishable. Removal moves the entry in
+    /// the last position, the last one enumerated, into the freed position, which is why enumeration order is
     /// unspecified.
     /// </remarks>
     public bool Remove(ulong fingerprint, TValue value)
