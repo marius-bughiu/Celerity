@@ -20,14 +20,14 @@ using Celerity.Hashing;
 // warm one. The warm set is min(Capacity, ItemCount) keys, as in LruCacheBenchmark, so at ItemCount 1,000
 // the first 24 Puts fill free slots and the other 976 evict; both sides run the same sequence. GetMissing
 // probes the next ItemCount keys of a pool of 2^20 distinct keys that are never inserted, from a cursor
-// that wraps, so its order repeats only every million probes: a replayed 1,000-key batch is learned by the
-// branch predictor and measured as a tie. Each arm has its own cursor over the same pool. Refresh overwrites
-// resident keys, the write a session or token cache makes on every renewal; it is where the hand-roll's
-// queue grows. Expire starts each iteration from an empty cache on a manual clock that advances one tick per
-// write, with a time-to-live of half the capacity (512 ticks), so the cache never fills: the first 512 writes
-// only fill it, and each later write expires exactly one older entry instead of evicting (488 of the 1,000
-// writes at ItemCount 1,000, 99,488 of 100,000). The baseline is named `Dictionary_*` so the dashboard
-// classifies it as the BCL reference.
+// that wraps, so its order repeats only about every million probes: on an Apple M4 the branch predictor
+// learned a replayed 1,000-key batch, which measured as a tie. Each arm has its own cursor over the same
+// pool. Refresh overwrites resident keys, the write a session or token cache makes on every renewal; it is
+// where the hand-roll's queue grows. Expire starts each iteration from an empty cache on a manual clock that
+// advances one tick per write, with a time-to-live of half the capacity (512 ticks), so the cache never
+// fills: the first 512 writes only fill it, and each later write expires exactly one older entry instead of
+// evicting (488 of the 1,000 writes at ItemCount 1,000, 99,488 of 100,000). The baseline is named
+// `Dictionary_*` so the dashboard classifies it as the BCL reference.
 [MemoryDiagnoser]
 [CategoriesColumn]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
