@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Added
 
-- **`HammingIndex<TValue>`** finds every stored 64-bit fingerprint (SimHash, perceptual image hashes) within a Hamming distance of a query, exactly, without comparing against each one: the bits are split into `k + 1` blocks, and a match must agree on one. It is a mutable multimap, and every query but `GetWithin` allocates nothing. On an Apple M4 at 100,000 fingerprints, counting matches within 3 bits was about 2,300x faster than a `PopCount` scan, and within 7 bits 32x faster; the price is 22x the scan's memory and an `Add` that is about 400x slower than a copy into an array. The lead narrows as the distance widens, to about level with the scan at 15 bits, the widest supported. Ships with tests, a CsCheck property, a fuzz target, benchmarks, dashboard cards, an AOT check and docs. Closes #714.
+- **`HammingIndex<TValue>`** finds every stored 64-bit fingerprint (SimHash, perceptual image hashes) within a Hamming distance of a query, exactly, without comparing against each one: the bits are split into `k + 1` blocks, and a match must agree on one. It is a mutable multimap, and every query but `GetWithin` allocates nothing. On an Apple M4 at 100,000 fingerprints, counting matches within 3 bits was about 2,300x faster than a `PopCount` scan, and within 7 bits 32x faster; the price is 22x the scan's memory and an `Add` that is about 400x slower than a copy into an array. The lead narrows as the distance widens: at 15 bits, the widest supported, the scan is slightly faster. Ships with tests, a CsCheck property, a fuzz target, benchmarks, dashboard cards, an AOT check and docs. Closes #714.
 
 ### Fixed
 
