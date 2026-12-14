@@ -11214,7 +11214,7 @@ Do not reach for it when **memory is the constraint** (22x a flat array at `k = 
 
 ### The documented BCL-beating workload
 
-Against the scan a caller writes — a flat `ulong[]` and one `BitOperations.PopCount(stored ^ query)` per fingerprint — with uniformly random fingerprints and 100 queries per invocation, half near-duplicates of a stored fingerprint (1 to 3 bits flipped) and half fresh. Each invocation takes the next 100 of a pool of 1,000,000 queries, which measured the same as a stream that never repeats; a first pool of 16,000 repeated often enough for the branch predictor to learn it, and overstated the index's lead about 2x at 1,000 fingerprints. Apple M4, BenchmarkDotNet:
+Against the scan a caller writes — a flat `ulong[]` and one `BitOperations.PopCount(stored ^ query)` per fingerprint — with uniformly random fingerprints and 100 queries per invocation, half near-duplicates of a stored fingerprint (1 to 3 bits flipped) and half fresh. Each invocation takes the next 100 of a pool of 1,000,000 queries, which timed within 2% of a stream that never repeats; a first pool of 16,000 repeated often enough for the branch predictor to learn it, and overstated the index's lead about 2x at 1,000 fingerprints. Apple M4, BenchmarkDotNet:
 
 | Fingerprints | Distance (blocks) | `PopCount` scan | `HammingIndex` | |
 | --- | --- | --- | --- | --- |
