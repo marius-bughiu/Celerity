@@ -11,6 +11,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 ### Fixed
 
 - `BTreeSet` and `BTreeDictionary`: a comparer that threw during `Remove` could lose the removed element, duplicate its neighbour and leave `Count` one too high, even if it throws for only one pair of values. Once the element is found, `Remove` no longer calls the comparer. A throw while still searching now leaves the contents unchanged and invalidates live enumerators if the tree was rebalanced. Closes #716.
+- `SpatialGrid` and `KdTree` radius queries (`ContainsWithin`, `CountWithin`, `CopyWithin`, `GetWithin`) could drop a point that sits on the circle's edge to within the last bit, even though `TryFindNearest` with the same distance found it. The two inclusive members now agree on every input. Closes #710.
 
 ## [4.3.0] - 2026-12-13
 
