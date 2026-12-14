@@ -7,6 +7,15 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 ### Added
 
 - **`IpPrefixTable<TValue>`** maps IP prefixes (`IPNetwork`, IPv4 and IPv6 in one table) to values and answers longest-prefix match: the value of the most specific prefix covering an address, for routing tables, GeoIP lookup and allow/block lists with exceptions. .NET tests one prefix at a time with `IPNetwork.Contains`. On an Apple M4 at 100,000 prefixes it looked up IPv4 addresses 6.8x and IPv6 7.1x faster than one `Dictionary` per prefix length; it is build-once, and its IPv4 memory is below that hand-roll's for clustered prefixes but 1.5x above it for uniformly scattered ones (2.2x at 1,000 prefixes). Ships with tests, a benchmark, dashboard cards, a fuzz target, an AOT check and docs. Closes #701.
+
+### Fixed
+
+- `BTreeSet` and `BTreeDictionary`: a comparer that threw during `Remove` could lose the removed element, duplicate its neighbour and leave `Count` one too high, even if it throws for only one pair of values. Once the element is found, `Remove` no longer calls the comparer. A throw while still searching now leaves the contents unchanged and invalidates live enumerators if the tree was rebalanced. Closes #716.
+
+## [4.3.0] - 2026-12-13
+
+### Added
+
 - **`DynamicWeightedSampler`** (in `Celerity.Statistics`) draws at random in proportion to weights that change between draws: `O(log n)` to reassign a weight and `O(log n)` a draw, where `AliasTable` must rebuild in `O(n)`. The total never drifts however many updates are made, and a zero weight is never drawn. With an update before every draw it was 11.5x faster than the better hand-roll at 10,000 outcomes on an Apple M4, and 1.27x slower than a linear walk at 100. Closes #695.
 - **`StreamVByte`** (in `Celerity.Primitives`), a SIMD bulk codec for spans of `uint` in the Stream VByte format, with delta coding for sorted data. The BCL has no bulk integer codec; on an Apple M4 it decoded mixed-width values 26–36x faster than a `VarInt` (LEB128) loop and encoded them 8x faster, at a smaller size on those inputs. Truncated input throws before anything is written. Ships with tests, a CsCheck property, a fuzz target, a benchmark, dashboard cards, an AOT check and docs. Closes #692.
 - **`InvertibleBloomFilter`** finds which 64-bit keys two remote sets differ by without either side sending its set: each side builds a table sized for the difference, one sends it (a compact wire format, about 30 bytes a differing key plus a fixed ~660), and subtract-then-decode lists both one-sided differences or reports that the table was too small. Two 100,000-key sets differing by 100 keys reconcile from a 3.7 KB filter instead of an 800 KB key list. On an Apple M4, reconciling two 100,000-key sets differing by 1,000 was 3.1x faster than building a `HashSet<ulong>` and calling `SymmetricExceptWith`, though one side's build is 2.1x slower at 1,000 keys. Closes #690.
@@ -955,7 +964,8 @@ First successful 1.1.x publish. Tags `v1.1.0` and `v1.1.1` exist on the reposito
 
 Initial public versions, including `CelerityDictionary<TKey, TValue, THasher>`, `IntDictionary<TValue>`, the `Int32WangNaiveHasher`, `Int64Murmur3Hasher`, and `StringFnV1AHasher` hash providers, and the BenchmarkDotNet benchmark suite comparing `CelerityDictionary` against the BCL `Dictionary<int, int>`. See the git history under tags `v0.1.*` for specifics.
 
-[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.3.0
 [4.2.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.2.0
 [4.1.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.1.0
 [4.0.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.0.0

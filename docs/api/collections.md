@@ -3664,8 +3664,9 @@ functions costs arithmetic, not more `Hash()` calls.
 > [`IHashProvider64<T>`](hashing.md#ihashprovider64t), and otherwise from widening its 32-bit
 > code. Widening spreads the code over the 64-bit range but creates no entropy: the reachable
 > space stays 2<sup>32</sup>, which puts a floor of roughly `n / 2^32` under the realized
-> false-positive rate no matter how many bits you allocate — about 0.12% at 10<sup>7</sup>
-> elements and 1.2% at 10<sup>8</sup>. Past ~10<sup>8</sup> elements, use a 64-bit hasher.
+> false-positive rate no matter how many bits you allocate — about 0.02% at a million
+> elements and 0.23% at ten million. From about a million elements, use a 64-bit hasher such
+> as `StringXxHash3Hasher` or `Int64WangHasher`.
 
 ### Constructors
 
@@ -3797,8 +3798,9 @@ buckets (≈ two cache lines) regardless of fill.
 > [`IHashProvider64<T>`](hashing.md#ihashprovider64t), and otherwise from widening its 32-bit
 > code. Widening spreads the code over the 64-bit range but creates no entropy: the reachable
 > space stays 2<sup>32</sup>, which puts a floor of roughly `n / 2^32` under the realized
-> false-positive rate no matter how many bits you allocate — about 0.12% at 10<sup>7</sup>
-> elements and 1.2% at 10<sup>8</sup>. Past ~10<sup>8</sup> elements, use a 64-bit hasher.
+> false-positive rate no matter how many bits you allocate — about 0.02% at a million
+> elements and 0.23% at ten million. From about a million elements, use a 64-bit hasher such
+> as `StringXxHash3Hasher` or `Int64WangHasher`.
 
 ### Cuckoo vs. Bloom
 
