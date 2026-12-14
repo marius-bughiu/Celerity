@@ -11335,7 +11335,7 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
 
 A **build-once map from IP prefixes to values** that answers **longest-prefix match**: given an address, the value of the most specific stored prefix that covers it. IPv4 and IPv6 prefixes share one table, each family in its own trie. It is the lookup behind a routing table, a GeoIP or ASN database, an allow or block list with exceptions (`10.0.0.0/8` blocked, `10.1.2.0/24` allowed), and per-network rate limits or tenant settings.
 
-.NET can test one prefix at a time with `IPNetwork.Contains` and has nothing that answers over many. Neither does the rest of this library: [`IntervalTree`](#intervaltreetkey-tvalue-tcomparer) returns *every* covering range and leaves picking the narrowest to the caller, [`RangeMap`](#rangemaptkey-tvalue-tcomparer) and [`FrozenSortedMap`](#frozensortedmaptkey-tvalue) need nested prefixes flattened into disjoint ranges by hand, and [`Trie`](#trietvalue) is `string`-keyed. The usual hand-roll is one `Dictionary` per prefix length, probed from the longest length present down to the shortest with the address masked each time, which is up to one hash probe for every distinct length in the table (twenty-five in a realistic IPv4 table).
+.NET can test one prefix at a time with `IPNetwork.Contains` and has nothing that answers over many. Nor does the rest of this library directly: [`IntervalTree`](#intervaltreetkey-tvalue-tcomparer) returns *every* covering range and leaves picking the narrowest to the caller; [`RangeMap`](#rangemaptkey-tvalue-tcomparer) gives the longest match's value once the prefixes are assigned to it shortest first (each assignment overwrites the part of a shorter prefix it covers), but by an `O(log n)` descent, without saying which prefix matched, and with no `UInt128` half-open end for an IPv6 prefix that reaches the top of the address space; [`FrozenSortedMap`](#frozensortedmaptkey-tvalue) needs nested prefixes flattened into disjoint ranges by hand; and [`Trie`](#trietvalue) is `string`-keyed. The usual hand-roll is one `Dictionary` per prefix length, probed from the longest length present down to the shortest with the address masked each time, which is up to one hash probe for every distinct length in the table (twenty-five in a realistic IPv4 table).
 
 ### How it works
 
@@ -11345,7 +11345,7 @@ The prefixes themselves are kept sorted beside the trie, as packed numbers, for 
 
 ### What it wins, and what it does not
 
-Measured against the per-length `Dictionary` hand-roll (pre-sized, probing only the lengths present, longest first) on an Apple M4 / .NET 10, BenchmarkDotNet short job. The tables hold four IPv4 prefixes to each IPv6 one; IPv4 lengths follow a BGP-like mix (about 60% `/24`), clustered about twenty to a `/16`, and IPv6 prefixes are mostly `/32` to `/48`. Half the queries fall inside a stored prefix.
+Measured against the per-length `Dictionary` hand-roll (each dictionary pre-sized to its length's count, probing only the lengths present, longest first) on an Apple M4 / .NET 10, BenchmarkDotNet short job. The tables hold four IPv4 prefixes to each IPv6 one, so the 100,000-prefix table is 80,000 IPv4 and 20,000 IPv6. IPv4 lengths follow a BGP-like mix (about 60% `/24`), with the prefixes of `/16` and longer clustered about twenty to a `/16`, and IPv6 prefixes are mostly `/32` to `/48`: at 100,000 prefixes that is 25 distinct IPv4 lengths and 18 IPv6 ones. Half the queries are drawn inside a stored prefix and half uniformly at random. About half the IPv6 queries match, at both sizes. At 100,000 prefixes, though, the 1,500 or so unclustered `/8`–`/15` prefixes cover 81% of the IPv4 space, so 91% of the IPv4 queries match (51% at 1,000).
 
 | | 1,000 prefixes | 100,000 prefixes |
 | --- | --- | --- |
@@ -11353,9 +11353,24 @@ Measured against the per-length `Dictionary` hand-roll (pre-sized, probing only 
 | IPv6 lookup (`TryGetLongestPrefixV6`) | **6.7x faster** | **7.1x faster** |
 | Build | 6.0x slower | 7.9x slower |
 
-A lookup is a few dependent node reads however many lengths the table holds, where the hand-roll pays a hash probe for each length it tries before the one that matches.
+A lookup is at most six dependent node reads on IPv4 (22 on IPv6) however many lengths the table holds, where the hand-roll pays a hash probe for each length it tries before the one that matches: on these query streams about 17 probes an IPv4 query at 100,000 prefixes (12 at 1,000) and 13 an IPv6 one.
 
-Lookup speed holds on any prefix layout; memory does not. The trie spends a 24-byte node wherever a prefix ends deeper than its neighbours share, so a table is compact when prefixes cluster inside allocated blocks, as real tables do (about twenty to a `/16` at full-table density): there it measured 25 bytes a prefix at 100,000 IPv4 prefixes, against 28 for the dictionaries. Prefixes scattered uniformly at random over the address space are the worst case, 43 bytes a prefix against 29, **1.5x the dictionaries' footprint**, and 2.2x at 1,000, where the top levels' nodes are shared by few prefixes. (The dictionaries' figure counts their entry and bucket arrays. All these memory figures are for IPv4 tables; IPv6 memory was not measured separately.) Building costs a sort and one pass over the nodes, 6–8x the dictionaries' build, and the lookups pay it back quickly: after about 550 lookups at 1,000 prefixes and 60,000 at 100,000, fewer than one a prefix.
+So the lookup win depends on how many distinct lengths the table holds, not on whether the prefixes cluster or scatter. Separate Stopwatch timings on the same M4, each over 100,000 prefixes of one family, show it. On IPv4 the table was 7.7–7.8x the hand-roll with the benchmark's length mix clustered and 6.9–7.0x with it scattered uniformly, but 1.8–1.9x with six lengths. **With one to three distinct lengths, one `Dictionary` per length is faster**: by 1.2–2.4x on IPv4 (a list of `/32` hosts with some `/24` and `/16` entries, or per-`/24` limits) and 1.3–4.6x on IPv6 (per-`/64` limits, `/128` hosts). At 1,000 prefixes three lengths come out about even, and one length still favours the dictionaries.
+
+Memory is the other cost. Measured as retained bytes (the GC's live heap before and after building, each case in a fresh process, cross-checked by walking every object the structure holds) against the same pre-sized dictionaries, at 100,000 prefixes:
+
+| Layout | Table, bytes a prefix | Dictionaries, bytes a prefix | Table ÷ dictionaries |
+| --- | --- | --- | --- |
+| The benchmark's mixed table (80% clustered IPv4, 20% IPv6) | 33.9 | 29.2 | 1.16x |
+| IPv4 only, the benchmark's lengths clustered about twenty to a `/16` | 25.1 | 21.6 | 1.16x |
+| IPv6 only, the benchmark's generator | 68.2 | 57.1 | 1.19x |
+| IPv4 only, the benchmark's lengths scattered uniformly at random | 42.8 | 21.7 | 1.97x |
+| IPv4 `/32` host routes, uniformly random | 98.4 | 21.9 | 4.5x |
+| IPv6 `/128` host routes, uniformly random | 555 | 56.6 | 9.8x |
+
+The trie spends a 24-byte node wherever a prefix ends deeper than its neighbours share, so it comes closest to the dictionaries when prefixes cluster inside allocated blocks, as real tables do, and is furthest from them on host routes, where each prefix pays for its own chain of nodes. At 1,000 prefixes the hand-roll as the benchmark builds it holds a dictionary for each of the 162 possible lengths, used or not, about 13 KB of fixed overhead, so there the table is the smaller: 35.8 bytes a prefix against 46.4 on the mixed table (0.77x), though 1.12x the dictionaries' entry and bucket arrays alone.
+
+Building costs a sort and one pass over the nodes, 6–8x the dictionaries' build, and the lookups pay it back quickly: after about 550 lookups at 1,000 prefixes and 60,000 at 100,000, fewer than one a prefix.
 
 ### API
 
@@ -11378,7 +11393,8 @@ Lookup speed holds on any prefix layout; memory does not. The trie spends a 24-b
 - **Families are separate.** An address matches only prefixes of its own family. An IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) is IPv6 here, although `IPNetwork.Contains` on .NET 10 matches one against IPv4 networks too; call `IPAddress.MapToIPv4()` first to match it against IPv4 prefixes.
 - **Scope ids are ignored**, on the addresses looked up and on the stored prefixes alike. `fe80::%2/64` and `fe80::%3/64`, which `IPNetwork.Equals` tells apart, are one key here: a source holding both throws as a duplicate, and the prefixes the table hands back carry no scope id.
 - **Build once.** There is no mutating member. A routing, GeoIP or blocklist update builds a new table and swaps the reference, which is how such tables are used. An instance holds no state a lookup can change, so it is safe to share across threads.
-- **Memory depends on layout.** See above: compact for clustered prefixes, 1.5x a per-length dictionary hand-roll at 100,000 and 2.2x at 1,000 for prefixes scattered uniformly at random. These figures are for IPv4; IPv6 memory was not measured separately.
+- **Few distinct lengths favour the dictionaries.** With one to three prefix lengths (a `/32` blocklist, per-`/24` or per-`/64` limits), one `Dictionary` per length looks up faster than this table. See above.
+- **Memory is above a pre-sized per-length dictionary hand-roll** on every layout measured at 100,000 prefixes: 1.16–1.19x for clustered IPv4, IPv6 and the benchmark's mix, about 2x for IPv4 scattered uniformly at random, 4.5x for IPv4 `/32` host routes and 9.8x for IPv6 `/128` ones. See above.
 
 ### Usage example
 

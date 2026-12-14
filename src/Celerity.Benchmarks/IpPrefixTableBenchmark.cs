@@ -12,10 +12,15 @@ using Celerity.Collections;
 // The tables are shaped like real routing tables rather than uniform noise. IPv4 lengths follow a BGP-like mix
 // (about 60% /24, the rest spread over /8–/23, a few /25–/32), and prefixes of /16 and longer are clustered about
 // twenty to a /16 block, roughly a full Internet table's density. IPv6 prefixes are mostly /32–/48 (a few host
-// routes) drawn around one base for every fifty prefixes. Uniformly scattered prefixes are the trie's worst case
-// for memory (1.5x the dictionaries' footprint at 100,000), and the docs say so; lookup speed holds on both.
+// routes) drawn around one base for every fifty prefixes. At 100,000 prefixes that is 25 distinct IPv4 lengths and
+// 18 IPv6 ones, and the dictionaries pay a probe for each length they try: the trie's lookup win holds whether the
+// prefixes cluster or scatter, but with only one to three distinct lengths the dictionaries are faster. Retained
+// memory is measured outside this benchmark, and the docs publish it: at 100,000 prefixes the table holds about
+// 1.16x these pre-sized dictionaries on this mix, about 2x for uniformly scattered IPv4 and 4.5–9.8x for host routes.
 //
-//   LookupV4 / LookupV6 — longest-prefix match, half the addresses inside a stored prefix and half random.
+//   LookupV4 / LookupV6 — longest-prefix match, half the addresses drawn inside a stored prefix and half at
+//                         random. At 100,000 the unclustered /8–/15 prefixes cover 81% of the IPv4 space, so 91%
+//                         of the IPv4 queries match (51% at 1,000); about half the IPv6 queries match.
 //   Build               — building the table from an array of (IPNetwork, value) pairs, against building the
 //                         per-length dictionaries (pre-sized) from the same pairs.
 //

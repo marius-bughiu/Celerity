@@ -9,8 +9,8 @@ namespace Celerity.Collections;
 
 /// <summary>
 /// A <b>build-once, immutable</b> map from IP prefixes (<see cref="IPNetwork"/>, IPv4 and IPv6 in one table) to
-/// values that answers <b>longest-prefix match</b>: the most specific stored prefix covering an address, in a
-/// handful of node reads whatever the number of prefixes.
+/// values that answers <b>longest-prefix match</b>: the most specific stored prefix covering an address, in at
+/// most six node reads for an IPv4 address (22 for IPv6) however many prefixes the table holds.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,19 +20,21 @@ namespace Celerity.Collections;
 /// time with <see cref="IPNetwork.Contains"/> and has nothing that answers over many. The usual hand-roll is
 /// one <see cref="Dictionary{TKey, TValue}"/> per prefix length, probed from the longest length present down
 /// to the shortest with the address masked each time: a table with twenty distinct lengths costs up to twenty
-/// hash probes a lookup, each a likely cache miss once the table is large.
+/// hash probes a lookup, each a likely cache miss once the table is large. Those probes are what this type
+/// saves, so its lead depends on how many distinct lengths a table holds: with only one to three, the hand-roll
+/// needs at most three probes and is the faster of the two.
 /// </para>
 /// <para>
 /// <b>Layout.</b> This is the compressed trie of Asai &amp; Ohara's <i>Poptrie</i> (SIGCOMM 2015). Each node
 /// consumes six bits of the address, so an IPv4 lookup reads at most six nodes. A lookup descends as deep as
 /// the longest stored prefix along the address's path, whatever length it finally matches: where no stored
-/// prefix on that path is longer than <c>/24</c>, it reads at most four. A node is two 64-bit bitmaps and two base indices (24 bytes): one bitmap marks which
-/// of the 64 slots descend to a child, the other where a run of equal answers starts, and a population count
-/// over either turns a slot into an index into the node's contiguous children or answers. Every slot that does
-/// not descend already holds the longest match for its range (the shorter prefixes are pushed down at build),
-/// so a lookup stops at the first slot without a child and never backtracks. IPv6 uses the same nodes, at most
-/// 22 deep; where the longest prefix on an address's path is <c>/32</c> to <c>/64</c>, it stops within six to
-/// eleven.
+/// prefix on that path is longer than <c>/24</c>, it reads at most four. A node is two 64-bit bitmaps and two
+/// base indices (24 bytes): one bitmap marks which of the 64 slots descend to a child, the other where a run of
+/// equal answers starts, and a population count over either turns a slot into an index into the node's
+/// contiguous children or answers. Every slot that does not descend already holds the longest match for its
+/// range (the shorter prefixes are pushed down at build), so a lookup stops at the first slot without a child
+/// and never backtracks. IPv6 uses the same nodes, at most 22 deep; where the longest prefix on an address's
+/// path is <c>/32</c> to <c>/64</c>, it stops within six to eleven.
 /// </para>
 /// <para>
 /// <b>Build once, query many.</b> There is no mutating member, which matches how these tables are used: a
