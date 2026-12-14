@@ -16,25 +16,34 @@ using Celerity.Collections;
 // searches nothing. Both arms produce a complete order, so the comparison includes the Kahn pass the type never
 // needs.
 //
-// Both streams are ItemCount * 4 edges whose non-rejected edges join random vertex pairs oriented by a hidden
-// random ranking, so the vertex ids say nothing about the order. They differ in how the rest are made, and that
+// Both streams are ItemCount * 4 edges. Nine in ten join a random vertex pair oriented by a hidden random
+// ranking, so the vertex ids say nothing about the order. The streams differ in the other tenth, and that
 // difference decides the result, because the hand-roll's cost is the size of what a new edge's target reaches:
 //
 // AddEdges is the stream #712's kill criterion specified: exactly 10% of the edges close a cycle, so every
 // accepted edge agrees with the ranking. Each cycle-closing edge is drawn by walking 1 to 8 steps along edges
 // already in the stream and pointing the last vertex back at the first. A DAG whose edges all agree with one
 // ranking is shallow — each step lands higher in the ranking, where vertices have fewer edges left to take —
-// so reachable sets stay small and both arms are cheap. Setup asserts both arms accept exactly the other 90%.
+// so reachable sets stay small: the hand-roll's check visits about 8 vertices per accepted edge at 1,000
+// vertices and 10 at 10,000. Setup asserts both arms accept exactly the other 90%.
 //
-// AddEdgesReversed reverses 10% of the edges against the ranking instead. A reversed edge is rejected when a
-// path already runs the other way, and kept as a back edge when none does (about 3% of the stream here). Those
-// back edges let a search climb the ranking and come back down, so reachable sets span most of the graph and
-// the hand-roll's check costs O(V) per edge. This was the stream of the prototype that motivated #712.
+// AddEdgesReversed instead reverses each edge against the ranking with probability 10%. About a fifth of the
+// reversed edges already have a path running the other way and are rejected; the rest, about 8% of the
+// stream, stay as back edges. Those let a search climb the ranking and come back down, so another 5% of the
+// stream, edges that agree with the ranking, close a cycle through a back edge and are rejected too (about 7%
+// in all), and what a new edge's target reaches grows to a fixed share of the graph: the hand-roll's check
+// visits about 8% of the vertices per accepted edge, and about 19% in the last quarter of the stream, so it
+// costs O(V) per edge. This was the stream of the prototype that motivated #712.
 //
 // Sizes are 1,000 and 10,000 vertices rather than the suite's usual 100,000: on AddEdgesReversed the hand-roll
-// is O(V) per insertion, so at 100,000 vertices one invocation of it runs for minutes. Every invocation replays
-// the same stream; one invocation is tens of thousands of insertions with data-dependent searches, far past
-// what a branch predictor holds.
+// is O(V) per insertion, so an invocation of it at 100,000 vertices would take about a hundred times as long
+// as at 10,000 (ten times the insertions, each searching ten times the vertices).
+//
+// An invocation inserts one whole stream into an empty graph: 4,000 edges at 1,000 vertices, 40,000 at 10,000.
+// A replayed 4,000-edge stream is short enough for the branch predictor to learn, so the invocations rotate
+// through distinct streams built the same way from consecutive seeds, 128 at 1,000 vertices and 13 at 10,000:
+// about 500,000 insertions pass before a stream repeats. Setup checks every stream: both arms accept exactly
+// 90% of each AddEdges stream, and agree on which edges of each reversed stream close a cycle.
 [MemoryDiagnoser]
 [CategoriesColumn]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
@@ -46,10 +55,16 @@ public class IncrementalTopologicalOrderBenchmark
 
     private const int ReversedPercent = 10;
 
-    private int[] froms = null!;
-    private int[] tos = null!;
-    private int[] reversedFroms = null!;
-    private int[] reversedTos = null!;
+    // Insertions that pass before an invocation replays a stream: 128 streams at 1,000 vertices, 13 at 10,000.
+    private const int InsertionsBeforeRepeat = 512_000;
+
+    private const int FirstSeed = 42;
+
+    private int[][] froms = null!;
+    private int[][] tos = null!;
+    private int[][] reversedFroms = null!;
+    private int[][] reversedTos = null!;
+    private int next;
     private int sink;
 
     [Params(1000, 10_000)]
@@ -58,13 +73,36 @@ public class IncrementalTopologicalOrderBenchmark
     [GlobalSetup]
     public void Setup()
     {
-        var rand = new Random(42);
-        int[] rankToVertex = new int[ItemCount];
-        for (int i = 0; i < ItemCount; i++)
+        int edgeCount = ItemCount * AverageOutDegree;
+        int expected = edgeCount - edgeCount * CycleClosingPercent / 100;
+        int streamCount = (InsertionsBeforeRepeat + edgeCount - 1) / edgeCount;
+        froms = new int[streamCount][];
+        tos = new int[streamCount][];
+        reversedFroms = new int[streamCount][];
+        reversedTos = new int[streamCount][];
+        for (int s = 0; s < streamCount; s++)
+        {
+            BuildStreams(ItemCount, FirstSeed + s, out froms[s], out tos[s], out reversedFroms[s], out reversedTos[s]);
+
+            if (HandRoll(froms[s], tos[s]) != expected || Incremental(froms[s], tos[s]) != expected)
+                throw new InvalidOperationException($"Stream {s}'s cycle-closing share is not what it was built to be.");
+
+            if (HandRoll(reversedFroms[s], reversedTos[s]) != Incremental(reversedFroms[s], reversedTos[s]))
+                throw new InvalidOperationException($"The two arms disagreed on which edges of reversed stream {s} close a cycle.");
+        }
+    }
+
+    // One AddEdges stream and one AddEdgesReversed stream, both oriented by the same hidden ranking, from one seed.
+    private static void BuildStreams(
+        int itemCount, int seed, out int[] froms, out int[] tos, out int[] reversedFroms, out int[] reversedTos)
+    {
+        var rand = new Random(seed);
+        int[] rankToVertex = new int[itemCount];
+        for (int i = 0; i < itemCount; i++)
             rankToVertex[i] = i;
         rand.Shuffle(rankToVertex);
 
-        int edgeCount = ItemCount * AverageOutDegree;
+        int edgeCount = itemCount * AverageOutDegree;
         int cycleClosing = edgeCount * CycleClosingPercent / 100;
         froms = new int[edgeCount];
         tos = new int[edgeCount];
@@ -81,8 +119,8 @@ public class IncrementalTopologicalOrderBenchmark
             }
         }
 
-        var successors = new List<int>[ItemCount];
-        for (int v = 0; v < ItemCount; v++)
+        var successors = new List<int>[itemCount];
+        for (int v = 0; v < itemCount; v++)
             successors[v] = [];
 
         for (int i = 0; i < edgeCount; i++)
@@ -106,8 +144,8 @@ public class IncrementalTopologicalOrderBenchmark
                 continue;
             }
 
-            int a = rand.Next(ItemCount);
-            int b = rand.Next(ItemCount - 1);
+            int a = rand.Next(itemCount);
+            int b = rand.Next(itemCount - 1);
             if (b >= a)
                 b++;
             if (a > b)
@@ -119,16 +157,12 @@ public class IncrementalTopologicalOrderBenchmark
                 successors[froms[i]].Add(tos[i]);
         }
 
-        int expected = edgeCount - cycleClosing;
-        if (List_AddEdges() != expected || IncrementalTopologicalOrder_AddEdges() != expected)
-            throw new InvalidOperationException("The stream's cycle-closing share is not what it was built to be.");
-
         reversedFroms = new int[edgeCount];
         reversedTos = new int[edgeCount];
         for (int i = 0; i < edgeCount; i++)
         {
-            int a = rand.Next(ItemCount);
-            int b = rand.Next(ItemCount - 1);
+            int a = rand.Next(itemCount);
+            int b = rand.Next(itemCount - 1);
             if (b >= a)
                 b++;
             if (a > b)
@@ -138,29 +172,51 @@ public class IncrementalTopologicalOrderBenchmark
             reversedFroms[i] = rankToVertex[reversed ? b : a];
             reversedTos[i] = rankToVertex[reversed ? a : b];
         }
+    }
 
-        if (List_AddEdgesReversed() != IncrementalTopologicalOrder_AddEdgesReversed())
-            throw new InvalidOperationException("The two arms disagreed on which reversed edges close a cycle.");
+    // The stream this invocation inserts. Each benchmark case runs in its own process, so every arm starts from
+    // stream 0 and takes the streams in the same order.
+    private int NextStream()
+    {
+        int s = next;
+        next = s + 1 == froms.Length ? 0 : s + 1;
+        return s;
     }
 
     [Benchmark(Baseline = true)]
     [BenchmarkCategory("AddEdges")]
-    public int List_AddEdges() => HandRoll(froms, tos);
+    public int List_AddEdges()
+    {
+        int s = NextStream();
+        return HandRoll(froms[s], tos[s]);
+    }
 
     [Benchmark]
     [BenchmarkCategory("AddEdges")]
-    public int IncrementalTopologicalOrder_AddEdges() => Incremental(froms, tos);
+    public int IncrementalTopologicalOrder_AddEdges()
+    {
+        int s = NextStream();
+        return Incremental(froms[s], tos[s]);
+    }
 
     [Benchmark(Baseline = true)]
     [BenchmarkCategory("AddEdgesReversed")]
-    public int List_AddEdgesReversed() => HandRoll(reversedFroms, reversedTos);
+    public int List_AddEdgesReversed()
+    {
+        int s = NextStream();
+        return HandRoll(reversedFroms[s], reversedTos[s]);
+    }
 
     [Benchmark]
     [BenchmarkCategory("AddEdgesReversed")]
-    public int IncrementalTopologicalOrder_AddEdgesReversed() => Incremental(reversedFroms, reversedTos);
+    public int IncrementalTopologicalOrder_AddEdgesReversed()
+    {
+        int s = NextStream();
+        return Incremental(reversedFroms[s], reversedTos[s]);
+    }
 
-    // Both arms of a category run the same stream; each body is far too large to inline, so the one-line arms
-    // cost one call per invocation and nothing per edge.
+    // Each body is far too large to inline, so an arm costs one call and one stream pick per invocation and
+    // nothing per edge.
     private int HandRoll(int[] edgeFroms, int[] edgeTos)
     {
         int n = ItemCount;
