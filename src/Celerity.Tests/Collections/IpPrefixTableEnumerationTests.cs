@@ -6,8 +6,9 @@ namespace Celerity.Tests.Collections;
 
 /// <summary>
 /// Enumeration coverage for <see cref="IpPrefixTable{TValue}"/>: the documented order (IPv4 before IPv6, then by
-/// address, then shorter first), the struct enumerator's states, the non-generic and interface paths, and the
-/// prefixes being materialized once and shared by every later reader.
+/// address, then shorter first), the struct enumerator's states, the non-generic and interface paths, and every
+/// read (<c>Keys</c>, the enumerator, the matched-prefix lookup) handing out its own <see cref="IPNetwork"/> over
+/// a new <see cref="IPAddress"/>, so writing to a returned prefix cannot change the table.
 /// </summary>
 public class IpPrefixTableEnumerationTests
 {

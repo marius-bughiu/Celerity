@@ -63,7 +63,7 @@ public class IpPrefixTableDifferentialTests
             uint address = (uint)random.NextInt64();
             if (i % 2 == 0)
             {
-                // Half the queries land inside a stored prefix.
+                // Half the queries are drawn inside a stored prefix; the rest are random.
                 var (bits, length) = keys[random.Next(keys.Length)];
                 address = bits | (address & ~V4Mask(length));
             }

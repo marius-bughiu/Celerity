@@ -2795,10 +2795,11 @@ internal static class Differential
 
     // IpPrefixTable is immutable, so the randomization is in the build: a mix of IPv4 and IPv6 prefixes of every
     // length, drawn around a few base addresses so they nest, abut and punch holes in each other (where a
-    // leaf-pushed trie loses a shorter prefix or fails to resume it after a longer one). Every lookup overload is
-    // reconciled with a scan of the stored prefixes through IPNetwork.Contains, keeping the longest match, over
-    // each prefix's first and last address, the addresses either side, and random ones; every stored prefix is
-    // then looked up exactly.
+    // leaf-pushed trie loses a shorter prefix or fails to resume it after a longer one). Every lookup overload (the
+    // address with and without the matched prefix, its bytes, and its number through TryGetLongestPrefixV4 or V6
+    // by family) is reconciled with a scan of the stored prefixes through IPNetwork.Contains, keeping the longest
+    // match, over each prefix's first and last address, the addresses either side, and random ones; every stored
+    // prefix is also looked up exactly.
     private static void IpPrefixTableCase(Random rng)
     {
         int bases = rng.Next(1, 10);
@@ -2870,8 +2871,18 @@ internal static class Differential
             bool found = sut.TryGetLongestPrefix(query, out System.Net.IPNetwork match, out int value);
             Check(found == expected >= 0 && (!found || (value == expected && match == stored[expected])),
                 $"IpPrefixTable longest match for {query} was {(found ? match.ToString() : "none")}, expected {(expected >= 0 ? stored[expected].ToString() : "none")}");
-            Check(sut.TryGetLongestPrefix(query.GetAddressBytes(), out int fromBytes) == found && (!found || fromBytes == expected),
+            byte[] raw = query.GetAddressBytes();
+            Check(sut.TryGetLongestPrefix(raw, out int fromBytes) == found && (!found || fromBytes == expected),
                 $"IpPrefixTable byte overload disagreed for {query}");
+            Check(sut.TryGetLongestPrefix(query, out int fromAddress) == found && (!found || fromAddress == expected),
+                $"IpPrefixTable value-only address overload disagreed for {query}");
+
+            int fromNumber;
+            bool numberFound = raw.Length == 4
+                ? sut.TryGetLongestPrefixV4(System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(raw), out fromNumber)
+                : sut.TryGetLongestPrefixV6(System.Buffers.Binary.BinaryPrimitives.ReadUInt128BigEndian(raw), out fromNumber);
+            Check(numberFound == found && (!found || fromNumber == expected),
+                $"IpPrefixTable numeric overload (V{(raw.Length == 4 ? 4 : 6)}) disagreed for {query}");
         }
     }
 

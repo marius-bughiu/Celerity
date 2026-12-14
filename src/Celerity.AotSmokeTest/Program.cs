@@ -3083,8 +3083,8 @@ void Check(bool condition, string message)
 
 // IpPrefixTable — build-once longest-prefix match over IPv4 and IPv6 prefixes in a 64-way compressed trie.
 // Exercise both families, a nested chain with a hole that the shorter prefix must resume after, the host
-// routes in each family's padded last level, every lookup overload (IPAddress, bytes, numeric), the lazily
-// materialized IPNetwork keys, and an exact lookup, so the AOT publish compiles each path.
+// routes in each family's padded last level, every lookup overload (IPAddress, bytes, numeric V4 and V6), the
+// IPNetwork keys rebuilt on each read, and an exact lookup, so the AOT publish compiles each path.
 {
     var prefixTable = new IpPrefixTable<string>(new Dictionary<System.Net.IPNetwork, string>
     {
@@ -3104,6 +3104,8 @@ void Check(bool condition, string message)
     Check(prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("2001:db8::1"), out System.Net.IPNetwork ipMatch, out string? ipDoc)
         && ipDoc == "doc-host" && ipMatch.PrefixLength == 128
         && prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("2001:db8::2").GetAddressBytes(), out string? ipDocNet) && ipDocNet == "doc"
+        && prefixTable.TryGetLongestPrefixV6(new UInt128(0x2001_0DB8_0000_0000, 1), out string? ipDocHostNumeric) && ipDocHostNumeric == "doc-host"
+        && prefixTable.TryGetLongestPrefixV6(new UInt128(0x2001_0DB8_0000_0000, 3), out string? ipDocNumeric) && ipDocNumeric == "doc"
         && !prefixTable.TryGetLongestPrefix(System.Net.IPAddress.Parse("2001:db9::1"), out _), "IpPrefixTable IPv6 longest match");
     Check(prefixTable[System.Net.IPNetwork.Parse("10.0.0.0/8")] == "ten" && !prefixTable.ContainsKey(System.Net.IPNetwork.Parse("10.1.0.0/16"))
         && prefixTable.Keys.First().ToString() == "0.0.0.0/0" && prefixTable.Keys.Last().ToString() == "2001:db8::1/128", "IpPrefixTable exact lookup and order");
