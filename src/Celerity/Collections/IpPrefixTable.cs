@@ -247,8 +247,9 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
     /// </summary>
     /// <remarks>
     /// The table stores its prefixes as packed numbers, so each one read here is a new <see cref="IPNetwork"/>
-    /// over a new <see cref="IPAddress"/>. That costs an allocation a prefix, and it means a caller cannot change
-    /// the table by writing to a returned address (<see cref="IPAddress"/> has a writable
+    /// over a new <see cref="IPAddress"/>. That costs one allocation for an IPv4 prefix and two for an IPv6 one
+    /// (an IPv6 <see cref="IPAddress"/> keeps its address in an array of its own), and it means a caller cannot
+    /// change the table by writing to a returned address (<see cref="IPAddress"/> has a writable
     /// <see cref="IPAddress.ScopeId"/> and an obsolete writable <c>Address</c>).
     /// </remarks>
     public IEnumerable<IPNetwork> Keys
