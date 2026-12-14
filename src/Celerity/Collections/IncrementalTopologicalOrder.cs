@@ -264,7 +264,11 @@ public sealed class IncrementalTopologicalOrder
             // The order already agrees. A present edge can only be one that agrees, so this is the only arm
             // that needs the duplicate check.
             if (!ContainsEdgeCore(from, to))
+            {
+                ReserveEdge(from, to);
                 Link(from, to);
+            }
+
             return true;
         }
 
@@ -274,6 +278,10 @@ public sealed class IncrementalTopologicalOrder
 
         ushort backwardStamp = (ushort)(forwardStamp + 1);
         int backwardCount = SearchBackward(from, lower, backwardStamp);
+
+        // Both adjacency lists get their room before the order changes, and Reorder allocates its buffer before
+        // it writes anything, so an OutOfMemoryException leaves the order and the edge set as they were.
+        ReserveEdge(from, to);
         Reorder(lower, upper, forwardStamp, forwardCount, backwardCount);
         Link(from, to);
         return true;
@@ -331,10 +339,22 @@ public sealed class IncrementalTopologicalOrder
             : _predecessors[to].AsSpan(0, inDegree).Contains(from);
     }
 
+    // Makes room for one more entry in from's successor list and in to's predecessor list. Both growths happen
+    // before Link writes either half, so an OutOfMemoryException cannot leave an edge listed in one direction
+    // only. A growth that succeeds before the other fails only adds capacity, which changes nothing observable.
+    private void ReserveEdge(int from, int to)
+    {
+        if (_successorCount[from] == _successors[from].Length)
+            _successors[from] = Grow(_successors[from]);
+        if (_predecessorCount[to] == _predecessors[to].Length)
+            _predecessors[to] = Grow(_predecessors[to]);
+    }
+
+    // Writes both halves of the edge. Allocates nothing: ReserveEdge has made room in both lists.
     private void Link(int from, int to)
     {
-        Append(ref _successors[from], ref _successorCount[from], to);
-        Append(ref _predecessors[to], ref _predecessorCount[to], from);
+        _successors[from][_successorCount[from]++] = to;
+        _predecessors[to][_predecessorCount[to]++] = from;
         _edgeCount++;
     }
 
@@ -440,6 +460,10 @@ public sealed class IncrementalTopologicalOrder
         int[] vertexAt = _vertexAt;
         int total = forwardCount + backwardCount;
 
+        // The one allocation, made before anything is written.
+        if (_reordered.Length < total)
+            _reordered = new int[Math.Max(total, 2 * _reordered.Length)];
+
         Span<int> forward = _forward.AsSpan(0, forwardCount);
         Span<int> backward = _backward.AsSpan(0, backwardCount);
         if (upper - lower < WindowScanFactor * total)
@@ -465,9 +489,6 @@ public sealed class IncrementalTopologicalOrder
             forward.Sort();
             backward.Sort();
         }
-
-        if (_reordered.Length < total)
-            _reordered = new int[Math.Max(total, 2 * _reordered.Length)];
 
         Span<int> reordered = _reordered.AsSpan(0, total);
         for (int i = 0; i < backward.Length; i++)
@@ -518,24 +539,35 @@ public sealed class IncrementalTopologicalOrder
         return list;
     }
 
-    private static void Append(ref int[] list, ref int count, int value)
-    {
-        if (count == list.Length)
-            list = Grow(list);
-
-        list[count++] = value;
-    }
-
+    // AddVertex decides whether to grow from _position's length alone, so all seven arrays must grow together.
+    // Each is resized into a local and the fields are assigned only once every allocation has succeeded: an
+    // OutOfMemoryException partway leaves all seven at the old capacity, and the next AddVertex retries the
+    // whole growth.
     private void GrowVertexCapacity()
     {
         int capacity = NextVertexCapacity(_position.Length);
-        Array.Resize(ref _successors, capacity);
-        Array.Resize(ref _predecessors, capacity);
-        Array.Resize(ref _successorCount, capacity);
-        Array.Resize(ref _predecessorCount, capacity);
-        Array.Resize(ref _position, capacity);
-        Array.Resize(ref _vertexAt, capacity);
-        Array.Resize(ref _visited, capacity);
+        int[][] successors = _successors;
+        int[][] predecessors = _predecessors;
+        int[] successorCount = _successorCount;
+        int[] predecessorCount = _predecessorCount;
+        int[] position = _position;
+        int[] vertexAt = _vertexAt;
+        ushort[] visited = _visited;
+        Array.Resize(ref successors, capacity);
+        Array.Resize(ref predecessors, capacity);
+        Array.Resize(ref successorCount, capacity);
+        Array.Resize(ref predecessorCount, capacity);
+        Array.Resize(ref position, capacity);
+        Array.Resize(ref vertexAt, capacity);
+        Array.Resize(ref visited, capacity);
+
+        _successors = successors;
+        _predecessors = predecessors;
+        _successorCount = successorCount;
+        _predecessorCount = predecessorCount;
+        _position = position;
+        _vertexAt = vertexAt;
+        _visited = visited;
     }
 
     // The growth ceiling. Doubling stops at Array.MaxLength, and at Array.MaxLength itself there is nowhere
