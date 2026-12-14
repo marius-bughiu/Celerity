@@ -758,10 +758,13 @@ public sealed class KdTree<TValue> : IReadOnlyList<SpatialPoint<TValue>>
             _x = x;
             _y = y;
             _radiusSquared = radius * radius;
-            LowX = x - radius;
-            HighX = x + radius;
-            LowY = y - radius;
-            HighY = y + radius;
+
+            // Widened so the box never excludes a point Contains accepts (issue #710); see CircleBounds.
+            double padded = CircleBounds.PadRadius(radius);
+            LowX = CircleBounds.Low(x, padded);
+            HighX = CircleBounds.High(x, padded);
+            LowY = CircleBounds.Low(y, padded);
+            HighY = CircleBounds.High(y, padded);
         }
 
         public double LowX { get; }
