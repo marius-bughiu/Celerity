@@ -32,19 +32,26 @@ namespace Celerity.Collections;
 /// <b>When it wins and when it does not.</b> The hand-roll's check costs whatever a new edge's target reaches;
 /// this type's costs whatever lies between the endpoints, and nothing at all for an edge that agrees with the
 /// current order. So the lead is set by how far reachability spreads. On a DAG whose edges all agree with one
-/// ranking, reachable sets stay small, both are cheap, and the lead is modest (about 1.2x at 1,000 vertices and
-/// 2.5x at 10,000 with an average out-degree of 4). A few back edges make reachable sets span the graph, the
-/// hand-roll's check becomes <c>O(V)</c> per edge, and the lead grows with size (about 2.8x and 3.6x at the
-/// same sizes). The figures are in <c>docs/api/collections.md</c> and the benchmark dashboard.
+/// ranking, reachable sets stay small, both are cheap, and the lead is about 1.8x at 1,000 vertices and 2.3x at
+/// 10,000 with an average out-degree of 4. Back edges let what a new edge's target reaches grow to a fixed share
+/// of the graph, the hand-roll's check becomes <c>O(V)</c> per edge, and the lead is about 2.2x and 3.5x at the
+/// same sizes. It loses where an edge's target reaches little but its source has many ancestors placed after
+/// the target: a long chain registered after the steps it will feed, with each link then made to precede one
+/// of those steps, ran about 55x slower than the hand-roll at 1,000 vertices and 460x slower at 10,000. All of
+/// these figures are from an Apple M4; they, and how each was measured, are in <c>docs/api/collections.md</c>.
 /// </para>
 /// <para>
 /// <b>What an insertion costs.</b> An edge that agrees with the order costs a scan of the shorter of
 /// <c>from</c>'s successor and <c>to</c>'s predecessor lists. A reordering insertion costs every vertex the two
-/// searches find between the endpoints <i>plus every edge incident to them</i>, including edges that lead out of
-/// the window and are only checked and skipped, so one high-degree vertex inside a narrow window makes it
-/// expensive. Reordering then either sorts the vertices found or walks the window once, whichever is cheaper.
-/// So a long stream of edges that each contradict the current order across most of the graph approaches the
-/// hand-roll's cost.
+/// searches find between the endpoints <i>plus the edges they scan</i> (the forward set's successors and the
+/// backward set's predecessors), including edges that lead out of the window and are only checked and skipped,
+/// so one high-degree vertex inside a narrow window makes it expensive. Reordering then walks the window once
+/// when it is less than eight times wider than the two sets together, and sorts the sets otherwise: a fixed
+/// rule, not a cost comparison. The worst case is worse than the hand-roll's, because the backward search from
+/// <c>from</c> has no counterpart there: an edge whose target reaches little but whose source has many
+/// ancestors inside the window costs a search through all of those ancestors and a reordering of them, while
+/// the hand-roll's check costs only what the target reaches. On the chain above, the whole stream costs the
+/// type <c>O(V²)</c> and the hand-roll <c>O(V)</c>.
 /// </para>
 /// <para>
 /// <b>Vertices are dense <see cref="int"/> ids, and the type is not generic</b>, for the same reason as
@@ -96,9 +103,10 @@ public sealed class IncrementalTopologicalOrder
     private int[] _position;
     private int[] _vertexAt;
 
-    // A stamp per vertex marks the current searches' visits, so nothing is cleared between insertions. Each
-    // reordering insertion takes two consecutive stamps, one per search, so the reordering can tell the two sets
-    // apart from the stamp alone.
+    // A stamp per vertex marks the current searches' visits, so nothing is cleared per insertion; the array is
+    // cleared only when the counter is about to wrap, once every 32,767 reordering insertions. Each reordering
+    // insertion takes two consecutive stamps, one per search, so the reordering can tell the two sets apart from
+    // the stamp alone.
     private ushort[] _visited;
     private ushort _visitStamp;
 
