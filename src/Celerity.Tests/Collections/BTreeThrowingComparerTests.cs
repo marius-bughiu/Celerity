@@ -221,6 +221,51 @@ public class BTreeThrowingComparerTests
         Assert.True(threw > Trials / 20, $"only {threw} of {Trials} trials threw");
     }
 
+    // The one root collapse a search-time rebalance no longer handles: the root holds a single key, both of its
+    // children are at the minimum, and that key itself is removed. RemoveFromInternal merges the two children
+    // and deletes the separator by position, leaving a zero-key internal root that Remove then drops. Inserting
+    // 0..31 splits the first leaf into [0..15] | 16 | [17..31]; removing 0 brings the left child down to the
+    // minimum of 15 as well.
+    [Fact]
+    public void RemovingTheOnlyRootKey_WithMinimalChildren_DropsALevel()
+    {
+        var set = new BTreeSet<int>();
+        var map = new BTreeDictionary<int, int>();
+        for (int i = 0; i < 32; i++)
+        {
+            set.Add(i);
+            map.Add(i, i * 10);
+        }
+
+        Assert.True(set.Remove(0));
+        Assert.True(map.Remove(0));
+
+        Assert.True(set.Remove(16));
+        Assert.True(map.Remove(16, out int value));
+        Assert.Equal(160, value);
+
+        int[] expected = Enumerable.Range(1, 31).Where(i => i != 16).ToArray();
+        Assert.Equal(expected, set);
+        Assert.Equal(expected, map.Keys);
+        Assert.Equal(expected.Select(i => i * 10), map.Values);
+
+        // The collapsed tree keeps working: grow it back past a split and drain it.
+        for (int i = 32; i < 100; i++)
+        {
+            set.Add(i);
+            map.Add(i, i * 10);
+        }
+
+        foreach (int key in set.ToArray())
+        {
+            Assert.True(set.Remove(key));
+            Assert.True(map.Remove(key));
+        }
+
+        Assert.Empty(set);
+        Assert.Empty(map);
+    }
+
     // Even trials pair the target with a nearby key, so the comparer can throw while Remove is still searching
     // for it, possibly after a rebalance on the way down.
     //
