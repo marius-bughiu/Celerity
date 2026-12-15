@@ -121,7 +121,7 @@ public sealed class IncrementalTopologicalOrder
     private int[] _reordered = new int[InitialScratchCapacity];
 
     private int _vertexCount;
-    private int _edgeCount;
+    private long _edgeCount;
 
     /// <summary>
     /// Creates an empty graph with no vertices. Add vertices with <see cref="AddVertex"/>.
@@ -164,7 +164,12 @@ public sealed class IncrementalTopologicalOrder
     public int VertexCount => _vertexCount;
 
     /// <summary>The number of distinct edges.</summary>
-    public int EdgeCount => _edgeCount;
+    /// <remarks>
+    /// A <see langword="long"/>, because the edges sit in per-vertex lists rather than one array: a complete DAG
+    /// on 65,537 vertices has 2,147,516,416 edges, more than <see cref="int.MaxValue"/>, with no list longer than
+    /// 65,536.
+    /// </remarks>
+    public long EdgeCount => _edgeCount;
 
     /// <summary>
     /// The vertices in a valid topological order: for every edge <c>from → to</c>, <c>from</c> appears before

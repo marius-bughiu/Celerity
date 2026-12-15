@@ -1,3 +1,4 @@
+using System.Reflection;
 using Celerity.Collections;
 
 namespace Celerity.Tests.Collections;
@@ -403,6 +404,26 @@ public class IncrementalTopologicalOrderTests
         graph.RemoveEdge(1, 2);
 
         Assert.True(graph.TryAddEdge(2, 0));
+        AssertValidOrder(graph);
+    }
+
+    [Fact]
+    public void EdgeCount_ShouldKeepCounting_PastIntMaxValue()
+    {
+        // A complete DAG on 65,537 vertices holds 2,147,516,416 edges with no adjacency list longer than 65,536,
+        // so the count outgrows an int while every list is far from its limit. Building one takes about 17 GB,
+        // so start the counter at int.MaxValue instead and take it past the limit on both insertion paths.
+        var graph = new IncrementalTopologicalOrder(3);
+        typeof(IncrementalTopologicalOrder)
+            .GetField("_edgeCount", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(graph, (long)int.MaxValue);
+
+        graph.AddEdge(0, 1);                                  // agrees with the order
+        Assert.Equal(int.MaxValue + 1L, graph.EdgeCount);
+        graph.AddEdge(2, 0);                                  // reorders
+        Assert.Equal(int.MaxValue + 2L, graph.EdgeCount);
+        Assert.True(graph.RemoveEdge(0, 1));
+        Assert.Equal(int.MaxValue + 1L, graph.EdgeCount);
         AssertValidOrder(graph);
     }
 

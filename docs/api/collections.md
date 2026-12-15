@@ -12201,7 +12201,7 @@ Measured with BenchmarkDotNet on an Apple M4 under .NET 10. An invocation insert
 | `IncrementalTopologicalOrder()` | An empty graph. Add vertices with `AddVertex`. |
 | `IncrementalTopologicalOrder(int vertexCount)` | `vertexCount` vertices and no edges, in the identity order. `ArgumentOutOfRangeException` on a negative count. |
 | `int VertexCount { get; }` | Number of vertices. |
-| `int EdgeCount { get; }` | Number of distinct edges. |
+| `long EdgeCount { get; }` | Number of distinct edges. A `long`, since the edges sit in per-vertex lists: a complete DAG on 65,537 vertices has more than `int.MaxValue` of them. |
 | `ReadOnlySpan<int> Order { get; }` | The vertex at each position: a valid topological order, always current. A view over the type's own array. |
 | `int PositionOf(int vertex)` | The vertex's position in `Order`. |
 | `ReadOnlySpan<int> Successors(int vertex)` | Targets of the vertex's outgoing edges, in no particular order. A view. |
