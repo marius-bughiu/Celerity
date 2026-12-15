@@ -275,7 +275,14 @@ public class IpPrefixTableDifferentialTests
         return bytes;
     }
 
-    private static UInt128 RandomUInt128(Random random) => new((ulong)random.NextInt64(), (ulong)random.NextInt64());
+    // Every bit uniform. NextInt64 never sets bit 63, so two of its draws would leave bits 127 and 63 clear, and no
+    // generated IPv6 prefix would sit in the upper half of the address space.
+    private static UInt128 RandomUInt128(Random random)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        random.NextBytes(bytes);
+        return BinaryPrimitives.ReadUInt128LittleEndian(bytes);
+    }
 
     private static uint V4Mask(int length) => length == 0 ? 0 : uint.MaxValue << (32 - length);
 

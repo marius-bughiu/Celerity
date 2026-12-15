@@ -2793,6 +2793,14 @@ internal static class Differential
 
     // ---- IP prefix table -------------------------------------------------------
 
+    // A uniform 128-bit value. NextInt64 never sets bit 63, so two of its draws would leave bits 127 and 63 clear.
+    private static UInt128 NextUInt128(Random rng)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        rng.NextBytes(bytes);
+        return System.Buffers.Binary.BinaryPrimitives.ReadUInt128LittleEndian(bytes);
+    }
+
     // IpPrefixTable is immutable, so the randomization is in the build: a mix of IPv4 and IPv6 prefixes of every
     // length, drawn around a few base addresses so they nest, abut and punch holes in each other (where a
     // leaf-pushed trie loses a shorter prefix or fails to resume it after a longer one). Every lookup overload (the
@@ -2808,7 +2816,7 @@ internal static class Differential
         for (int i = 0; i < bases; i++)
         {
             v4Bases[i] = (uint)rng.NextInt64();
-            v6Bases[i] = new UInt128((ulong)rng.NextInt64(), (ulong)rng.NextInt64());
+            v6Bases[i] = NextUInt128(rng);
         }
 
         var prefixes = new HashSet<System.Net.IPNetwork>();
@@ -2826,7 +2834,7 @@ internal static class Differential
         for (int i = 0; i < v6Count; i++)
         {
             int length = rng.Next(0, 129);
-            UInt128 bits = v6Bases[rng.Next(bases)] ^ (new UInt128((ulong)rng.NextInt64(), (ulong)rng.NextInt64()) >> rng.Next(0, 129));
+            UInt128 bits = v6Bases[rng.Next(bases)] ^ (NextUInt128(rng) >> rng.Next(0, 129));
             System.Buffers.Binary.BinaryPrimitives.WriteUInt128BigEndian(bytes, length == 0 ? UInt128.Zero : bits & (UInt128.MaxValue << (128 - length)));
             prefixes.Add(new System.Net.IPNetwork(new System.Net.IPAddress(bytes), length));
         }
