@@ -363,7 +363,7 @@ using (var dict = new PooledCelerityDictionary<int, string, Int32WangNaiveHasher
 
 ## SwissDictionary&lt;TKey, TValue, THasher&gt;
 
-A drop-in peer of `CelerityDictionary` that resolves collisions with **SIMD-accelerated group probing** in the spirit of Google's Swiss Tables and Facebook's `F14`, instead of scalar linear probing. The public surface — constructors, indexer, `ContainsKey` / `ContainsValue` / `TryGetValue` / `Add` / `TryAdd` / `Remove` / `Clear` / `EnsureCapacity` / `TrimExcess`, the struct `Enumerator` / `KeyCollection` / `ValueCollection`, and both `IDictionary<TKey, TValue?>` and `IReadOnlyDictionary<TKey, TValue?>` — is identical to `CelerityDictionary`. Only the probing strategy differs.
+A drop-in peer of `CelerityDictionary` that resolves collisions with **SIMD-accelerated group probing** in the spirit of Google's Swiss Tables and Facebook's `F14`, instead of scalar linear probing. The public surface — constructors, indexer, `ContainsKey` / `ContainsValue` / `TryGetValue` / `Add` / `TryAdd` / `Remove` / `Clear` / `EnsureCapacity` / `TrimExcess`, the struct `Enumerator` / `KeyCollection` / `ValueCollection`, and both `IDictionary<TKey, TValue?>` and `IReadOnlyDictionary<TKey, TValue?>` — is identical to `CelerityDictionary`, except that the tombstones removals leave count: `TrimExcess` drops them even when the table keeps its size, and `EnsureCapacity` rehashes them away when they take room the request needs, growing the table instead, as an add would, when it is at least half full or the request would leave less than a quarter of its room spare, then returns the room it guarantees. Otherwise only the probing strategy differs.
 
 ```csharp
 public class SwissDictionary<TKey, TValue, THasher>
@@ -991,7 +991,7 @@ foreach (var id in ids) { /* ... */ }
 
 ## SwissSet&lt;T, THasher&gt;
 
-A drop-in peer of `CeleritySet` that resolves collisions with **SIMD-accelerated group probing** in the spirit of Google's Swiss Tables and Facebook's `F14`, instead of scalar linear probing. It is the set counterpart of `SwissDictionary` — the same control-byte machinery with no value array. The public surface — constructors, `Add` / `TryAdd` / `Contains` / `Remove` / `Clear` / `EnsureCapacity` / `TrimExcess`, the struct `Enumerator`, `CopyTo`, and the full `ISet<T>` / `IReadOnlySet<T>` set-algebra surface (see [`CeleritySet`](#celeritysett-thasher)) — is identical to `CeleritySet`. Only the probing strategy differs.
+A drop-in peer of `CeleritySet` that resolves collisions with **SIMD-accelerated group probing** in the spirit of Google's Swiss Tables and Facebook's `F14`, instead of scalar linear probing. It is the set counterpart of `SwissDictionary` — the same control-byte machinery with no value array. The public surface — constructors, `Add` / `TryAdd` / `Contains` / `Remove` / `Clear` / `EnsureCapacity` / `TrimExcess`, the struct `Enumerator`, `CopyTo`, and the full `ISet<T>` / `IReadOnlySet<T>` set-algebra surface (see [`CeleritySet`](#celeritysett-thasher)) — is identical to `CeleritySet`, except that tombstones count in `EnsureCapacity` and `TrimExcess`, as the method list below describes. Otherwise only the probing strategy differs.
 
 ```csharp
 public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T>
@@ -1037,7 +1037,7 @@ Same semantics, sizing (including the `ICollection<T>` count-with-load-factor-he
 - `bool Contains(T item)`
 - `bool Remove(T item)`
 - `void Clear()`
-- `int EnsureCapacity(int capacity)` / `void TrimExcess()` / `void TrimExcess(int capacity)` — capacity management mirroring `CeleritySet`; `TrimExcess` additionally drops accumulated tombstones. The out-of-band `default(T)` slot is preserved.
+- `int EnsureCapacity(int capacity)` / `void TrimExcess()` / `void TrimExcess(int capacity)` — capacity management mirroring `CeleritySet`, except that tombstones count: `TrimExcess` drops them even when the table keeps its size, and `EnsureCapacity` rehashes them away when they take room the request needs, growing the table instead, as an add would, when it is at least half full or the request would leave less than a quarter of its room spare, then returns the room it guarantees. The out-of-band `default(T)` slot is preserved.
 - `int Count { get; }`
 - `Enumerator GetEnumerator()` — struct enumerator; the out-of-band `default(T)` entry is yielded first when present.
 

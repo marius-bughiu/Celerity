@@ -302,29 +302,50 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     }
 
     /// <summary>
-    /// Removes all elements from the set. The underlying capacity is preserved.
+    /// Removes all elements from the set, and the tombstones left by earlier removals. The underlying
+    /// capacity is preserved.
     /// </summary>
     public void Clear()
     {
-        if (_count == 0)
+        // Removals that empty the table can leave tombstones behind, so only a table with neither
+        // elements nor tombstones has nothing to clear.
+        if (_count == 0 && _growthLeft == _threshold)
             return;
+
+        // Dropping the tombstones of an emptied table changes nothing an enumerator can see, so only
+        // clearing elements invalidates enumerators: clearing an empty set keeps them valid.
+        if (_count != 0)
+            _version++;
 
         _controls.AsSpan().Fill(Empty);
         Array.Clear(_items, 0, _items.Length);
         _hasDefaultValue = false;
         _count = 0;
         _growthLeft = _threshold;
-        _version++;
     }
 
     /// <summary>
-    /// Ensures that the set can hold at least <paramref name="capacity"/> elements without resizing,
-    /// growing the backing table in a single rebuild if it is currently smaller. Pre-sizing before a
-    /// bulk insert of a known size avoids the incremental rehashes an unsized set would otherwise pay
-    /// as it grows. The set is never shrunk by this call.
+    /// Ensures that the set can hold at least <paramref name="capacity"/> elements without resizing.
+    /// If it cannot yet, the backing table is rebuilt once, which drops the tombstones left by earlier
+    /// removals. The rebuild grows the table when it is too small for the request, and also when keeping
+    /// its size would soon cost another rebuild, as the remarks describe. Pre-sizing before a bulk insert
+    /// of a known size avoids the incremental rehashes an unsized set would otherwise pay as it grows. The
+    /// set is never shrunk by this call.
     /// </summary>
     /// <param name="capacity">The minimum number of elements the set must hold without resizing.</param>
-    /// <returns>The number of elements the set can now hold before the next resize.</returns>
+    /// <returns>
+    /// The number of elements the set is sure to hold before the next rebuild, which is at least
+    /// <paramref name="capacity"/>. Tombstones still in the table count against it; adds that reuse one
+    /// may fit more.
+    /// </returns>
+    /// <remarks>
+    /// The room is kept for additions: a later removal that leaves a tombstone uses up one element of it
+    /// until the next rebuild. So when the table is already large enough for the request, a rebuild keeps
+    /// its size only if its elements fill less than half of that size's room and the request leaves at
+    /// least a quarter of the room spare. Otherwise the rebuild doubles the table, as an Add's own rebuild
+    /// does once half the room is filled: a table churning with this call before each Add then grows when
+    /// it would without the call, instead of being rehashed again and again.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="capacity"/> is negative, or more than the largest table (2<sup>30</sup> slots) can hold at
     /// this load factor.
@@ -334,17 +355,26 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         if (capacity < 0)
             throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "Capacity must be non-negative.");
 
-        if (_threshold < capacity)
+        if (RoomBeforeRebuild < capacity)
         {
-            int newCapacity = Math.Max(GroupWidth, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor));
-            if (newCapacity > _capacity)
-            {
-                Resize(newCapacity);
-                _version++;
-            }
+            // A rebuild drops every tombstone and so frees the whole threshold, which means the table has
+            // to grow only when its threshold is short of the request. Keeping the size can still cost more
+            // than doubling, in two cases. Once half the threshold is live, the rebuild an Add makes doubles
+            // the table (see Resize()), so a caller that calls this before each Add would otherwise rehash in
+            // place where the Add would have grown the table, and again each time the tombstones build up.
+            // And with less than a quarter of the threshold spare beyond the request, the tombstones later
+            // removals leave soon take that slack again, so a caller churning near the threshold would
+            // rehash the whole table every few operations. The cap at the largest table keeps the size
+            // there, where the request still fits.
+            int newCapacity = Math.Max(_capacity, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor));
+            bool halfLive = _count - (_hasDefaultValue ? 1 : 0) >= (_threshold >> 1);
+            if (newCapacity == _capacity && (halfLive || _threshold - capacity < (_threshold >> 2)))
+                newCapacity = (int)Math.Min(2L * _capacity, FastUtils.MaxPowerOfTwoCapacity);
+            Resize(newCapacity);
+            _version++;
         }
 
-        return _threshold;
+        return RoomBeforeRebuild;
     }
 
     /// <summary>
@@ -352,15 +382,24 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     /// that still holds the current <see cref="Count"/> without resizing, dropping accumulated
     /// tombstones and reclaiming memory. The out-of-band default-element entry is preserved.
     /// </summary>
+    /// <remarks>
+    /// Each call that finds tombstones rehashes the whole table, even when its size stays the same,
+    /// where <see cref="HashSet{T}.TrimExcess()"/> does nothing at an unchanged size.
+    /// </remarks>
     public void TrimExcess() => TrimExcess(_count);
 
     /// <summary>
     /// Reduces (or grows) the backing table to the smallest valid size that holds at least
-    /// <paramref name="capacity"/> elements without resizing.
+    /// <paramref name="capacity"/> elements without resizing, and drops the tombstones left by earlier
+    /// removals. A table that is already that size and holds no tombstones is left as it is.
     /// </summary>
     /// <param name="capacity">
     /// The number of elements to size the table for. Must be at least the current <see cref="Count"/>.
     /// </param>
+    /// <remarks>
+    /// Each call that finds tombstones rehashes the whole table, even when its size stays the same,
+    /// where <see cref="HashSet{T}.TrimExcess(int)"/> does nothing at an unchanged size.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="capacity"/> is less than the current <see cref="Count"/>, or more than
     /// the largest table (2<sup>30</sup> slots) can hold at this load factor.
@@ -371,12 +410,18 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "Capacity must be at least the current Count.");
 
         int newCapacity = Math.Max(GroupWidth, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor));
-        if (newCapacity != _capacity)
+        if (newCapacity != _capacity || RoomBeforeRebuild < _threshold)
         {
             Resize(newCapacity);
             _version++;
         }
     }
+
+    // The number of elements the table is sure to hold before an Add has to rebuild it: the elements in slots
+    // plus the growth budget left. Each tombstone uses up one unit of that budget until a rebuild drops it, so
+    // this is below the threshold exactly when tombstones remain. The out-of-band default element needs no
+    // slot; leaving it out, as the threshold does, can only understate the room.
+    private int RoomBeforeRebuild => _count - (_hasDefaultValue ? 1 : 0) + _growthLeft;
 
     /// <summary>
     /// Returns an allocation-free enumerator that yields each element stored in the
