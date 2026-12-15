@@ -245,7 +245,8 @@ public class SieveCache<TKey, TValue, THasher>
     /// </remarks>
     public void AddOrUpdate(TKey key, TValue? value)
     {
-        int node = _index.Find(key);
+        int hash = CacheKeyIndex<TKey, THasher>.HashOf(key);
+        int node = _index.Find(key, hash);
         if (node >= 0)
         {
             ref Node n = ref _nodes[node];
@@ -254,7 +255,7 @@ public class SieveCache<TKey, TValue, THasher>
             return;
         }
 
-        InsertNew(key, value);
+        InsertNew(key, hash, value);
         _version++;
     }
 
@@ -283,10 +284,11 @@ public class SieveCache<TKey, TValue, THasher>
     /// </returns>
     public bool TryAdd(TKey key, TValue? value)
     {
-        if (_index.Find(key) >= 0)
+        int hash = CacheKeyIndex<TKey, THasher>.HashOf(key);
+        if (_index.Find(key, hash) >= 0)
             return false;
 
-        InsertNew(key, value);
+        InsertNew(key, hash, value);
         _version++;
         return true;
     }
@@ -377,8 +379,10 @@ public class SieveCache<TKey, TValue, THasher>
     }
 
     // Inserts a brand-new key at the head, unvisited. Recycles the evicted node's slot when the
-    // cache is full, otherwise pops a slot off the free stack. Caller guarantees the key is absent.
-    private void InsertNew(TKey key, TValue? value)
+    // cache is full, otherwise pops a slot off the free stack. Caller guarantees the key is absent, and
+    // passes the hash it looked the key up with: nothing here calls the hasher, so a hasher that throws
+    // does so before the sweep clears a visited bit or evicts, not after (#718).
+    private void InsertNew(TKey key, int hash, TValue? value)
     {
         int node;
         if (_count == _capacity)
@@ -392,7 +396,7 @@ public class SieveCache<TKey, TValue, THasher>
             _count++;
         }
 
-        _index.Insert(node, key);
+        _index.Insert(node, key, hash);
         ref Node n = ref _nodes[node];
         n.Value = value;
         n.Visited = false;
