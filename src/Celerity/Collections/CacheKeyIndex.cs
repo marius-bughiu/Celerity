@@ -6,8 +6,8 @@ namespace Celerity.Collections;
 
 /// <summary>
 /// The key&#8594;node-slot index shared by the bounded caches (<see cref="LruCache{TKey, TValue, THasher}"/>,
-/// <see cref="SieveCache{TKey, TValue, THasher}"/>, <see cref="LfuCache{TKey, TValue, THasher}"/> and
-/// <see cref="TinyLfuCache{TKey, TValue, THasher}"/>):
+/// <see cref="SieveCache{TKey, TValue, THasher}"/>, <see cref="LfuCache{TKey, TValue, THasher}"/>,
+/// <see cref="TinyLfuCache{TKey, TValue, THasher}"/> and <see cref="TtlCache{TKey, TValue, THasher}"/>):
 /// a separately-chained hash table whose chains are threaded through the caches' own fixed node slots.
 /// </summary>
 /// <remarks>

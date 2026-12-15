@@ -67,6 +67,7 @@ internal class Program
         typeof(LfuCacheBenchmark),
         typeof(SieveCacheBenchmark),
         typeof(TinyLfuCacheBenchmark),
+        typeof(TtlCacheBenchmark),
         typeof(DequeBenchmark),
         typeof(PersistentVectorBenchmark),
         typeof(PersistentHashMapBenchmark),
