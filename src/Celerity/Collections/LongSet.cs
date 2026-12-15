@@ -315,10 +315,11 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
         if (index < 0)
             return false;
 
-        _count--;
-
-        BackwardShiftRemove(index);
+        // Bump the version before the shift and count the removal after it: if the
+        // hasher throws mid-shift the entry is still present, but entries may have moved.
         _version++;
+        BackwardShiftRemove(index);
+        _count--;
         return true;
     }
 
@@ -728,7 +729,13 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
             if (bypassesGap)
                 continue;
 
-            Unsafe.Add(ref slotsRef, (nint)(uint)i) = candidate;
+            // Swap rather than copy: the removed entry, which always sits in the gap, moves
+            // into the vacated slot instead of leaving a stale copy there. The table is then
+            // valid at every hasher call (the cluster stays contiguous and the removed entry
+            // stays reachable), so a hasher that throws mid-shift leaves it intact.
+            ref long gap = ref Unsafe.Add(ref slotsRef, (nint)(uint)i);
+            Unsafe.Add(ref slotsRef, (nint)(uint)j) = gap;
+            gap = candidate;
             i = j;
         }
 

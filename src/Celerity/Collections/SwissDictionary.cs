@@ -1113,12 +1113,19 @@ public class SwissDictionary<TKey, TValue, THasher>
         TKey?[] oldKeys = _keys;
         TValue?[] oldValues = _values;
         int oldCapacity = _capacity;
+        int oldGroupsMask = _numGroupsMask;
+        int oldThreshold = _threshold;
+        int oldGrowthLeft = _growthLeft;
 
         sbyte[] newControls = new sbyte[newCapacity];
         newControls.AsSpan().Fill(Empty);
         TKey?[] newKeys = new TKey?[newCapacity];
         TValue?[] newValues = new TValue?[newCapacity];
 
+        // Install the whole new table before the rehash: PlaceFresh writes through the
+        // fields, and a hasher that calls back into this table must not find sizes that
+        // disagree with the arrays. A hasher that throws partway through the rehash gets
+        // the old table put back, intact.
         _controls = newControls;
         _keys = newKeys;
         _values = newValues;
@@ -1128,7 +1135,31 @@ public class SwissDictionary<TKey, TValue, THasher>
         // The fresh table has no tombstones, so the whole array budget is the live
         // (non-default) entry count below the threshold.
         _growthLeft = _threshold - (_count - (_hasDefaultKey ? 1 : 0));
+        try
+        {
+            RehashFrom(oldControls, oldKeys, oldValues, oldCapacity);
+        }
+        catch
+        {
+            _controls = oldControls;
+            _keys = oldKeys;
+            _values = oldValues;
+            _capacity = oldCapacity;
+            _numGroupsMask = oldGroupsMask;
+            _threshold = oldThreshold;
+            _growthLeft = oldGrowthLeft;
+            throw;
+        }
+    }
 
+    // The rehash loop, in a method of its own so that Resize's try block cannot change how
+    // it is compiled. It reaches the new arrays through the fields. Holding them in locals
+    // instead suits a hasher that inlines, but around a hasher that is a real call (string
+    // keys, say) it leaves too few registers that survive the call on arm64, and the loop
+    // then spills its index, key and value on every entry.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RehashFrom(sbyte[] oldControls, TKey?[] oldKeys, TValue?[] oldValues, int oldCapacity)
+    {
         ref sbyte oldControlsRef = ref MemoryMarshal.GetArrayDataReference(oldControls);
         ref TKey? oldKeysRef = ref MemoryMarshal.GetArrayDataReference(oldKeys);
         ref TValue? oldValuesRef = ref MemoryMarshal.GetArrayDataReference(oldValues);

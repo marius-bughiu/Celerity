@@ -788,11 +788,18 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         sbyte[] oldControls = _controls;
         T?[] oldItems = _items;
         int oldCapacity = _capacity;
+        int oldGroupsMask = _numGroupsMask;
+        int oldThreshold = _threshold;
+        int oldGrowthLeft = _growthLeft;
 
         sbyte[] newControls = new sbyte[newCapacity];
         newControls.AsSpan().Fill(Empty);
         T?[] newItems = new T?[newCapacity];
 
+        // Install the whole new table before the rehash: PlaceFresh writes through the
+        // fields, and a hasher that calls back into this table must not find sizes that
+        // disagree with the arrays. A hasher that throws partway through the rehash gets
+        // the old table put back, intact.
         _controls = newControls;
         _items = newItems;
         _capacity = newCapacity;
@@ -801,7 +808,27 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         // The fresh table has no tombstones, so the whole array budget is the live
         // (non-default) element count below the threshold.
         _growthLeft = _threshold - (_count - (_hasDefaultValue ? 1 : 0));
+        try
+        {
+            RehashFrom(oldControls, oldItems, oldCapacity);
+        }
+        catch
+        {
+            _controls = oldControls;
+            _items = oldItems;
+            _capacity = oldCapacity;
+            _numGroupsMask = oldGroupsMask;
+            _threshold = oldThreshold;
+            _growthLeft = oldGrowthLeft;
+            throw;
+        }
+    }
 
+    // The rehash loop, in a method of its own so that Resize's try block cannot change how
+    // it is compiled.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RehashFrom(sbyte[] oldControls, T?[] oldItems, int oldCapacity)
+    {
         ref sbyte oldControlsRef = ref MemoryMarshal.GetArrayDataReference(oldControls);
         ref T? oldItemsRef = ref MemoryMarshal.GetArrayDataReference(oldItems);
         for (int i = 0; i < oldCapacity; i++)
