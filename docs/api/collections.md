@@ -9394,7 +9394,7 @@ public IndexedPriorityQueue(IEnumerable<KeyValuePair<TElement, TPriority>> items
 | `bool Remove(TElement element, out TPriority priority)` | `Remove` that also returns the removed element's priority. |
 | `void Clear()` | Removes all elements. The backing storage is retained. |
 | `int EnsureCapacity(int capacity)` | Grows the backing storage to hold at least `capacity` elements; returns the resulting capacity. |
-| `void TrimExcess()` | Shrinks the backing storage to fit the current count. |
+| `void TrimExcess()` | Shrinks the backing storage to fit the current count. If the queue has held more elements since it was last cleared or trimmed, this renumbers the handles, rebuilding the index and hashing every element once. |
 | `Enumerator GetEnumerator()` | A struct enumerator over the element/priority pairs in **heap order** (not priority order). |
 
 Enumeration yields the pairs in heap-array order, which is **not** priority order. To visit elements by priority, `Dequeue` them (which empties the queue) or copy the pairs out and sort them. A pure read (`Peek`, `Contains`, `TryGetPriority`) does not invalidate an in-flight enumerator; every mutation (`Enqueue`, `Dequeue`, `Update`, `Remove`, `Clear`, and a capacity change that reallocates) does.
