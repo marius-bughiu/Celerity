@@ -95,6 +95,7 @@ internal static class Differential
         ("MinMaxHeap", MinMaxHeapCase),
         ("RadixHeap", RadixHeapCase),
         ("CompressedGraph", CompressedGraphCase),
+        ("IncrementalTopologicalOrder", IncrementalTopologicalOrderCase),
         ("AncestryIndex", AncestryIndexCase),
         ("SuffixArray", SuffixArrayCase),
         ("AhoCorasick", AhoCorasickCase),
@@ -4246,6 +4247,108 @@ internal static class Differential
 
             Check(size == expectedSize && sut.GetSubtreeSize(a) == expectedSize,
                 $"AncestryIndex subtree size of {a} disagreed");
+        }
+    }
+
+    // What is on trial is the window: an insertion that contradicts the order searches only the positions
+    // between its endpoints, so a bound off by one either accepts an edge that closes a cycle or leaves an edge
+    // pointing backwards. Every cycle decision is checked as it is made, and the end state in full: the order,
+    // the positions, and both adjacency directions.
+    private static void IncrementalTopologicalOrderCase(Random rng)
+    {
+        int vertexCount = rng.Next(1, 60);
+        int operationCount = rng.Next(0, 400);
+        int removePercent = rng.Next(0, 30);
+
+        var sut = new IncrementalTopologicalOrder(vertexCount);
+
+        // The oracle is the hand-roll the type replaces: successor sets, and a fresh depth-first search from
+        // the target for the source before every insertion.
+        var oracle = new List<HashSet<int>>();
+        for (int v = 0; v < vertexCount; v++)
+            oracle.Add(new HashSet<int>());
+        int edgeCount = 0;
+
+        bool Reaches(int start, int goal)
+        {
+            var visited = new HashSet<int> { start };
+            var stack = new Stack<int>();
+            stack.Push(start);
+            while (stack.Count > 0)
+            {
+                int vertex = stack.Pop();
+                if (vertex == goal)
+                    return true;
+                foreach (int next in oracle[vertex])
+                {
+                    if (visited.Add(next))
+                        stack.Push(next);
+                }
+            }
+
+            return false;
+        }
+
+        for (int op = 0; op < operationCount; op++)
+        {
+            int roll = rng.Next(100);
+            if (roll < 3)
+            {
+                oracle.Add(new HashSet<int>());
+                Check(sut.AddVertex() == oracle.Count - 1, "IncrementalTopologicalOrder AddVertex id disagreed");
+                continue;
+            }
+
+            int from = rng.Next(oracle.Count);
+            int to = rng.Next(oracle.Count);
+            if (roll < 3 + removePercent)
+            {
+                bool removed = oracle[from].Remove(to);
+                if (removed)
+                    edgeCount--;
+                Check(sut.RemoveEdge(from, to) == removed, "IncrementalTopologicalOrder RemoveEdge disagreed");
+            }
+            else
+            {
+                bool accepted = !Reaches(to, from);
+                if (accepted && oracle[from].Add(to))
+                    edgeCount++;
+                Check(sut.TryAddEdge(from, to) == accepted, "IncrementalTopologicalOrder cycle decision disagreed");
+            }
+        }
+
+        int n = oracle.Count;
+        Check(sut.VertexCount == n, "IncrementalTopologicalOrder VertexCount disagreed");
+        Check(sut.EdgeCount == edgeCount, "IncrementalTopologicalOrder EdgeCount disagreed");
+
+        ReadOnlySpan<int> order = sut.Order;
+        var seen = new bool[n];
+        for (int p = 0; p < n; p++)
+        {
+            Check(!seen[order[p]], "IncrementalTopologicalOrder order repeated a vertex");
+            seen[order[p]] = true;
+            Check(sut.PositionOf(order[p]) == p, "IncrementalTopologicalOrder PositionOf did not invert Order");
+        }
+
+        var inDegree = new int[n];
+        for (int v = 0; v < n; v++)
+        {
+            ReadOnlySpan<int> successors = sut.Successors(v);
+            Check(successors.Length == oracle[v].Count, "IncrementalTopologicalOrder out-degree disagreed");
+            foreach (int target in successors)
+            {
+                Check(oracle[v].Contains(target), "IncrementalTopologicalOrder successors disagreed");
+                Check(sut.PositionOf(v) < sut.PositionOf(target), "IncrementalTopologicalOrder edge points backwards");
+                Check(sut.ContainsEdge(v, target), "IncrementalTopologicalOrder ContainsEdge missed an edge");
+                inDegree[target]++;
+            }
+        }
+
+        for (int v = 0; v < n; v++)
+        {
+            Check(sut.Predecessors(v).Length == inDegree[v], "IncrementalTopologicalOrder in-degree disagreed");
+            foreach (int source in sut.Predecessors(v))
+                Check(oracle[source].Contains(v), "IncrementalTopologicalOrder predecessors disagreed");
         }
     }
 

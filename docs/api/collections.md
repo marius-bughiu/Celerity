@@ -12483,6 +12483,96 @@ int count = builds.CopyBreadthFirstOrder(0, reached);
 Console.WriteLine(string.Join(" ", reached[..count]));  // 0 1 3 4
 ```
 
+## IncrementalTopologicalOrder
+
+```csharp
+public sealed class IncrementalTopologicalOrder
+```
+
+A mutable **directed acyclic graph** over dense vertex ids `[0, VertexCount)` that keeps a topological order of its vertices current as edges arrive, and rejects any edge that would close a cycle. It implements Pearce and Kelly's dynamic topological sort (*A dynamic topological sort algorithm for directed acyclic graphs*, JEA 2006).
+
+[`CompressedGraph`](#compressedgraph) answers "is this graph acyclic, and in what order" once, for a fixed edge set; adding an edge to it means building a new graph. Graphs that grow one dependency at a time and must *stay* acyclic are the commoner shape: build-step and package graphs as a project is edited, spreadsheet and reactive-formula cells, task schedulers, lock-order checkers, and any API that must refuse a dependency that would close a cycle. .NET has nothing for this. The hand-roll keeps a `List<int>[]` adjacency, runs a depth-first search from the new edge's target looking for its source before every insertion, and runs Kahn's algorithm over the whole graph whenever an order is needed.
+
+### How it works
+
+The type stores the order itself: a position per vertex and the vertex at each position, always inverse permutations of each other. Adjacency is kept in both directions, as a growable `int[]` per vertex.
+
+- **An edge that agrees with the order** (`PositionOf(from) < PositionOf(to)`) costs a duplicate check and an append. The duplicate check scans whichever of `from`'s successors and `to`'s predecessors is shorter.
+- **An edge that disagrees** can only involve vertices whose positions lie between the two endpoints. The type searches forward from `to` over successors whose position is below `from`'s, and rejects the edge if that search reaches `from`. Otherwise it searches backward from `from` over predecessors whose position is above `to`'s. The two sets are disjoint. Their positions are pooled, and the vertices that reach `from` take the lowest of them, in their existing relative order, followed by the vertices reachable from `to`. Every other vertex keeps its position.
+- **Removing an edge** never invalidates an order, so it costs only the two adjacency updates.
+
+Each set's positions are needed in ascending order. When the window is less than eight times wider than the two sets together, the type walks the window once and picks out the visited vertices, which yields both lists already sorted. Otherwise it sorts the two sets. The factor of eight is a fixed rule, not a cost comparison made per insertion. On the 10,000-vertex reversed streams the walk cut a Stopwatch probe from about 139 ms to about 103 ms per stream (1.35x). Most reorderings there still sort (83%), but the 17% that walk account for about 93% of the vertices the reorderings move.
+
+A per-vertex `ushort` visit stamp marks each search, with one stamp for the forward search and the next for the backward one, so the walk can tell the two sets apart and nothing is cleared per insertion: the stamp array is cleared only when the counter is about to wrap, once every 32,767 insertions that contradict the order, whether they reorder or are rejected. The search sets and the reordering buffer are reused, so an insertion allocates only when an adjacency list or a buffer grows. An insertion makes every allocation it needs before it changes the order or an adjacency list, so an `OutOfMemoryException` leaves the graph as it was.
+
+<a id="measured-incrementaltopologicalorder"></a>
+### Measured
+
+The baseline is the tight hand-roll: a `List<int>[]` adjacency, an `int[]` stack and an `int` stamp per vertex for the depth-first check, `List.Contains` for deduplication, and a flat `int[]` queue for one Kahn pass at the end. Both arms make the same cycle decisions and produce a complete order. Each stream is `4 × V` edges. Nine in ten join a random vertex pair, oriented by a hidden random ranking, and the two streams differ in the other tenth:
+
+- **AddEdges**: exactly 10% of the edges close a cycle, each drawn along an existing path of 1–8 edges, so every accepted edge agrees with the ranking. This is the stream [#712](https://github.com/marius-bughiu/Celerity/issues/712)'s kill criterion specified.
+- **AddEdgesReversed**: each edge is reversed against the ranking with probability 10%. About a fifth of those already have a path running the other way and are rejected. The rest, about 8% of the stream, stay as back edges, and through them another 5% of the stream, edges that agree with the ranking, close a cycle and are rejected too: about 7% of the stream is rejected in all.
+
+Measured with BenchmarkDotNet on an Apple M4 under .NET 10. An invocation inserts one whole stream into an empty graph, and the invocations rotate through streams built the same way from different seeds, 128 at 1,000 vertices and 13 at 10,000, so about 500,000 insertions pass before one repeats: a single replayed 4,000-edge stream is short enough for the branch predictor to learn. Times are per stream:
+
+| Stream | Vertices | Hand-roll | `IncrementalTopologicalOrder` | Speed-up | Allocated |
+| --- | --- | --- | --- | --- | --- |
+| AddEdges | 1,000 | 283 µs | 154 µs | **1.84x** | 1.39x more |
+| AddEdges | 10,000 | 4.85 ms | 2.08 ms | **2.33x** | 1.38x more |
+| AddEdgesReversed | 1,000 | 2.34 ms | 1.08 ms | **2.16x** | 1.53x more |
+| AddEdgesReversed | 10,000 | 371 ms | 105 ms | **3.51x** | 1.55x more |
+
+**What decides the lead is how far the hand-roll's search reaches**, because it explores everything a new edge's target reaches. A DAG whose edges all agree with one ranking is shallow: each step lands higher in the ranking, where vertices have fewer edges left to take, so reachable sets stay small, and the hand-roll's check visits about 8 vertices per accepted edge at 1,000 vertices and 10 at 10,000. Back edges let a search climb the ranking and come back down, so what a new edge's target reaches grows to a fixed share of the graph: on the reversed streams the hand-roll's check visits about 8% of the vertices per accepted edge, and about 19% in the last quarter of a stream. That is `O(V)` per edge, which is why at 10,000 vertices the same insertion count costs it about 76 times more. The type's searches grow with V on that stream too, but they collect about a seventh as many vertices as the hand-roll's check visits at 1,000 vertices and an eighth at 10,000: 13 and 108 per insertion against 92 and 892, counting every insertion, rejected ones included. Its lead still widens with size because the hand-roll's time per insertion grows faster than its visits do: from 1,000 to 10,000 vertices its visits grow about 10x and its time about 16x, while the type's time grows about 10x. The 10,000-vertex reversed hand-roll figure carries a 7% standard deviation, so read that ratio as roughly 3.3–3.7x. Sizes stop at 10,000 vertices because the reversed hand-roll is `O(V)` per insertion: at 100,000 vertices one stream would take it about a hundred times as long as at 10,000. The type allocates more because it keeps adjacency in both directions plus the two order arrays.
+
+**The pre-registered kill criterion was missed.** [Issue #712](https://github.com/marius-bughiu/Celerity/issues/712) set the bar before implementation: at least 3x over this hand-roll at 10,000 vertices, average out-degree 4, with 10% of the edges closing a cycle. On that stream the type measures **2.33x**. The scratch prototype that motivated the bar had used the reversed stream instead, where the shipped type measures 3.51x, so the issue's estimate described a different workload from the one its criterion named. The issue said a miss means the type does not ship; it shipped anyway, on the maintainer's call.
+
+### API
+
+| Member | Behaviour |
+| --- | --- |
+| `IncrementalTopologicalOrder()` | An empty graph. Add vertices with `AddVertex`. |
+| `IncrementalTopologicalOrder(int vertexCount)` | `vertexCount` vertices and no edges, in the identity order. `ArgumentOutOfRangeException` on a negative count. |
+| `int VertexCount { get; }` | Number of vertices. |
+| `long EdgeCount { get; }` | Number of distinct edges. A `long`, since the edges sit in per-vertex lists: a complete DAG on 65,537 vertices has more than `int.MaxValue` of them. |
+| `ReadOnlySpan<int> Order { get; }` | The vertex at each position: a valid topological order, always current. A view over the type's own array. |
+| `int PositionOf(int vertex)` | The vertex's position in `Order`. |
+| `ReadOnlySpan<int> Successors(int vertex)` | Targets of the vertex's outgoing edges, in no particular order. A view. |
+| `ReadOnlySpan<int> Predecessors(int vertex)` | Sources of the vertex's incoming edges, in no particular order. A view. |
+| `int AddVertex()` | Appends a vertex with no edges at the end of the order and returns its id. |
+| `bool TryAddEdge(int from, int to)` | Adds the edge, reordering if needed. `true` if the edge is in the graph afterwards (added, or already present). `false` if it would close a cycle, including a self-loop; nothing changes. |
+| `void AddEdge(int from, int to)` | The throwing form: `InvalidOperationException` if the edge would close a cycle. |
+| `bool RemoveEdge(int from, int to)` | Removes the edge; `false` if it was absent. The order is unchanged. |
+| `bool ContainsEdge(int from, int to)` | Is that directed edge present? Scans the shorter of the two adjacency lists. |
+
+Every member that takes a vertex throws `ArgumentOutOfRangeException` naming the parameter (`vertex`, `from` or `to`) when the id is outside `[0, VertexCount)`.
+
+### Caveats
+
+- **Spans are views.** `Order`, `Successors` and `Predecessors` are valid until the next mutation. A successful `TryAddEdge`, `RemoveEdge` or `AddVertex` may change or replace what they show. Copy one with `ToArray()` to keep it.
+- **Which valid order you get depends on the insertion sequence.** It is deterministic for a given sequence, and it is not the order Kahn's algorithm would produce. If you need a particular tie-break, such as the smallest id first, compute it from the edges.
+- **The worst case is worse than the hand-roll's.** An edge that agrees with the order costs a scan of the shorter of `from`'s successor list and `to`'s predecessor list. A reordering insertion costs every vertex the two searches find between the endpoints **plus the edges they scan** (the forward set's successors and the backward set's predecessors), including edges that lead out of the window and are only checked and skipped. A single high-degree vertex inside a narrow window therefore makes an insertion expensive. The reordering then costs the window's width when that is under eight times the `k` vertices found, and `k log k` otherwise. The backward search from `from` has no counterpart in the hand-roll: an edge whose target reaches little, but whose source has many ancestors placed after the target, costs the type a search through all of those ancestors and a reordering of them, while the hand-roll's check costs only what the target reaches. The losing shape is a long chain with higher ids than the steps it will feed, with each link, in chain order, then made to precede a step with a lower id than the one the previous link precedes (of `m` links and `m` steps, link `j` before step `m - 1 - j`). Every earlier link then lies between the new edge's endpoints, so each link's backward search collects the whole chain before it, and over the whole stream the type does `O(V²)` work where the hand-roll does `O(V)`. On that stream the type ran **55x slower** than the hand-roll at 1,000 vertices and **460x slower** at 10,000 (one BenchmarkDotNet run on an Apple M4, outside the benchmark suite). The order matters: with each link's step given a higher id than the previous link's instead (link `j` before step `j`), the earlier links lie before every window, and each backward search finds only the new link.
+- **Dense ids, no vertex removal, no weights.** Per-vertex payload goes in an array of your own indexed by the same id, as with `CompressedGraph`. If the edge set is fixed, build a `CompressedGraph` instead: it is smaller and its traversals are faster.
+- **Not thread-safe.**
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// Four build steps; an edge means "must run before".
+var steps = new IncrementalTopologicalOrder(4);
+steps.TryAddEdge(2, 0);   // true: 2 moves ahead of 0
+steps.TryAddEdge(0, 3);   // true: already in order, O(1)
+steps.TryAddEdge(3, 2);   // false: 3 -> 2 -> 0 -> 3 would be a cycle
+
+Console.WriteLine(string.Join(" ", steps.Order.ToArray())); // 2 1 0 3
+Console.WriteLine(steps.PositionOf(0));                     // 2
+
+steps.RemoveEdge(0, 3);
+steps.TryAddEdge(3, 2);   // true now: the cycle is gone
+Console.WriteLine(string.Join(" ", steps.Order.ToArray())); // 3 1 2 0
+```
+
 ## AncestryIndex
 
 ```csharp
