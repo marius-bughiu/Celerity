@@ -6462,7 +6462,7 @@ without invoking the hasher, so a hasher is never handed `0`, `null` or an empty
 
 ### The key index
 
-All four caches (`LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache`) share one key→slot index. A slot never moves
+All five caches (`LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache`, `TtlCache`) share one key→slot index. A slot never moves
 while its entry is resident, so the index stores no entries of its own. Each bucket holds the first
 slot of its chain, and each slot records its key, its full hash and the next slot in the same bucket.
 There are at least twice as many buckets as slots, so a full cache leaves most buckets empty and a
@@ -6929,7 +6929,7 @@ public class TinyLfuCache<TKey, TValue, THasher>
     where THasher : struct, IHashProvider<TKey>
 ```
 
-The library's other three caches judge a key only by what happened while it was resident.
+The three caches that came before it judge a key only by what happened while it was resident.
 [`LruCache`](#lrucachetkey-tvalue-thasher) keeps recency, [`LfuCache`](#lfucachetkey-tvalue-thasher)
 keeps a use count that resets to 1 when the key is evicted and comes back, and
 [`SieveCache`](#sievecachetkey-tvalue-thasher) keeps one visited flag. None of them can learn from a key
@@ -6937,7 +6937,7 @@ that keeps returning after it was evicted. The plainest case is a **loop over mo
 cache holds**: a batch job re-reading a table, a crawler revisiting a site, a working set just over
 capacity. Each key comes back just after an LRU-ordered cache has evicted it, so all three miss
 **every** request. `TinyLfuCache` counts those returns in its sketch, keeps most of the loop resident,
-and misses about a third of them. It stays level with the best of the other three on a stationary
+and misses about a third of them. It stays level with the best of those three on a stationary
 Zipf stream, and the sketch ages, so popularity that drifts does not pin stale keys the way
 `LfuCache`'s counts do.
 
@@ -7034,7 +7034,7 @@ cache's own work; in a real cache each one is a trip to whatever the cache front
 | `GetMissing` | 100,000 | 198 µs | 265 µs | 1.34x slower |
 
 **The price of the sketch.** Every hit and insert updates four counters, and every insert into a full
-cache reads eight more, so this is the slowest of the four caches per operation. On the same warm
+cache reads eight more, so per operation this is the slowest of the four caches that evict by use. On the same warm
 hits `LruCache` takes 2.76 µs, about 3.7x less, and on the loop `SieveCache` takes 0.55 ms, half the
 time, while missing every request. The benchmark's `Get` arm cycles through the warm keys in order,
 which is also the worst case for the segments: each hit lands on probation's oldest entry, promotes
@@ -7125,6 +7125,211 @@ Customer GetCustomer(long id)
 
 // The estimate is available for keys that are not resident, too.
 int recentUses = cache.GetFrequencyEstimate(42);
+```
+
+## TtlCache&lt;TKey, TValue, THasher&gt;
+
+A fixed-capacity **time-to-live cache**, parameterized on a custom hash provider. Each entry expires a
+set time after it was written; a read treats an expired entry as absent, and a full cache drops expired
+entries first and then the entry closest to expiry.
+
+```csharp
+public class TtlCache<TKey, TValue, THasher>
+    : IEnumerable<KeyValuePair<TKey, TValue?>>
+    where THasher : struct, IHashProvider<TKey>
+```
+
+The BCL has no time-to-live cache, and the library's other four caches
+([`LruCache`](#lrucachetkey-tvalue-thasher), [`LfuCache`](#lfucachetkey-tvalue-thasher),
+[`SieveCache`](#sievecachetkey-tvalue-thasher), [`TinyLfuCache`](#tinylfucachetkey-tvalue-thasher))
+evict by use, never by age. Use this one when a cached value stops being *valid* after a while: DNS
+answers, access tokens, rate-limit and permission lookups, session state, negative-lookup caches.
+`Microsoft.Extensions.Caching.Memory.MemoryCache` answers the same need for concurrent callers, with an
+entry object allocated per write; the single-threaded hand-roll this type replaces is a
+`Dictionary<TKey, (TValue, long Expiry)>` plus a `PriorityQueue<TKey, long>` that says what expires
+next. That queue cannot change a priority, so every overwrite pushes a duplicate and leaves the old
+entry behind to be skipped later. Its size follows the writes made within one time-to-live, not the
+number of keys.
+
+### How it works
+
+Entries live in one fixed array of slots (allocated once, sized to `Capacity`), found through the key
+index the other caches share (see [The key index](#the-key-index)). Expiry order is kept in two
+structures threaded through the same slots:
+
+- **A list in write order.** A write whose expiry is no earlier than the latest expiry so far is
+  appended in `O(1)`, so the list is always sorted. With one time-to-live and a clock that does not run
+  backwards, every write lands here, and the cache behaves as a first-in, first-out queue by last write.
+- **A min-heap** for the rest: a write with a per-write time-to-live short enough to expire before
+  an earlier write. It costs `O(log h)` for `h` such entries.
+
+The entry closest to expiry is whichever of the list head and the heap root expires first. Each slot
+records where it sits, so an overwrite moves its entry in place and nothing is left stale.
+
+- **Reads are pure.** The indexer getter, `TryGet`, `ContainsKey` and `TryGetTimeToLive` compare the
+  entry's expiry with the clock and change nothing. An expired entry reads as absent.
+- **Writes purge.** `AddOrUpdate`, `TryAdd`, `Add` and `Remove` first remove every entry that has
+  expired, at `O(1)` each for list entries and `O(log h)` for heap entries. An expired entry therefore stays resident,
+  and keeps its value reachable, until the next write or `RemoveExpired()`, and `Count` includes it
+  until then.
+- **Eviction.** A new key that meets a cache still full after the purge evicts the entry with the
+  earliest expiry time. That is Redis's `volatile-ttl` policy, except that entries that never expire
+  are not exempt: once they are all that is left, they are evicted too. Entries whose expiry times are
+  equal are evicted in no particular order.
+- **Expiry is absolute.** An overwrite restarts the entry's time-to-live; a read does not. There is no
+  sliding expiration.
+
+Time comes from a `TimeProvider`, `TimeProvider.System` by default. The cache reads the system clock
+through `Stopwatch.GetTimestamp()` directly, skipping the virtual call. Pass your own provider to
+drive expiry from a test clock. An entry is live while the clock reads strictly before its expiry
+time. A time-to-live is rounded up to a whole clock tick, so a positive one always lasts at least
+one. `Timeout.InfiniteTimeSpan` means the entry never expires, and so does a time-to-live too long for
+the clock to represent.
+
+### Cost
+
+A read is one index lookup, one clock read and a compare. A write is one index lookup, one clock read
+and `O(1)` list work when its expiry is in write order, `O(log h)` when it is not, where `h` is the
+number of heap entries. Removing an entry, whether by `Remove`, eviction or purge, is `O(1)` from the
+list and `O(log h)` from the heap. On top of that, a write pays for every entry it purges, so one write
+after a quiet spell can purge up to `Capacity` entries. Each entry is purged at most once, so with one
+time-to-live writes are `O(1)` **amortized**, not worst case. Nothing allocates after construction.
+
+### Performance
+
+From `TtlCacheBenchmark` (capacity 1,024, Apple M-series, .NET 10). The baseline is the hand-roll
+described above, a `Dictionary` of value and expiry plus a `PriorityQueue` of expiries, reading the
+same clock as often. `Put`, `Get`, `GetMissing` and `Refresh` run on the system clock with a one-hour
+time-to-live, so nothing expires. `Expire` starts each iteration from an empty cache on a manual clock
+that advances one tick per write, with a time-to-live of half the capacity (512 ticks). Its first 512
+writes only insert (the cache peaks at 512 of its 1,024 slots), and every later write expires one older
+entry instead of evicting: 488 of the 1,000 writes at 1,000 items, 99,488 of 100,000. As in
+`LruCacheBenchmark`, the warm set is the smaller of the capacity and the item count, so at 1,000 items
+the first 24 `Put` writes fill free slots before eviction starts. `GetMissing` probes keys that were
+never inserted, read in order from a pool of 2^20, so the sequence repeats only about every million
+probes; a pool of 2^21 or 2^22 keys moved each `GetMissing` ratio by under 5%.
+
+| Arm | Items | Hand-roll | `TtlCache` | Ratio |
+|---|---:|---:|---:|---:|
+| `Put` (eviction churn) | 1,000 | 28.16 µs | 12.82 µs | **2.20x faster** |
+| `Put` (eviction churn) | 100,000 | 3.86 ms | 1.58 ms | **2.45x faster** |
+| `Expire` (expiry churn) | 1,000 | 13.39 µs | 5.77 µs | **2.32x faster** |
+| `Expire` (expiry churn) | 100,000 | 2.21 ms | 0.73 ms | **3.04x faster** |
+| `Refresh` (overwrite resident keys) | 1,000 | 11.70 µs | 12.13 µs | 1.04x slower, 0 B vs 33.5 KB |
+| `Refresh` (overwrite resident keys) | 100,000 | 1.07 ms | 1.01 ms | 1.06x faster, 0 B vs 4.16 MB |
+| `Get` (1,024 warm hits) | 100,000 | 8.51 µs | 9.11 µs | 1.07x slower |
+| `GetMissing` | 1,000 | 2.09 µs | 5.41 µs | **2.59x slower** |
+| `GetMissing` | 100,000 | 184 µs | 519 µs | **2.83x slower** |
+
+`Put` and `Expire` are where the hand-roll pays for its queue: each eviction or expiry is a
+`PriorityQueue` dequeue, `O(log n)`, against an unlink here. `Refresh` is a tie on time, and the
+difference is memory. The hand-roll's queue gains one entry per overwrite and sheds them only as
+they reach the top, so a cache renewed 10,000 times a second with a one-hour time-to-live holds
+36 million queue entries; this one holds `Capacity` slots whatever the write rate. Hits cost a few
+percent more. Misses on dense integer keys are the rows that lose, for the reason given under
+[LruCache's numbers](#lrucache-performance): the baseline `Dictionary` hashes small integers to
+themselves and lays them out without a collision.
+
+**One pre-registered kill criterion was missed.** [#707](https://github.com/marius-bughiu/Celerity/issues/707)
+set three bars against this hand-roll: eviction churn at least 1.5x faster with no allocation, renewals
+at least 1.5x faster, and hits no more than 1.2x slower. `Put` and `Get` clear theirs; the `Refresh`
+tie misses, and the issue said a miss there meant closing. The type ships anyway, on the maintainer's
+call.
+
+### Constructors
+
+```csharp
+public TtlCache(int capacity, TimeSpan defaultTimeToLive)
+
+public TtlCache(int capacity, TimeSpan defaultTimeToLive, TimeProvider timeProvider)
+```
+
+The first overload times entries with `TimeProvider.System`. `defaultTimeToLive` is what a write uses
+when it does not name its own time-to-live. The provider's `TimestampFrequency` is read once, at
+construction.
+
+**Throws:**
+
+- `ArgumentNullException` if `timeProvider` is `null`. This takes priority over the other checks.
+- `ArgumentOutOfRangeException` if `capacity` is less than 1, if `defaultTimeToLive` is neither
+  positive nor `Timeout.InfiniteTimeSpan`, or if the provider's `TimestampFrequency` is not positive.
+
+There is no constructor that primes the cache from a sequence of pairs, as `LruCache` has: every entry
+it wrote would share one expiry time, and a `foreach` over `AddOrUpdate` says the same thing.
+
+### Methods and properties
+
+- `int Capacity` — the maximum number of entries retained.
+- `int Count` — the resident entries (never greater than `Capacity`), including expired entries that
+  no write has purged yet. Call `RemoveExpired()` first for a count of live entries.
+- `TimeSpan DefaultTimeToLive` — the time-to-live a write uses when it does not name one.
+- `TimeProvider TimeProvider` — the clock.
+- `TValue? this[TKey key]` — **get** throws `KeyNotFoundException` if the key is absent or expired;
+  **set** behaves like `AddOrUpdate(key, value)`.
+- `bool TryGet(TKey key, out TValue? value)` — `false` for an absent or expired key. Changes nothing.
+- `bool ContainsKey(TKey key)` — `true` only for a live key. Changes nothing.
+- `bool TryGetTimeToLive(TKey key, out TimeSpan timeToLive)` — the time left, rounded up to a whole
+  `TimeSpan` tick, or `Timeout.InfiniteTimeSpan` for an entry that never expires. Changes nothing.
+- `void AddOrUpdate(TKey key, TValue? value)` / `void AddOrUpdate(TKey key, TValue? value, TimeSpan timeToLive)`
+  — adds the key or overwrites it, restarting its time-to-live.
+- `bool TryAdd(TKey key, TValue? value)` / `bool TryAdd(TKey key, TValue? value, TimeSpan timeToLive)` —
+  adds the key unless a *live* entry has it, in which case it returns `false` and leaves that entry's
+  value and expiry unchanged. An expired key counts as absent.
+- `void Add(TKey key, TValue? value)` / `void Add(TKey key, TValue? value, TimeSpan timeToLive)` — as
+  `TryAdd`, but throws `ArgumentException` for a live key.
+- `bool Remove(TKey key)` / `bool Remove(TKey key, out TValue? value)` — removes a live entry,
+  optionally returning its value. An expired key counts as absent.
+- `int RemoveExpired()` — removes every expired entry and returns how many. Writes already do this; call
+  it to release values from a cache that has gone quiet.
+- `void Clear()` — removes all entries; the backing storage is retained. On a non-empty cache it resets
+  every slot, so it costs `O(Capacity)` however few entries there are.
+- `Enumerator GetEnumerator()` — an allocation-free struct enumerator over the entries live when it
+  was created, in no particular order. It visits every slot, so it costs `O(Capacity)`.
+
+Every write overload validates a per-write `timeToLive` before it changes anything, and throws
+`ArgumentOutOfRangeException` unless it is positive or `Timeout.InfiniteTimeSpan`.
+
+### Enumeration and versioning
+
+`MoveNext` and `Reset` throw `InvalidOperationException` after an insert, an eviction, a removal, or a
+`Clear` of a non-empty cache, including the removals of the purge a write runs first. Reads never do,
+and neither does an overwrite, which moves an entry in expiry order but not between slots. The type
+implements `IEnumerable<KeyValuePair<TKey, TValue?>>` but not `IReadOnlyCollection`, since `Count`
+can include entries that enumeration skips.
+
+### Default-key handling
+
+`default(TKey)` — `0` for `int`, `null` for reference types — is a valid key, and the whole surface
+works with it. The key index hashes the default key to a fixed bucket without invoking the hasher.
+
+### Thread safety
+
+`TtlCache` is not thread-safe; concurrent callers must synchronize externally. Reads write nothing,
+so concurrent readers are safe only while no writer runs.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+using Celerity.Hashing;
+
+// Cache resolved addresses for five minutes; keep at most 10,000 hosts.
+var dns = new TtlCache<string, IPAddress, StringFnV1AHasher>(
+    capacity: 10_000, defaultTimeToLive: TimeSpan.FromMinutes(5));
+
+IPAddress Resolve(string host)
+{
+    if (dns.TryGet(host, out IPAddress? cached))
+        return cached!;                     // live: written less than five minutes ago
+
+    IPAddress fresh = LookUp(host);
+    dns[host] = fresh;                      // purges expired hosts; if still full, evicts the one closest to expiry
+    return fresh;
+}
+
+// A record that says how long it may be cached gets that time-to-live instead of the default.
+dns.AddOrUpdate("short-lived.example", IPAddress.Loopback, TimeSpan.FromSeconds(30));
+dns.TryGetTimeToLive("short-lived.example", out TimeSpan left); // about 30 seconds
 ```
 
 ## Deque&lt;T&gt;

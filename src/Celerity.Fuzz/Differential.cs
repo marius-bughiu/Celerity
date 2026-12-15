@@ -62,6 +62,7 @@ internal static class Differential
         ("LfuCache", LfuCacheCase),
         ("SieveCache", SieveCacheCase),
         ("TinyLfuCache", TinyLfuCacheCase),
+        ("TtlCache", TtlCacheCase),
         ("CelerityMultiMap", CelerityMultiMapCase),
         ("FrozenCelerityDictionary", FrozenCase),
         ("FrozenCeleritySet", FrozenSetCase),
@@ -2139,6 +2140,136 @@ internal static class Differential
 
         // The segments themselves: window, probation, protected, each newest first.
         CheckSameSequence(sut.Select(e => e.Key), [.. window, .. probation, .. guarded], "enumeration");
+    }
+
+    // TtlCache vs a scan-based reference: one Dictionary of (value, expiry), purged by scanning every
+    // entry and evicted by scanning for the earliest expiry, sharing nothing with the cache's in-order list
+    // and out-of-order heap. Time-to-live values run 1-12 ticks plus infinite against a default of 5, and
+    // the clock moves 0-3 ticks at a time, so writes land on both sides of write order and entries expire
+    // constantly. Entries whose expiry ties may be evicted in any order, so the reference evicts whichever
+    // of the tied keys the cache dropped and fails unless it dropped exactly one. One case in eight takes a
+    // capacity of 40-80 over a key domain of its own, so the heap grows several levels deep.
+    private static void TtlCacheCase(Random rng)
+    {
+        const long Never = long.MaxValue;
+        const long DefaultTicks = 5;
+        bool wide = rng.Next(0, 8) == 0;
+        int capacity = wide ? rng.Next(40, 81) : rng.Next(1, 13);
+        int keyLo = wide ? 0 : MinKey;
+        int keyHi = wide ? capacity + 20 : MaxKey;
+        var clock = new FuzzClock();
+        var sut = new TtlCache<int, int, Int32WangNaiveHasher>(capacity, TimeSpan.FromTicks(DefaultTicks), clock);
+        var map = new Dictionary<int, (int Value, long Expiry)>();
+
+        int Purge()
+        {
+            var dead = map.Where(p => p.Value.Expiry <= clock.Now).Select(p => p.Key).ToList();
+            foreach (int k in dead)
+                map.Remove(k);
+            return dead.Count;
+        }
+
+        bool Write(int key, int value, long ticks, bool overwrite)
+        {
+            Purge();
+            long expiry = ticks == Never ? Never : clock.Now + ticks;
+            if (map.ContainsKey(key))
+            {
+                if (!overwrite)
+                    return false;
+                map[key] = (value, expiry);
+                return true;
+            }
+            if (map.Count == capacity)
+            {
+                long earliest = map.Values.Min(e => e.Expiry);
+                var dropped = map.Where(p => p.Value.Expiry == earliest && !sut.ContainsKey(p.Key)).Select(p => p.Key).ToList();
+                Check(dropped.Count == 1, $"eviction dropped {dropped.Count} of the earliest-expiring keys");
+                map.Remove(dropped[0]);
+            }
+            map.Add(key, (value, expiry));
+            return true;
+        }
+
+        int ops = wide ? rng.Next(0, 3000) : OpCount(rng);
+        for (int i = 0; i < ops; i++)
+        {
+            int key = rng.Next(keyLo, keyHi + 1);
+            int value = rng.Next();
+            int ttl = rng.Next(0, 13); // 0 is infinite
+            long ticks = ttl == 0 ? Never : ttl;
+            TimeSpan span = ttl == 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromTicks(ttl);
+            switch (rng.Next(0, 40))
+            {
+                case < 9:
+                    sut.AddOrUpdate(key, value);
+                    Write(key, value, DefaultTicks, overwrite: true);
+                    break;
+                case < 17:
+                    sut.AddOrUpdate(key, value, span);
+                    Write(key, value, ticks, overwrite: true);
+                    break;
+                case < 21:
+                {
+                    bool useDefault = rng.Next(0, 2) == 0;
+                    bool added = useDefault ? sut.TryAdd(key, value) : sut.TryAdd(key, value, span);
+                    Check(added == Write(key, value, useDefault ? DefaultTicks : ticks, overwrite: false), $"TryAdd({key})");
+                    break;
+                }
+                case < 27:
+                {
+                    bool hit = map.TryGetValue(key, out var e) && clock.Now < e.Expiry;
+                    Check(sut.TryGet(key, out int actual) == hit, $"TryGet({key}) hit");
+                    Check(!hit || actual == e.Value, $"TryGet({key}) value");
+                    break;
+                }
+                case < 31:
+                {
+                    Purge();
+                    Check(sut.Remove(key) == map.Remove(key), $"Remove({key})");
+                    break;
+                }
+                case < 33:
+                    Check(sut.RemoveExpired() == Purge(), "RemoveExpired count");
+                    break;
+                case < 39:
+                    clock.Now += rng.Next(0, 4);
+                    break;
+                default:
+                    if (rng.Next(0, 8) != 0)
+                        break; // keep Clear rare, so the cache fills and the heap builds up
+                    sut.Clear();
+                    map.Clear();
+                    break;
+            }
+        }
+
+        Check(sut.Count == map.Count, $"Count {sut.Count} != {map.Count}");
+        Check(sut.Count <= capacity, $"Count {sut.Count} exceeds capacity {capacity}");
+
+        var live = new HashSet<int>();
+        for (int k = keyLo; k <= keyHi; k++)
+        {
+            bool expected = map.TryGetValue(k, out var e) && clock.Now < e.Expiry;
+            if (expected)
+                live.Add(k);
+            Check(sut.ContainsKey(k) == expected, $"ContainsKey({k})");
+            Check(sut.TryGet(k, out int v) == expected && (!expected || v == e.Value), $"value at {k}");
+            Check(sut.TryGetTimeToLive(k, out TimeSpan left) == expected
+                && (!expected || left == (e.Expiry == Never ? Timeout.InfiniteTimeSpan : TimeSpan.FromTicks(e.Expiry - clock.Now))),
+                $"time to live at {k}");
+        }
+        Check(live.SetEquals(sut.Select(p => p.Key)), "enumeration is the live set");
+    }
+
+    // A clock that moves only when the case moves it; one timestamp tick is one TimeSpan tick.
+    private sealed class FuzzClock : TimeProvider
+    {
+        public long Now;
+
+        public override long GetTimestamp() => Now;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     }
 
     // LfuCache vs a sort-based reference LFU. The BCL has no cache of any policy, so the oracle is the

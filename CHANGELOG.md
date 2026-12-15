@@ -4,6 +4,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **`TtlCache<TKey, TValue, THasher>`**, a fixed-capacity cache whose entries expire a set time after they are written (a default, or one per write); reads treat an expired entry as absent, and a full cache drops expired entries and then the entry closest to expiry. The library's other caches evict only by use. Against a `Dictionary` + `PriorityQueue` hand-roll on an Apple M4 (capacity 1,024, 100,000-item runs), eviction churn was 2.45x faster and expiry churn 3.04x; renewals tied on time but allocated nothing, where the hand-roll allocated 4.16 MB. Hits cost 1.07x, and misses on dense integer keys 2.83x. Time comes from a `TimeProvider`. Ships with tests, a benchmark, dashboard cards, a fuzz target, an AOT check and docs. Closes #707.
+
 ### Fixed
 
 - `BTreeSet` and `BTreeDictionary`: a comparer that threw during `Remove` could lose the removed element, duplicate its neighbour and leave `Count` one too high, even if it throws for only one pair of values. Once the element is found, `Remove` no longer calls the comparer. A throw while still searching now leaves the contents unchanged and invalidates live enumerators if the tree was rebalanced. Closes #716.

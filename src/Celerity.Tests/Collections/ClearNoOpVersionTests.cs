@@ -457,6 +457,14 @@ public class ClearNoOpVersionTests
     }
 
     [Fact]
+    public void TtlCacheClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
+    {
+        var cache = new TtlCache<int, string, Int32WangHasher>(4, TimeSpan.FromHours(1), new ManualTimeProvider());
+        AssertClearBumpsVersionOnlyWhenItRemovesSomething(
+            () => cache.GetEnumerator(), cache.Clear, () => cache.Count, () => cache.Add(1, "a"));
+    }
+
+    [Fact]
     public void IndexedPriorityQueueClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
     {
         var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>();
