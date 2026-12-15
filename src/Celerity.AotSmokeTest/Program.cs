@@ -657,6 +657,42 @@ void Check(bool condition, string message)
     Check(cache.Count == 0 && cache.GetFrequencyEstimate(2) == 0, "TinyLfuCache Clear forgets frequencies");
 }
 
+// TtlCache — fixed-capacity cache whose entries expire. Exercise put/get on a manual clock, expiry,
+// a per-write time-to-live that lands out of write order (the heap path), eviction of the entry closest
+// to expiry, the time left, the purge a write runs, RemoveExpired, the struct enumerator, and the
+// system-clock constructor that reads Stopwatch directly.
+{
+    var clock = new AotManualClock();
+    var cache = new TtlCache<int, string, Int32WangNaiveHasher>(3, TimeSpan.FromTicks(10), clock);
+    cache[0] = "zero"; // default key
+    cache[1] = "one";
+    cache.AddOrUpdate(2, "two", TimeSpan.FromTicks(4)); // expires before 0 and 1
+    Check(cache.Count == 3 && cache[0] == "zero" && cache[2] == "two", "TtlCache put/get + default key");
+    Check(cache.TryGetTimeToLive(2, out TimeSpan left) && left == TimeSpan.FromTicks(4), "TtlCache time left");
+
+    cache[3] = "three"; // full: evicts 2, the earliest expiry, not 0, the oldest write
+    Check(!cache.ContainsKey(2) && cache.ContainsKey(0) && cache.ContainsKey(3), "TtlCache evicts the earliest expiry");
+
+    clock.Now = 10;
+    Check(!cache.TryGet(0, out _) && cache.Count == 3, "TtlCache reads expire without mutating");
+    cache.AddOrUpdate(4, "four", Timeout.InfiniteTimeSpan);
+    Check(cache.Count == 1 && cache.ContainsKey(4), "TtlCache writes purge expired entries");
+    Check(cache.TryGetTimeToLive(4, out left) && left == Timeout.InfiniteTimeSpan, "TtlCache infinite time-to-live");
+
+    cache[5] = "five";
+    var keys = new List<int>();
+    foreach (var kvp in cache) keys.Add(kvp.Key);
+    keys.Sort();
+    Check(keys.Count == 2 && keys[0] == 4 && keys[1] == 5, "TtlCache enumeration");
+
+    clock.Now = 20;
+    Check(cache.RemoveExpired() == 1 && cache.Remove(4, out string? removed) && removed == "four", "TtlCache RemoveExpired + Remove out value");
+
+    var system = new TtlCache<string, int, StringFnV1AHasher>(4, TimeSpan.FromHours(1));
+    system["a"] = 1;
+    Check(system.TryGet("a", out int a) && a == 1 && system.TimeProvider == TimeProvider.System, "TtlCache system clock");
+}
+
 // Deque — growable double-ended queue over a circular buffer. Exercise both-ends push/pop,
 // the front-relative indexer, wrap-around growth, Try* peeks, the front-to-back struct
 // enumerator, and the IEnumerable constructor.
@@ -3685,6 +3721,33 @@ void Check(bool condition, string message)
     Check(unit.Search(unit.GetVector(42), 1)[0].Id == 42, "HnswIndex<DotProductDistance>");
 }
 
+// HammingIndex — exact near-duplicate search over 64-bit fingerprints. Add, the five queries, Remove (which moves
+// the last entry), the struct enumerator and Clear, under a value-type and a reference-type TValue so the AOT
+// publish compiles both the probe loops and the value-clearing paths.
+{
+    var index = new HammingIndex<string>(maxDistance: 3);
+    for (int i = 0; i < 500; i++)
+        index.Add(unchecked((ulong)i * 0x9E3779B97F4A7C15UL), "f" + i);
+    ulong stored = unchecked(42UL * 0x9E3779B97F4A7C15UL);
+    ulong near = stored ^ 0b1011UL;
+    Check(index.CountWithin(near, 3) == 1 && index.ContainsWithin(near, 3) && !index.ContainsWithin(near, 2),
+        "HammingIndex CountWithin / ContainsWithin");
+    Check(index.GetWithin(near, 3)[0].Value == "f42" && index.GetWithin(near, 3)[0].Distance == 3, "HammingIndex GetWithin");
+    var buffer = new HammingMatch<string>[2];
+    Check(index.CopyWithin(stored, 0, buffer) == 1 && buffer[0].Fingerprint == stored, "HammingIndex CopyWithin");
+    Check(index.TryFindNearest(near, out var nearest) && nearest.Value == "f42", "HammingIndex TryFindNearest");
+    Check(index.Remove(0, "f0") && !index.Remove(0, "f0") && index.Count == 499, "HammingIndex Remove");
+    int entries = 0;
+    foreach (var entry in index) entries++;
+    Check(entries == 499, "HammingIndex enumeration");
+    index.Clear();
+    Check(index.Count == 0 && !index.ContainsWithin(near, 3), "HammingIndex Clear");
+
+    var exact = new HammingIndex<int>(maxDistance: 0);
+    exact.Add(ulong.MaxValue, 1);
+    Check(exact.CountWithin(ulong.MaxValue, 0) == 1 && exact.CountWithin(0, 0) == 0, "HammingIndex<int> MaxDistance 0");
+}
+
 // InvertibleBloomFilter — set reconciliation over ulong keys. Exercise both constructors, Add / Remove /
 // Subtract / TryDecode (success and failure), IsEmpty, Clear, RecommendedCellCount and the
 // WriteTo / ToArray / ReadFrom wire format, so the AOT publish compiles the pooled peel and the
@@ -5065,4 +5128,14 @@ internal enum AotSparseFlags
 internal readonly struct AotConstantHasher : IHashProvider<int>
 {
     public int Hash(int key) => 0;
+}
+
+// A clock the TtlCache smoke test moves by hand; one timestamp tick is one TimeSpan tick.
+internal sealed class AotManualClock : TimeProvider
+{
+    public long Now;
+
+    public override long GetTimestamp() => Now;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 }

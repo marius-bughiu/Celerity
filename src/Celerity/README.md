@@ -31,7 +31,7 @@ if (byName.TryGetValue("bob", out int id))
 |---|---|
 | [Dictionaries](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#dictionaries) | `CelerityDictionary`, `IntDictionary`, `LongDictionary`, `RobinHoodDictionary`, `SwissDictionary`, `HashCachingDictionary`, `PooledCelerityDictionary`, `LinkedDictionary`, `BiDictionary`, `FrozenCelerityDictionary`, `CelerityMultiMap`, `CelerityMultiSet`, `SmallDictionary`, `EnumMap`, `SparseMap`, `SlotMap`, `PersistentHashMap`, `PersistentSortedMap` |
 | [Sets](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#sets) | `CeleritySet`, `IntSet`, `LongSet`, `SwissSet`, `RobinHoodSet`, `HashCachingSet`, `PooledCeleritySet`, `LinkedSet`, `FrozenCeleritySet`, `SmallSet`, `EnumSet`, `SparseSet`, `HierarchicalBitSet`, `CompressedIntSet`, `CompressedLongSet`, `PersistentHashSet`, `PersistentSortedSet` |
-| [Caches](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#caches) | `LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache` |
+| [Caches](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#caches) | `LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache`, `TtlCache` |
 | [Sequences](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#sequences) | `Deque`, `BTreeList`, `GapBuffer`, `SegmentedList`, `PersistentVector` |
 | [Union-find](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#union-find) | `DisjointSet` |
 | [Priority queues](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#priority-queues) | `IndexedPriorityQueue`, `MinMaxHeap`, `RadixHeap` |
@@ -39,7 +39,7 @@ if (byName.TryGetValue("bob", out int id))
 | [Span-keyed string lookups](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#span-keyed-string-lookups) | `StringInternTable` |
 | [Sorted collections](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#sorted-ordered-collections) | `BTreeDictionary`, `BTreeSet`, `RankedSet`, `RankedDictionary`, `RankedMultiSet`, `FrozenSortedSet`, `FrozenSortedMap` |
 | [Range aggregates](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#range-aggregates) | `FenwickTree`, `SegmentTree`, `LazySegmentTree`, `SparseTable`, `AggregatingQueue`, `WaveletTree` |
-| [Spatial & interval indexes](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `HnswIndex`, `IntervalTree`, `RangeMap` |
+| [Spatial & interval indexes](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `HnswIndex`, `HammingIndex`, `IntervalTree`, `RangeMap` |
 | [Graphs](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#graphs) | `CompressedGraph`, `IncrementalTopologicalOrder`, `AncestryIndex` |
 | [Text](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#text) | `SuffixArray`, `AhoCorasick`, `EditDistanceIndex`, `Rope` |
 | [Timers](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md#timers) | `TimerWheel` |
