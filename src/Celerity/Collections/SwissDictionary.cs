@@ -479,6 +479,11 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (_count == 0 && _growthLeft == _threshold)
             return;
 
+        // Dropping the tombstones of an emptied table changes nothing an enumerator can see, so only
+        // clearing entries invalidates enumerators: clearing an empty dictionary keeps them valid.
+        if (_count != 0)
+            _version++;
+
         _controls.AsSpan().Fill(Empty);
         Array.Clear(_keys, 0, _keys.Length);
         Array.Clear(_values, 0, _values.Length);
@@ -486,15 +491,15 @@ public class SwissDictionary<TKey, TValue, THasher>
         _defaultKeyValue = default;
         _count = 0;
         _growthLeft = _threshold;
-        _version++;
     }
 
     /// <summary>
     /// Ensures that the dictionary can hold at least <paramref name="capacity"/> entries without
     /// resizing. If it cannot yet, the backing table is rebuilt once, which drops the tombstones left by
-    /// earlier removals: at its current size if that leaves room to spare, and grown otherwise.
-    /// Pre-sizing before a bulk insert of a known size avoids the incremental rehashes an unsized
-    /// dictionary would otherwise pay as it grows. The dictionary is never shrunk by this call.
+    /// earlier removals. The rebuild grows the table when it is too small for the request, and also when
+    /// keeping its size would soon cost another rebuild, as the remarks describe. Pre-sizing before a bulk
+    /// insert of a known size avoids the incremental rehashes an unsized dictionary would otherwise pay as
+    /// it grows. The dictionary is never shrunk by this call.
     /// </summary>
     /// <param name="capacity">The minimum number of entries the dictionary must hold without resizing.</param>
     /// <returns>
@@ -505,9 +510,10 @@ public class SwissDictionary<TKey, TValue, THasher>
     /// <remarks>
     /// The room is kept for additions: a later removal that leaves a tombstone uses up one entry of it
     /// until the next rebuild. So when the table is already large enough for the request, a rebuild keeps
-    /// its size only if the request leaves at least a quarter of that size's room spare, and doubles it
-    /// otherwise: a table churning near its limit, with this call before each Add, then grows once instead
-    /// of being rehashed again and again.
+    /// its size only if its entries fill less than half of that size's room and the request leaves at least
+    /// a quarter of the room spare. Otherwise the rebuild doubles the table, as an Add's own rebuild does
+    /// once half the room is filled: a table churning with this call before each Add then grows when it
+    /// would without the call, instead of being rehashed again and again.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="capacity"/> is negative, or more than the largest table (2<sup>30</sup> slots) can hold at
@@ -521,13 +527,17 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (RoomBeforeRebuild < capacity)
         {
             // A rebuild drops every tombstone and so frees the whole threshold, which means the table has
-            // to grow only when its threshold is short of the request. Keeping the size, though, leaves just
-            // the slack above the request for the tombstones later removals leave: with less than a quarter
-            // of the threshold spare, a caller churning near the threshold that calls this before each Add
-            // would rehash the whole table every few operations, so the table doubles instead. The cap at
-            // the largest table keeps the size there, where the request still fits.
+            // to grow only when its threshold is short of the request. Keeping the size can still cost more
+            // than doubling, in two cases. Once half the threshold is live, the rebuild an Add makes doubles
+            // the table (see Resize()), so a caller that calls this before each Add would otherwise rehash in
+            // place where the Add would have grown the table, and again each time the tombstones build up.
+            // And with less than a quarter of the threshold spare beyond the request, the tombstones later
+            // removals leave soon take that slack again, so a caller churning near the threshold would
+            // rehash the whole table every few operations. The cap at the largest table keeps the size
+            // there, where the request still fits.
             int newCapacity = Math.Max(_capacity, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor));
-            if (newCapacity == _capacity && _threshold - capacity < (_threshold >> 2))
+            bool halfLive = _count - (_hasDefaultKey ? 1 : 0) >= (_threshold >> 1);
+            if (newCapacity == _capacity && (halfLive || _threshold - capacity < (_threshold >> 2)))
                 newCapacity = (int)Math.Min(2L * _capacity, FastUtils.MaxPowerOfTwoCapacity);
             Resize(newCapacity);
             _version++;
