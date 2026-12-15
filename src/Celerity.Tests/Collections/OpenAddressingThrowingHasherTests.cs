@@ -250,7 +250,8 @@ public class OpenAddressingThrowingHasherTests
     // the same Count, and every key reachable by a lookup. Runs with the hasher disarmed.
     private static void AssertMatches(Probe probe, Dictionary<int, string> model, IEnumerable<int> absent, string context)
     {
-        Assert.True(model.Count == probe.Count(), $"{context}: Count {probe.Count()}, expected {model.Count}");
+        int count = probe.Count();
+        Assert.True(model.Count == count, $"{context}: Count {count}, expected {model.Count}");
 
         var contents = probe.Contents().OrderBy(e => e.Key).ToList();
         var expected = model.Select(kv => (kv.Key, kv.Value)).OrderBy(e => e.Key).ToList();
