@@ -523,6 +523,7 @@ function escapeHtml(s) {
     { key: 'LfuCache',            title: 'LfuCache<int, int, ...>',                  vs: 'Dictionary + SortedSet LFU', ops: ['Put', 'Get', 'GetMissing'] },
     { key: 'SieveCache',          title: 'SieveCache<int, int, ...>',                vs: 'Dictionary + LinkedList LRU', ops: ['Put', 'Get', 'GetMissing', 'ZipfWorkload'] },
     { key: 'TinyLfuCache',        title: 'TinyLfuCache<int, int, ...>',              vs: 'Dictionary + LinkedList LRU', ops: ['Put', 'Get', 'GetMissing', 'ZipfWorkload', 'LoopWorkload'] },
+    { key: 'TtlCache',            title: 'TtlCache<int, int, ...>',                  vs: 'Dictionary + PriorityQueue TTL', ops: ['Put', 'Get', 'GetMissing', 'Refresh', 'Expire'] },
     // Deque is a sequence collection benchmarked against LinkedList (the BCL's only O(1)-both-ends type).
     { key: 'Deque',               title: 'Deque<int>',                               vs: 'LinkedList<int>',       ops: ['PushFront', 'Queue', 'Enumerate'] },
     // BTreeList is the positional list, benchmarked against the List<int> it replaces: Insert and RemoveAt at
@@ -630,6 +631,11 @@ function escapeHtml(s) {
     // sorted buffer — so the arms differ in strategy only. Recall (~99% at the default width) is not something a
     // benchmark can chart; the docs quote it beside these numbers. Build is the index's price against a flat copy.
     { key: 'HnswIndex',           title: 'HnswIndex<int, SquaredEuclidean> (vectors)', vs: 'float[] exact scan + top-k buffer', ops: ['KNearest', 'Build'] },
+    // HammingIndex is exact near-duplicate search over 64-bit fingerprints. The baseline is the scan a caller
+    // writes — one PopCount(stored ^ query) per fingerprint over a flat ulong[] — against half near-duplicate,
+    // half fresh queries. CountWithin is distance 3 (four 16-bit blocks), CountWithinWide distance 7 (eight 8-bit
+    // blocks, where candidates grow with the size); Build is the index's price against a flat copy.
+    { key: 'HammingIndex',        title: 'HammingIndex<int> (64-bit fingerprints)', vs: 'ulong[] PopCount scan', ops: ['CountWithin', 'CountWithinWide', 'Build'] },
     // IntervalTree answers the interval questions no position-indexed structure can — the baseline is the
     // List<T> scan a caller writes, since the BCL has no interval structure at all. AnyOverlap is the honest
     // arm: both sides stop at the first match there, so it is where the gap is narrowest.
@@ -647,6 +653,14 @@ function escapeHtml(s) {
     // order, against which the traversal and the build both lose at 1k and win only narrowly at 100k, and only
     // the transpose stays decisive.
     { key: 'CompressedGraph',     title: 'CompressedGraph (CSR)',                    vs: 'Dictionary<int, List<int>>, or List<int>[] on the Array/Neighbors/Topological/Reverse cards', ops: ['Neighbors', 'Traverse', 'TraverseArray', 'TraverseTight', 'Topological', 'Reverse', 'ReverseTight', 'Build', 'BuildTight'] },
+    // IncrementalTopologicalOrder is the growing-DAG axis CompressedGraph is build-once for. The baseline is the
+    // hand-roll: a List<int>[] adjacency, a depth-first cycle check from each new edge's target, and one Kahn
+    // pass. AddEdges is a DAG whose edges all agree with one ranking (shallow, small reachable sets: the narrower
+    // lead); AddEdgesReversed keeps the back edges that let reachable sets grow to a fixed share of the graph (the
+    // wider one).
+    // Sized 1k/10k, not 100k: on AddEdgesReversed the hand-roll is O(V) per insertion, so one 100k stream would
+    // take it about a hundred times as long as a 10k one.
+    { key: 'IncrementalTopologicalOrder', title: 'IncrementalTopologicalOrder (growing DAG)', vs: 'List<int>[] + DFS cycle check per edge + Kahn', ops: ['AddEdges', 'AddEdgesReversed'], items: [1000, 10000] },
     // AncestryIndex is the tree axis: the BCL has no tree type, so the baseline is an int[] of parents walked
     // with a precomputed depth array (its best case). IsAncestor and Lca run on a shallow random recursive tree,
     // where the walk is short and the margin smallest; DeepLca runs on a deep one, where the walk's cost grows

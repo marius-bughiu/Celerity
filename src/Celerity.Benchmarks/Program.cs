@@ -60,12 +60,14 @@ internal class Program
         typeof(MinHashLshIndexBenchmark),
         typeof(ThetaSketchBenchmark),
         typeof(HnswIndexBenchmark),
+        typeof(HammingIndexBenchmark),
         typeof(CountMinSketchBenchmark),
         typeof(TopKSketchBenchmark),
         typeof(LruCacheBenchmark),
         typeof(LfuCacheBenchmark),
         typeof(SieveCacheBenchmark),
         typeof(TinyLfuCacheBenchmark),
+        typeof(TtlCacheBenchmark),
         typeof(DequeBenchmark),
         typeof(PersistentVectorBenchmark),
         typeof(PersistentHashMapBenchmark),
@@ -96,6 +98,7 @@ internal class Program
         typeof(RangeMapBenchmark),
         typeof(IpPrefixTableBenchmark),
         typeof(CompressedGraphBenchmark),
+        typeof(IncrementalTopologicalOrderBenchmark),
         typeof(AncestryIndexBenchmark),
         typeof(BTreeDictionaryBenchmark),
         typeof(BTreeSetBenchmark),
@@ -182,6 +185,8 @@ internal class Program
         typeof(OrderedDictionaryRemoveBenchmark),
         // StringInternTableBenchmark's probe swept across token lengths, behind the length claims in its docs.
         typeof(StringInternTableTokenLengthBenchmark),
+        // HammingIndexBenchmark's count at distances 10, 12, 14 and 15, behind the scan crossover its docs quote.
+        typeof(HammingIndexDistanceBenchmark),
         // The string hashers' raw cost at fixed key lengths up to 512 characters, past the core hasher classes' 80.
         typeof(StringHasherKeyLengthBenchmark),
 

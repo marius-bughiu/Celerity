@@ -34,7 +34,7 @@ if (byName.TryGetValue("bob", out int id))
 |---|---|
 | [Dictionaries](docs/collections.md#dictionaries) | `CelerityDictionary`, `IntDictionary`, `LongDictionary`, `RobinHoodDictionary`, `SwissDictionary`, `HashCachingDictionary`, `PooledCelerityDictionary`, `LinkedDictionary`, `BiDictionary`, `FrozenCelerityDictionary`, `CelerityMultiMap`, `CelerityMultiSet`, `SmallDictionary`, `EnumMap`, `SparseMap`, `SlotMap`, `PersistentHashMap`, `PersistentSortedMap` |
 | [Sets](docs/collections.md#sets) | `CeleritySet`, `IntSet`, `LongSet`, `SwissSet`, `RobinHoodSet`, `HashCachingSet`, `PooledCeleritySet`, `LinkedSet`, `FrozenCeleritySet`, `SmallSet`, `EnumSet`, `SparseSet`, `HierarchicalBitSet`, `CompressedIntSet`, `CompressedLongSet`, `PersistentHashSet`, `PersistentSortedSet` |
-| [Caches](docs/collections.md#caches) | `LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache` |
+| [Caches](docs/collections.md#caches) | `LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache`, `TtlCache` |
 | [Sequences](docs/collections.md#sequences) | `Deque`, `BTreeList`, `GapBuffer`, `SegmentedList`, `PersistentVector` |
 | [Union-find](docs/collections.md#union-find) | `DisjointSet` |
 | [Priority queues](docs/collections.md#priority-queues) | `IndexedPriorityQueue`, `MinMaxHeap`, `RadixHeap` |
@@ -42,8 +42,8 @@ if (byName.TryGetValue("bob", out int id))
 | [Span-keyed string lookups](docs/collections.md#span-keyed-string-lookups) | `StringInternTable` |
 | [Sorted collections](docs/collections.md#sorted-ordered-collections) | `BTreeDictionary`, `BTreeSet`, `RankedSet`, `RankedDictionary`, `RankedMultiSet`, `FrozenSortedSet`, `FrozenSortedMap` |
 | [Range aggregates](docs/collections.md#range-aggregates) | `FenwickTree`, `SegmentTree`, `LazySegmentTree`, `SparseTable`, `AggregatingQueue`, `WaveletTree` |
-| [Spatial & interval indexes](docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `HnswIndex`, `IntervalTree`, `RangeMap`, `IpPrefixTable` |
-| [Graphs](docs/collections.md#graphs) | `CompressedGraph`, `AncestryIndex` |
+| [Spatial & interval indexes](docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `HnswIndex`, `HammingIndex`, `IntervalTree`, `RangeMap`, `IpPrefixTable` |
+| [Graphs](docs/collections.md#graphs) | `CompressedGraph`, `IncrementalTopologicalOrder`, `AncestryIndex` |
 | [Text](docs/collections.md#text) | `SuffixArray`, `AhoCorasick`, `EditDistanceIndex`, `Rope` |
 | [Timers](docs/collections.md#timers) | `TimerWheel` |
 | [Probabilistic & bit-level](docs/collections.md#probabilistic--bit-level) | `BloomFilter`, `CuckooFilter`, `XorFilter`, `BinaryFuseFilter`, `RangeFilter`, `MinimalPerfectHash`, `HyperLogLog`, `SlidingHyperLogLog`, `MinHashSketch`, `MinHashLshIndex`, `ThetaSketch`, `InvertibleBloomFilter`, `CountMinSketch`, `TopKSketch`, `BitSet`, `BitPackedArray`, `RankSelectBitVector`, `EliasFanoSequence`, `CompressedTimeSeries` |

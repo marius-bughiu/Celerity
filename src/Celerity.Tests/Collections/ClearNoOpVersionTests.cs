@@ -399,6 +399,14 @@ public class ClearNoOpVersionTests
     }
 
     [Fact]
+    public void HammingIndexClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
+    {
+        var index = new HammingIndex<int>(3);
+        AssertClearBumpsVersionOnlyWhenItRemovesSomething(
+            () => index.GetEnumerator(), index.Clear, () => index.Count, () => index.Add(0xF0F0UL, 1));
+    }
+
+    [Fact]
     public void StringInternTableClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
     {
         var table = new StringInternTable();
@@ -452,6 +460,14 @@ public class ClearNoOpVersionTests
     public void TinyLfuCacheClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
     {
         var cache = new TinyLfuCache<int, string, Int32WangHasher>(capacity: 4);
+        AssertClearBumpsVersionOnlyWhenItRemovesSomething(
+            () => cache.GetEnumerator(), cache.Clear, () => cache.Count, () => cache.Add(1, "a"));
+    }
+
+    [Fact]
+    public void TtlCacheClear_ShouldNotBumpTheVersion_WhenAlreadyEmpty()
+    {
+        var cache = new TtlCache<int, string, Int32WangHasher>(4, TimeSpan.FromHours(1), new ManualTimeProvider());
         AssertClearBumpsVersionOnlyWhenItRemovesSomething(
             () => cache.GetEnumerator(), cache.Clear, () => cache.Count, () => cache.Add(1, "a"));
     }

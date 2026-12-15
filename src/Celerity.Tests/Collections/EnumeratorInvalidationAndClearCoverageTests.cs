@@ -755,6 +755,37 @@ public class EnumeratorInvalidationAndClearCoverageTests
     }
 
     [Fact]
+    public void HammingIndexClear_ShouldBeNoOpAndKeepEnumeratorsValid_WhenAlreadyEmpty()
+    {
+        var index = new HammingIndex<string>(3);
+        var enumerator = index.GetEnumerator();
+
+        index.Clear();
+
+        Assert.Equal(0, index.Count);
+        Assert.False(enumerator.MoveNext());
+
+        index.Add(0xABCDUL, "a");
+        Assert.Equal("a", Assert.Single(index.GetWithin(0xABCDUL, 0)).Value);
+    }
+
+    [Fact]
+    public void HammingIndexClear_ShouldReleaseValues_WhenValuesAreReferenceTyped()
+    {
+        var index = new HammingIndex<string>(3);
+        index.Add(1, "a");
+        index.Add(2, "b");
+
+        index.Clear();
+
+        Assert.Equal(0, index.Count);
+        Assert.Empty(index);
+        Assert.False(index.ContainsWithin(1, 3));
+        index.Add(1, "c");
+        Assert.Equal("c", Assert.Single(index).Value);
+    }
+
+    [Fact]
     public void LruCacheClear_ShouldBeNoOpAndKeepEnumeratorsValid_WhenAlreadyEmpty()
     {
         var cache = new LruCache<int, string, Int32WangHasher>(4);
@@ -858,6 +889,46 @@ public class EnumeratorInvalidationAndClearCoverageTests
     public void TinyLfuCacheClear_ShouldBeNoOpAndKeepEnumeratorsValid_WhenAlreadyEmpty()
     {
         var cache = new TinyLfuCache<int, string, Int32WangHasher>(4);
+        var enumerator = cache.GetEnumerator();
+
+        cache.Clear();
+
+        Assert.Equal(0, cache.Count);
+        Assert.Equal(4, cache.Capacity);
+
+        int seen = 0;
+        while (enumerator.MoveNext())
+            seen++;
+        Assert.Equal(0, seen);
+
+        cache.Add(1, "a");
+        Assert.Equal(1, cache.Count);
+    }
+
+    [Fact]
+    public void TtlCacheEnumeratorReset_ShouldThrowInvalidOperationException_WhenCacheModified()
+    {
+        var cache = new TtlCache<int, string, Int32WangHasher>(4, TimeSpan.FromHours(1), new ManualTimeProvider());
+        cache.Add(1, "a");
+        cache.Add(2, "b");
+
+        var enumerator = cache.GetEnumerator();
+        Assert.True(enumerator.MoveNext());
+
+        cache.AddOrUpdate(3, "c");
+
+        var ex = Assert.Throws<InvalidOperationException>(() => enumerator.Reset());
+        Assert.Contains("Collection was modified", ex.Message);
+
+        var second = cache.GetEnumerator();
+        cache.Remove(1);
+        Assert.Throws<InvalidOperationException>(() => second.MoveNext());
+    }
+
+    [Fact]
+    public void TtlCacheClear_ShouldBeNoOpAndKeepEnumeratorsValid_WhenAlreadyEmpty()
+    {
+        var cache = new TtlCache<int, string, Int32WangHasher>(4, TimeSpan.FromHours(1), new ManualTimeProvider());
         var enumerator = cache.GetEnumerator();
 
         cache.Clear();

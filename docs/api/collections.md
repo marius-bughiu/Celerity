@@ -6462,7 +6462,7 @@ without invoking the hasher, so a hasher is never handed `0`, `null` or an empty
 
 ### The key index
 
-All four caches (`LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache`) share one key→slot index. A slot never moves
+All five caches (`LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache`, `TtlCache`) share one key→slot index. A slot never moves
 while its entry is resident, so the index stores no entries of its own. Each bucket holds the first
 slot of its chain, and each slot records its key, its full hash and the next slot in the same bucket.
 There are at least twice as many buckets as slots, so a full cache leaves most buckets empty and a
@@ -6929,7 +6929,7 @@ public class TinyLfuCache<TKey, TValue, THasher>
     where THasher : struct, IHashProvider<TKey>
 ```
 
-The library's other three caches judge a key only by what happened while it was resident.
+The three caches that came before it judge a key only by what happened while it was resident.
 [`LruCache`](#lrucachetkey-tvalue-thasher) keeps recency, [`LfuCache`](#lfucachetkey-tvalue-thasher)
 keeps a use count that resets to 1 when the key is evicted and comes back, and
 [`SieveCache`](#sievecachetkey-tvalue-thasher) keeps one visited flag. None of them can learn from a key
@@ -6937,7 +6937,7 @@ that keeps returning after it was evicted. The plainest case is a **loop over mo
 cache holds**: a batch job re-reading a table, a crawler revisiting a site, a working set just over
 capacity. Each key comes back just after an LRU-ordered cache has evicted it, so all three miss
 **every** request. `TinyLfuCache` counts those returns in its sketch, keeps most of the loop resident,
-and misses about a third of them. It stays level with the best of the other three on a stationary
+and misses about a third of them. It stays level with the best of those three on a stationary
 Zipf stream, and the sketch ages, so popularity that drifts does not pin stale keys the way
 `LfuCache`'s counts do.
 
@@ -7034,7 +7034,7 @@ cache's own work; in a real cache each one is a trip to whatever the cache front
 | `GetMissing` | 100,000 | 198 µs | 265 µs | 1.34x slower |
 
 **The price of the sketch.** Every hit and insert updates four counters, and every insert into a full
-cache reads eight more, so this is the slowest of the four caches per operation. On the same warm
+cache reads eight more, so per operation this is the slowest of the four caches that evict by use. On the same warm
 hits `LruCache` takes 2.76 µs, about 3.7x less, and on the loop `SieveCache` takes 0.55 ms, half the
 time, while missing every request. The benchmark's `Get` arm cycles through the warm keys in order,
 which is also the worst case for the segments: each hit lands on probation's oldest entry, promotes
@@ -7125,6 +7125,211 @@ Customer GetCustomer(long id)
 
 // The estimate is available for keys that are not resident, too.
 int recentUses = cache.GetFrequencyEstimate(42);
+```
+
+## TtlCache&lt;TKey, TValue, THasher&gt;
+
+A fixed-capacity **time-to-live cache**, parameterized on a custom hash provider. Each entry expires a
+set time after it was written; a read treats an expired entry as absent, and a full cache drops expired
+entries first and then the entry closest to expiry.
+
+```csharp
+public class TtlCache<TKey, TValue, THasher>
+    : IEnumerable<KeyValuePair<TKey, TValue?>>
+    where THasher : struct, IHashProvider<TKey>
+```
+
+The BCL has no time-to-live cache, and the library's other four caches
+([`LruCache`](#lrucachetkey-tvalue-thasher), [`LfuCache`](#lfucachetkey-tvalue-thasher),
+[`SieveCache`](#sievecachetkey-tvalue-thasher), [`TinyLfuCache`](#tinylfucachetkey-tvalue-thasher))
+evict by use, never by age. Use this one when a cached value stops being *valid* after a while: DNS
+answers, access tokens, rate-limit and permission lookups, session state, negative-lookup caches.
+`Microsoft.Extensions.Caching.Memory.MemoryCache` answers the same need for concurrent callers, with an
+entry object allocated per write; the single-threaded hand-roll this type replaces is a
+`Dictionary<TKey, (TValue, long Expiry)>` plus a `PriorityQueue<TKey, long>` that says what expires
+next. That queue cannot change a priority, so every overwrite pushes a duplicate and leaves the old
+entry behind to be skipped later. Its size follows the writes made within one time-to-live, not the
+number of keys.
+
+### How it works
+
+Entries live in one fixed array of slots (allocated once, sized to `Capacity`), found through the key
+index the other caches share (see [The key index](#the-key-index)). Expiry order is kept in two
+structures threaded through the same slots:
+
+- **A list in write order.** A write whose expiry is no earlier than the latest expiry so far is
+  appended in `O(1)`, so the list is always sorted. With one time-to-live and a clock that does not run
+  backwards, every write lands here, and the cache behaves as a first-in, first-out queue by last write.
+- **A min-heap** for the rest: a write with a per-write time-to-live short enough to expire before
+  an earlier write. It costs `O(log h)` for `h` such entries.
+
+The entry closest to expiry is whichever of the list head and the heap root expires first. Each slot
+records where it sits, so an overwrite moves its entry in place and nothing is left stale.
+
+- **Reads are pure.** The indexer getter, `TryGet`, `ContainsKey` and `TryGetTimeToLive` compare the
+  entry's expiry with the clock and change nothing. An expired entry reads as absent.
+- **Writes purge.** `AddOrUpdate`, `TryAdd`, `Add` and `Remove` first remove every entry that has
+  expired, at `O(1)` each for list entries and `O(log h)` for heap entries. An expired entry therefore stays resident,
+  and keeps its value reachable, until the next write or `RemoveExpired()`, and `Count` includes it
+  until then.
+- **Eviction.** A new key that meets a cache still full after the purge evicts the entry with the
+  earliest expiry time. That is Redis's `volatile-ttl` policy, except that entries that never expire
+  are not exempt: once they are all that is left, they are evicted too. Entries whose expiry times are
+  equal are evicted in no particular order.
+- **Expiry is absolute.** An overwrite restarts the entry's time-to-live; a read does not. There is no
+  sliding expiration.
+
+Time comes from a `TimeProvider`, `TimeProvider.System` by default. The cache reads the system clock
+through `Stopwatch.GetTimestamp()` directly, skipping the virtual call. Pass your own provider to
+drive expiry from a test clock. An entry is live while the clock reads strictly before its expiry
+time. A time-to-live is rounded up to a whole clock tick, so a positive one always lasts at least
+one. `Timeout.InfiniteTimeSpan` means the entry never expires, and so does a time-to-live too long for
+the clock to represent.
+
+### Cost
+
+A read is one index lookup, one clock read and a compare. A write is one index lookup, one clock read
+and `O(1)` list work when its expiry is in write order, `O(log h)` when it is not, where `h` is the
+number of heap entries. Removing an entry, whether by `Remove`, eviction or purge, is `O(1)` from the
+list and `O(log h)` from the heap. On top of that, a write pays for every entry it purges, so one write
+after a quiet spell can purge up to `Capacity` entries. Each entry is purged at most once, so with one
+time-to-live writes are `O(1)` **amortized**, not worst case. Nothing allocates after construction.
+
+### Performance
+
+From `TtlCacheBenchmark` (capacity 1,024, Apple M-series, .NET 10). The baseline is the hand-roll
+described above, a `Dictionary` of value and expiry plus a `PriorityQueue` of expiries, reading the
+same clock as often. `Put`, `Get`, `GetMissing` and `Refresh` run on the system clock with a one-hour
+time-to-live, so nothing expires. `Expire` starts each iteration from an empty cache on a manual clock
+that advances one tick per write, with a time-to-live of half the capacity (512 ticks). Its first 512
+writes only insert (the cache peaks at 512 of its 1,024 slots), and every later write expires one older
+entry instead of evicting: 488 of the 1,000 writes at 1,000 items, 99,488 of 100,000. As in
+`LruCacheBenchmark`, the warm set is the smaller of the capacity and the item count, so at 1,000 items
+the first 24 `Put` writes fill free slots before eviction starts. `GetMissing` probes keys that were
+never inserted, read in order from a pool of 2^20, so the sequence repeats only about every million
+probes; a pool of 2^21 or 2^22 keys moved each `GetMissing` ratio by under 5%.
+
+| Arm | Items | Hand-roll | `TtlCache` | Ratio |
+|---|---:|---:|---:|---:|
+| `Put` (eviction churn) | 1,000 | 28.16 µs | 12.82 µs | **2.20x faster** |
+| `Put` (eviction churn) | 100,000 | 3.86 ms | 1.58 ms | **2.45x faster** |
+| `Expire` (expiry churn) | 1,000 | 13.39 µs | 5.77 µs | **2.32x faster** |
+| `Expire` (expiry churn) | 100,000 | 2.21 ms | 0.73 ms | **3.04x faster** |
+| `Refresh` (overwrite resident keys) | 1,000 | 11.70 µs | 12.13 µs | 1.04x slower, 0 B vs 33.5 KB |
+| `Refresh` (overwrite resident keys) | 100,000 | 1.07 ms | 1.01 ms | 1.06x faster, 0 B vs 4.16 MB |
+| `Get` (1,024 warm hits) | 100,000 | 8.51 µs | 9.11 µs | 1.07x slower |
+| `GetMissing` | 1,000 | 2.09 µs | 5.41 µs | **2.59x slower** |
+| `GetMissing` | 100,000 | 184 µs | 519 µs | **2.83x slower** |
+
+`Put` and `Expire` are where the hand-roll pays for its queue: each eviction or expiry is a
+`PriorityQueue` dequeue, `O(log n)`, against an unlink here. `Refresh` is a tie on time, and the
+difference is memory. The hand-roll's queue gains one entry per overwrite and sheds them only as
+they reach the top, so a cache renewed 10,000 times a second with a one-hour time-to-live holds
+36 million queue entries; this one holds `Capacity` slots whatever the write rate. Hits cost a few
+percent more. Misses on dense integer keys are the rows that lose, for the reason given under
+[LruCache's numbers](#lrucache-performance): the baseline `Dictionary` hashes small integers to
+themselves and lays them out without a collision.
+
+**One pre-registered kill criterion was missed.** [#707](https://github.com/marius-bughiu/Celerity/issues/707)
+set three bars against this hand-roll: eviction churn at least 1.5x faster with no allocation, renewals
+at least 1.5x faster, and hits no more than 1.2x slower. `Put` and `Get` clear theirs; the `Refresh`
+tie misses, and the issue said a miss there meant closing. The type ships anyway, on the maintainer's
+call.
+
+### Constructors
+
+```csharp
+public TtlCache(int capacity, TimeSpan defaultTimeToLive)
+
+public TtlCache(int capacity, TimeSpan defaultTimeToLive, TimeProvider timeProvider)
+```
+
+The first overload times entries with `TimeProvider.System`. `defaultTimeToLive` is what a write uses
+when it does not name its own time-to-live. The provider's `TimestampFrequency` is read once, at
+construction.
+
+**Throws:**
+
+- `ArgumentNullException` if `timeProvider` is `null`. This takes priority over the other checks.
+- `ArgumentOutOfRangeException` if `capacity` is less than 1, if `defaultTimeToLive` is neither
+  positive nor `Timeout.InfiniteTimeSpan`, or if the provider's `TimestampFrequency` is not positive.
+
+There is no constructor that primes the cache from a sequence of pairs, as `LruCache` has: every entry
+it wrote would share one expiry time, and a `foreach` over `AddOrUpdate` says the same thing.
+
+### Methods and properties
+
+- `int Capacity` — the maximum number of entries retained.
+- `int Count` — the resident entries (never greater than `Capacity`), including expired entries that
+  no write has purged yet. Call `RemoveExpired()` first for a count of live entries.
+- `TimeSpan DefaultTimeToLive` — the time-to-live a write uses when it does not name one.
+- `TimeProvider TimeProvider` — the clock.
+- `TValue? this[TKey key]` — **get** throws `KeyNotFoundException` if the key is absent or expired;
+  **set** behaves like `AddOrUpdate(key, value)`.
+- `bool TryGet(TKey key, out TValue? value)` — `false` for an absent or expired key. Changes nothing.
+- `bool ContainsKey(TKey key)` — `true` only for a live key. Changes nothing.
+- `bool TryGetTimeToLive(TKey key, out TimeSpan timeToLive)` — the time left, rounded up to a whole
+  `TimeSpan` tick, or `Timeout.InfiniteTimeSpan` for an entry that never expires. Changes nothing.
+- `void AddOrUpdate(TKey key, TValue? value)` / `void AddOrUpdate(TKey key, TValue? value, TimeSpan timeToLive)`
+  — adds the key or overwrites it, restarting its time-to-live.
+- `bool TryAdd(TKey key, TValue? value)` / `bool TryAdd(TKey key, TValue? value, TimeSpan timeToLive)` —
+  adds the key unless a *live* entry has it, in which case it returns `false` and leaves that entry's
+  value and expiry unchanged. An expired key counts as absent.
+- `void Add(TKey key, TValue? value)` / `void Add(TKey key, TValue? value, TimeSpan timeToLive)` — as
+  `TryAdd`, but throws `ArgumentException` for a live key.
+- `bool Remove(TKey key)` / `bool Remove(TKey key, out TValue? value)` — removes a live entry,
+  optionally returning its value. An expired key counts as absent.
+- `int RemoveExpired()` — removes every expired entry and returns how many. Writes already do this; call
+  it to release values from a cache that has gone quiet.
+- `void Clear()` — removes all entries; the backing storage is retained. On a non-empty cache it resets
+  every slot, so it costs `O(Capacity)` however few entries there are.
+- `Enumerator GetEnumerator()` — an allocation-free struct enumerator over the entries live when it
+  was created, in no particular order. It visits every slot, so it costs `O(Capacity)`.
+
+Every write overload validates a per-write `timeToLive` before it changes anything, and throws
+`ArgumentOutOfRangeException` unless it is positive or `Timeout.InfiniteTimeSpan`.
+
+### Enumeration and versioning
+
+`MoveNext` and `Reset` throw `InvalidOperationException` after an insert, an eviction, a removal, or a
+`Clear` of a non-empty cache, including the removals of the purge a write runs first. Reads never do,
+and neither does an overwrite, which moves an entry in expiry order but not between slots. The type
+implements `IEnumerable<KeyValuePair<TKey, TValue?>>` but not `IReadOnlyCollection`, since `Count`
+can include entries that enumeration skips.
+
+### Default-key handling
+
+`default(TKey)` — `0` for `int`, `null` for reference types — is a valid key, and the whole surface
+works with it. The key index hashes the default key to a fixed bucket without invoking the hasher.
+
+### Thread safety
+
+`TtlCache` is not thread-safe; concurrent callers must synchronize externally. Reads write nothing,
+so concurrent readers are safe only while no writer runs.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+using Celerity.Hashing;
+
+// Cache resolved addresses for five minutes; keep at most 10,000 hosts.
+var dns = new TtlCache<string, IPAddress, StringFnV1AHasher>(
+    capacity: 10_000, defaultTimeToLive: TimeSpan.FromMinutes(5));
+
+IPAddress Resolve(string host)
+{
+    if (dns.TryGet(host, out IPAddress? cached))
+        return cached!;                     // live: written less than five minutes ago
+
+    IPAddress fresh = LookUp(host);
+    dns[host] = fresh;                      // purges expired hosts; if still full, evicts the one closest to expiry
+    return fresh;
+}
+
+// A record that says how long it may be cached gets that time-to-live instead of the default.
+dns.AddOrUpdate("short-lived.example", IPAddress.Loopback, TimeSpan.FromSeconds(30));
+dns.TryGetTimeToLive("short-lived.example", out TimeSpan left); // about 30 seconds
 ```
 
 ## Deque&lt;T&gt;
@@ -11138,6 +11343,133 @@ var top = new HnswMatch<string>[10];
 int found = index.Search(Embed(question), top);
 ```
 
+## HammingIndex&lt;TValue&gt;
+
+```csharp
+public sealed class HammingIndex<TValue> : IReadOnlyCollection<KeyValuePair<ulong, TValue>>
+```
+
+An **exact near-duplicate index** over 64-bit fingerprints: given a query fingerprint it finds every stored fingerprint within a Hamming distance of it — the number of bits in which the two differ — without comparing the query against every fingerprint. Mutable: `Add`, `Remove` and `Clear` at any time.
+
+Near-duplicate detection hashes each item to a short fingerprint built so that similar items get fingerprints that differ in few bits: SimHash for text (the scheme Google's web crawler used to drop near-duplicate pages, at a distance of 3), aHash / dHash / pHash for images (distances up to about 10), or a binary code from a learned hash. .NET has no index for "which stored fingerprints are within `k` bits of this one", so the alternative is a scan: one `BitOperations.PopCount(stored ^ query)` per stored fingerprint. That is cheap per item and linear in the collection. [`EditDistanceIndex`](#editdistanceindex) answers the same question for strings under Levenshtein distance and [`MinHashLshIndex`](#minhashlshindextkey-t-thasher) for sets under Jaccard similarity (approximately); neither takes a fingerprint, and [`HnswIndex`](#hnswindextvalue-tdistance) is approximate float-vector search.
+
+### How it works
+
+`MaxDistance` (`k`) is fixed at construction, and the 64 bits are cut into `k + 1` contiguous blocks as evenly as they divide (four 16-bit blocks at `k = 3`; 22, 21 and 21 bits at `k = 2`; one 64-bit block at `k = 0`). Two fingerprints that differ in at most `k` bits cannot differ in all `k + 1` blocks, so they agree exactly on at least one — the pigeonhole principle, and the block-table scheme of Manku, Jain and Das Sarma (*WWW* 2007). Each block keeps a hash table keyed by that block's bits. A query makes `k + 1` lookups and computes a distance only for the fingerprints that agree with it on some block.
+
+- **Exact.** Every fingerprint within the distance is reported, with its true distance; none outside it is.
+- **No duplicates.** A fingerprint that agrees with the query on several blocks is reported only from the first, decided by checking the earlier blocks of `stored ^ query`, so no seen-set is kept.
+- **Contiguous buckets.** Each block's table maps a key (the block's bits) to a bucket that holds every matching fingerprint inline, back to back in one array, so a query reads exactly its candidates from contiguous memory and touches an entry itself only for the matches it reports.
+- **Cheap adds whatever the duplicates.** A full bucket moves to twice the room and the arena compacts when it runs out, so `Add` is `O(k + 1)` amortized even when many entries share a block's bits (copies of one fingerprint, or a block that is constant across the collection). `Remove` swaps the bucket's last entry into the gap in `O(1)`, but first it has to find the entry, in the smallest of the fingerprint's `k + 1` buckets. That bucket holds every copy of the fingerprint and every other fingerprint that shares that block's bits. For a fingerprint stored once among 100,000 uniformly random ones, the smallest of its buckets held 1.4 entries on average at `k = 3`, and 364 at `k = 7`, where 8-bit blocks leave about `Count / 256` fingerprints on each block value. A fingerprint stored `c` times puts all `c` copies in that bucket, so removing every copy can take `O(c²)`. A bucket that falls to a quarter full gives back half its room for the next compaction to reuse, so churn does not accumulate oversized buckets. The arrays themselves never shrink (there is no `TrimExcess`), so memory stays sized for the peak entry count, within a constant factor; rebuild the index to release it.
+- **Failure-safe.** Every allocation an `Add` needs happens before anything observable changes, so an `OutOfMemoryException` leaves the index as it was.
+
+### The cost: memory and wide distances
+
+Every fingerprint is stored once per block: 12 bytes in its bucket (with room to grow), 4 for its position and a share of the key table, on top of the dense entry arrays (8 bytes plus one `TValue`). In an index pre-sized for 100,000 fingerprints, each block came to about 30 to 40 bytes a fingerprint at `k ≥ 3`, and 52 at `k ≤ 2`; the capacity rounds up to a power of two, so a count just past one pays up to twice as much a fingerprint as a count at one (at `k = 3`, 80 bytes a block for 16,385 or 32,769 fingerprints, and 62 for 65,537). At `k = 3` such a `HammingIndex<int>` allocated **17.8 MB** and kept all of it: **22x** a flat `ulong[]` of the same fingerprints, and 15x a `ulong[]` plus an `int[]` of values.
+
+Blocks narrow as `k` grows. A block of `w` bits has `2^w` values, so with uniformly random fingerprints about `Count / 2^w` others share each value, and every one of them is a candidate the query checks. At `k = 3` that is about 60 candidates a query even at a million fingerprints. At `k = 7` (8-bit blocks) it is about `Count / 32` candidates per query, at `k = 10` (nine 6-bit and two 5-bit blocks) about a fifth of the collection, and at `MaxSupportedDistance`, 15, where the blocks are four bits wide, all of it: the scan's work, with the lookups on top. Where the scan catches up is measured below. Fingerprints whose bits are far from uniform inflate candidates the same way — a block that is constant across the collection makes every fingerprint a candidate on it — without affecting correctness. Memory grows with the distance too: pre-sized for 100,000 fingerprints, a `HammingIndex<int>` kept 24.8 MB at `k = 7` (31x the flat array), 33.9 MB at `k = 10` (42x) and 50.9 MB at `k = 15` (64x). Building each allocated about 1.75x what it kept (43.7, 59.9 and 88.6 MB): a bucket that outgrows its room moves, and the arena is compacted into fresh arrays, leaving the old ones to the garbage collector.
+
+### The result: `HammingMatch<TValue>`
+
+```csharp
+public readonly struct HammingMatch<TValue>
+{
+    public ulong Fingerprint { get; } // the stored fingerprint
+    public int Distance { get; }      // bits it differs from the query in, 0 to 64
+    public TValue Value { get; }
+}
+```
+
+### Constructor
+
+```csharp
+public HammingIndex(int maxDistance, int capacity = 0)
+```
+
+| Parameter | Meaning |
+| --- | --- |
+| `maxDistance` | The largest distance any query may ask for, `0` to `MaxSupportedDistance` (15). It decides the block layout, so pick the threshold the workload uses rather than a generous upper bound: a larger value costs memory and query time. |
+| `capacity` | Entries to allocate room for up front. |
+
+**Throws** `ArgumentOutOfRangeException` for a `maxDistance` outside `[0, 15]`, or a `capacity` that is negative or above 2²⁷.
+
+### Methods and properties
+
+| Member | Description |
+| --- | --- |
+| `Add(fingerprint, value)` | Stores an entry. A fingerprint already present is added again, as a separate entry: the index is a multimap. `O(k + 1)` amortized, however many entries share its blocks. |
+| `Remove(fingerprint, value)` | Removes one entry whose fingerprint and value (under `EqualityComparer<TValue>.Default`) both match, and returns whether it found one. Finding it scans the smallest of the fingerprint's `k + 1` buckets: the fingerprint's copies, plus every other fingerprint that shares that block's bits. The entry in the last position (the last one enumerated) moves into the freed position. |
+| `ContainsWithin(query, maxDistance)` | Whether any entry lies within `maxDistance` bits. Stops at the first match: the "is this a near-duplicate?" check. |
+| `CountWithin(query, maxDistance)` | How many entries lie within `maxDistance` bits. |
+| `CopyWithin(query, maxDistance, destination, destinationIndex = 0)` | Writes the matches into a caller buffer, allocating nothing, and returns how many it wrote; stops when the buffer is full. |
+| `GetWithin(query, maxDistance)` | The matches as a new array (empty when none). Searches twice: once to size, once to fill. |
+| `TryFindNearest(query, out nearest)` | The nearest entry within `MaxDistance`; stops early on an exact match. Ties are broken arbitrarily. |
+| `TryFindNearest(query, maxDistance, out nearest)` | The same within `maxDistance`. |
+| `MaxDistance`, `Count` | As constructed / current. |
+| `Clear()` | Removes every entry and keeps the capacity. A no-op on an empty index, which leaves enumerators valid. |
+| `GetEnumerator()` | Struct enumerator over the entries as `KeyValuePair<ulong, TValue>` (fingerprint, value), in an unspecified order; fails fast if the index is modified. |
+
+Every query's `maxDistance` must lie in `[0, MaxDistance]` (`ArgumentOutOfRangeException` otherwise): a query wider than the index was built for could miss matches, so it is refused rather than answered wrongly. Matches are reported in an unspecified order. `Add` throws `InvalidOperationException` once the index holds 2²⁷ entries. Not thread-safe.
+
+### Choosing it
+
+Reach for `HammingIndex` when you hold **thousands of fingerprints or more** and ask whether new items are near-duplicates of stored ones at a **small distance**: SimHash dedup of crawled pages, documents or log lines at `k = 3`, perceptual-hash dedup of images at `k` up to about 10, or near-match lookup over binary codes. It suits a stream: an add costs `O(k + 1)`, and a removal scans no more than a `CountWithin` of the same fingerprint does.
+
+Do not reach for it when **memory is the constraint** (22x a flat array at `k = 3`, rising to 42x at `k = 10`, for 100,000 fingerprints), or when the fingerprints are **wider than 64 bits** (split a 128- or 256-bit code into 64-bit words and query on one, verifying the rest, or scan). At wide distances weigh what that memory buys: on an Apple M4 the index was about 4–5x as fast as the scan at `k = 10`, about 2x at 12, and slightly slower at 15 (measured below). For near-duplicate *sets*, see [`MinHashLshIndex`](#minhashlshindextkey-t-thasher); for float vectors, [`HnswIndex`](#hnswindextvalue-tdistance).
+
+### The documented BCL-beating workload
+
+Against the scan a caller writes — a flat `ulong[]` and one `BitOperations.PopCount(stored ^ query)` per fingerprint — with uniformly random fingerprints and 100 queries per invocation, half near-duplicates of a stored fingerprint (1 to 3 bits flipped) and half fresh. Each invocation takes the next 100 of a pool of 1,000,000 queries, which timed within 2% of a stream that never repeats; a first pool of 16,000 repeated often enough for the branch predictor to learn it, and overstated the index's lead about 2x at 1,000 fingerprints. Apple M4, BenchmarkDotNet:
+
+| Fingerprints | Distance (blocks) | `PopCount` scan | `HammingIndex` | |
+| --- | --- | --- | --- | --- |
+| 100,000 | 3 (four 16-bit) | 16.0 ms | 7.0 µs | **~2,300x faster** |
+| 100,000 | 7 (eight 8-bit) | 15.9 ms | 503 µs | **32x faster** |
+| 1,000 | 3 (four 16-bit) | 161 µs | 4.2 µs | **38x faster** |
+| 1,000 | 7 (eight 8-bit) | 160 µs | 13.7 µs | **12x faster** |
+
+Building is the price: adding 100,000 fingerprints to a pre-sized index took 9.1 ms (about 91 ns an `Add`), **395x** copying them into an array, and allocated 17.8 MB against 0.8 MB (**22x**); at 1,000 it was 26 µs, 99x the copy, and 22x the memory.
+
+Neither query arm allocates. The scan's per-item cost depends on the CPU: on Arm64 a scalar population count is a round trip through a vector register, so the scan above runs at about 1.6 ns a fingerprint, where an x64 `POPCNT` is a single instruction. None of these figures were measured on x64. A cheaper population count speeds the scan, and the index's candidate checks too; at `k = 3`, though, a query's time goes mostly to its `k + 1` lookups rather than to its few candidates, so the gap there would narrow, by an unmeasured amount.
+
+Past `k = 7`, `HammingIndexDistanceBenchmark` in the extended suite runs the same stream against an index built for each of the distances 10, 12, 14 and 15, to find where the scan catches up (Apple M4, BenchmarkDotNet):
+
+| Distance (blocks) | Share a query checks | 1,000 fingerprints | 100,000 fingerprints |
+| --- | --- | --- | --- |
+| 10 (nine 6-bit, two 5-bit) | 20% | 4.0x faster (40.4 µs against 162 µs) | 4.9x faster (3.27 ms against 16.1 ms) |
+| 12 (twelve 5-bit, one 4-bit) | 44% | 2.0x faster (80.2 µs against 161 µs) | 2.2x faster (7.09 ms against 16.0 ms) |
+| 14 (four 5-bit, eleven 4-bit) | 81% | 1.13x faster (141 µs against 160 µs) | 1.22x faster (13.1 ms against 15.9 ms) |
+| 15 (sixteen 4-bit) | 100% | **1.08x slower** (173 µs against 161 µs) | **1.02x slower** (16.2 ms against 16.0 ms) |
+
+The lead tracks the inverse of the share of the collection a query checks, as it should when both sides pay one population count a fingerprint, and it is gone at 15, where the index checks every fingerprint and pays its lookups on top. On x64, where that count is cheaper for both, the crossover is unmeasured. Past about 10 bits the index is a few times faster at most, for 42x the flat array's memory or more, so memory rather than speed is the reason to prefer the scan there.
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// Drop near-duplicate pages from a crawl: SimHash fingerprints within 3 bits are the same page.
+var seen = new HammingIndex<string>(maxDistance: 3);
+foreach (var (url, text) in crawl)
+{
+    ulong fingerprint = SimHash(text);
+    if (seen.TryFindNearest(fingerprint, out HammingMatch<string> original))
+    {
+        Console.WriteLine($"{url} duplicates {original.Value} ({original.Distance} bits apart)");
+        continue;
+    }
+
+    seen.Add(fingerprint, url);
+}
+
+// Every stored page within 2 bits of a fingerprint, into a reused buffer.
+var buffer = new HammingMatch<string>[32];
+int found = seen.CopyWithin(SimHash(draft), 2, buffer);
+
+// A page taken down: remove its entry.
+seen.Remove(SimHash(removedText), removedUrl);
+```
+
 ## IntervalTree&lt;TKey, TValue, TComparer&gt;
 
 ```csharp
@@ -12249,6 +12581,96 @@ Console.WriteLine(string.Join(" ", incoming.Neighbors(4).ToArray()));     // 1 3
 var reached = new int[builds.VertexCount];
 int count = builds.CopyBreadthFirstOrder(0, reached);
 Console.WriteLine(string.Join(" ", reached[..count]));  // 0 1 3 4
+```
+
+## IncrementalTopologicalOrder
+
+```csharp
+public sealed class IncrementalTopologicalOrder
+```
+
+A mutable **directed acyclic graph** over dense vertex ids `[0, VertexCount)` that keeps a topological order of its vertices current as edges arrive, and rejects any edge that would close a cycle. It implements Pearce and Kelly's dynamic topological sort (*A dynamic topological sort algorithm for directed acyclic graphs*, JEA 2006).
+
+[`CompressedGraph`](#compressedgraph) answers "is this graph acyclic, and in what order" once, for a fixed edge set; adding an edge to it means building a new graph. Graphs that grow one dependency at a time and must *stay* acyclic are the commoner shape: build-step and package graphs as a project is edited, spreadsheet and reactive-formula cells, task schedulers, lock-order checkers, and any API that must refuse a dependency that would close a cycle. .NET has nothing for this. The hand-roll keeps a `List<int>[]` adjacency, runs a depth-first search from the new edge's target looking for its source before every insertion, and runs Kahn's algorithm over the whole graph whenever an order is needed.
+
+### How it works
+
+The type stores the order itself: a position per vertex and the vertex at each position, always inverse permutations of each other. Adjacency is kept in both directions, as a growable `int[]` per vertex.
+
+- **An edge that agrees with the order** (`PositionOf(from) < PositionOf(to)`) costs a duplicate check and an append. The duplicate check scans whichever of `from`'s successors and `to`'s predecessors is shorter.
+- **An edge that disagrees** can only involve vertices whose positions lie between the two endpoints. The type searches forward from `to` over successors whose position is below `from`'s, and rejects the edge if that search reaches `from`. Otherwise it searches backward from `from` over predecessors whose position is above `to`'s. The two sets are disjoint. Their positions are pooled, and the vertices that reach `from` take the lowest of them, in their existing relative order, followed by the vertices reachable from `to`. Every other vertex keeps its position.
+- **Removing an edge** never invalidates an order, so it costs only the two adjacency updates.
+
+Each set's positions are needed in ascending order. When the window is less than eight times wider than the two sets together, the type walks the window once and picks out the visited vertices, which yields both lists already sorted. Otherwise it sorts the two sets. The factor of eight is a fixed rule, not a cost comparison made per insertion. On the 10,000-vertex reversed streams the walk cut a Stopwatch probe from about 139 ms to about 103 ms per stream (1.35x). Most reorderings there still sort (83%), but the 17% that walk account for about 93% of the vertices the reorderings move.
+
+A per-vertex `ushort` visit stamp marks each search, with one stamp for the forward search and the next for the backward one, so the walk can tell the two sets apart and nothing is cleared per insertion: the stamp array is cleared only when the counter is about to wrap, once every 32,767 insertions that contradict the order, whether they reorder or are rejected. The search sets and the reordering buffer are reused, so an insertion allocates only when an adjacency list or a buffer grows. An insertion makes every allocation it needs before it changes the order or an adjacency list, so an `OutOfMemoryException` leaves the graph as it was.
+
+<a id="measured-incrementaltopologicalorder"></a>
+### Measured
+
+The baseline is the tight hand-roll: a `List<int>[]` adjacency, an `int[]` stack and an `int` stamp per vertex for the depth-first check, `List.Contains` for deduplication, and a flat `int[]` queue for one Kahn pass at the end. Both arms make the same cycle decisions and produce a complete order. Each stream is `4 × V` edges. Nine in ten join a random vertex pair, oriented by a hidden random ranking, and the two streams differ in the other tenth:
+
+- **AddEdges**: exactly 10% of the edges close a cycle, each drawn along an existing path of 1–8 edges, so every accepted edge agrees with the ranking. This is the stream [#712](https://github.com/marius-bughiu/Celerity/issues/712)'s kill criterion specified.
+- **AddEdgesReversed**: each edge is reversed against the ranking with probability 10%. About a fifth of those already have a path running the other way and are rejected. The rest, about 8% of the stream, stay as back edges, and through them another 5% of the stream, edges that agree with the ranking, close a cycle and are rejected too: about 7% of the stream is rejected in all.
+
+Measured with BenchmarkDotNet on an Apple M4 under .NET 10. An invocation inserts one whole stream into an empty graph, and the invocations rotate through streams built the same way from different seeds, 128 at 1,000 vertices and 13 at 10,000, so about 500,000 insertions pass before one repeats: a single replayed 4,000-edge stream is short enough for the branch predictor to learn. Times are per stream:
+
+| Stream | Vertices | Hand-roll | `IncrementalTopologicalOrder` | Speed-up | Allocated |
+| --- | --- | --- | --- | --- | --- |
+| AddEdges | 1,000 | 283 µs | 154 µs | **1.84x** | 1.39x more |
+| AddEdges | 10,000 | 4.85 ms | 2.08 ms | **2.33x** | 1.38x more |
+| AddEdgesReversed | 1,000 | 2.34 ms | 1.08 ms | **2.16x** | 1.53x more |
+| AddEdgesReversed | 10,000 | 371 ms | 105 ms | **3.51x** | 1.55x more |
+
+**What decides the lead is how far the hand-roll's search reaches**, because it explores everything a new edge's target reaches. A DAG whose edges all agree with one ranking is shallow: each step lands higher in the ranking, where vertices have fewer edges left to take, so reachable sets stay small, and the hand-roll's check visits about 8 vertices per accepted edge at 1,000 vertices and 10 at 10,000. Back edges let a search climb the ranking and come back down, so what a new edge's target reaches grows to a fixed share of the graph: on the reversed streams the hand-roll's check visits about 8% of the vertices per accepted edge, and about 19% in the last quarter of a stream. That is `O(V)` per edge, which is why at 10,000 vertices the same insertion count costs it about 76 times more. The type's searches grow with V on that stream too, but they collect about a seventh as many vertices as the hand-roll's check visits at 1,000 vertices and an eighth at 10,000: 13 and 108 per insertion against 92 and 892, counting every insertion, rejected ones included. Its lead still widens with size because the hand-roll's time per insertion grows faster than its visits do: from 1,000 to 10,000 vertices its visits grow about 10x and its time about 16x, while the type's time grows about 10x. The 10,000-vertex reversed hand-roll figure carries a 7% standard deviation, so read that ratio as roughly 3.3–3.7x. Sizes stop at 10,000 vertices because the reversed hand-roll is `O(V)` per insertion: at 100,000 vertices one stream would take it about a hundred times as long as at 10,000. The type allocates more because it keeps adjacency in both directions plus the two order arrays.
+
+**The pre-registered kill criterion was missed.** [Issue #712](https://github.com/marius-bughiu/Celerity/issues/712) set the bar before implementation: at least 3x over this hand-roll at 10,000 vertices, average out-degree 4, with 10% of the edges closing a cycle. On that stream the type measures **2.33x**. The scratch prototype that motivated the bar had used the reversed stream instead, where the shipped type measures 3.51x, so the issue's estimate described a different workload from the one its criterion named. The issue said a miss means the type does not ship; it shipped anyway, on the maintainer's call.
+
+### API
+
+| Member | Behaviour |
+| --- | --- |
+| `IncrementalTopologicalOrder()` | An empty graph. Add vertices with `AddVertex`. |
+| `IncrementalTopologicalOrder(int vertexCount)` | `vertexCount` vertices and no edges, in the identity order. `ArgumentOutOfRangeException` on a negative count. |
+| `int VertexCount { get; }` | Number of vertices. |
+| `long EdgeCount { get; }` | Number of distinct edges. A `long`, since the edges sit in per-vertex lists: a complete DAG on 65,537 vertices has more than `int.MaxValue` of them. |
+| `ReadOnlySpan<int> Order { get; }` | The vertex at each position: a valid topological order, always current. A view over the type's own array. |
+| `int PositionOf(int vertex)` | The vertex's position in `Order`. |
+| `ReadOnlySpan<int> Successors(int vertex)` | Targets of the vertex's outgoing edges, in no particular order. A view. |
+| `ReadOnlySpan<int> Predecessors(int vertex)` | Sources of the vertex's incoming edges, in no particular order. A view. |
+| `int AddVertex()` | Appends a vertex with no edges at the end of the order and returns its id. |
+| `bool TryAddEdge(int from, int to)` | Adds the edge, reordering if needed. `true` if the edge is in the graph afterwards (added, or already present). `false` if it would close a cycle, including a self-loop; nothing changes. |
+| `void AddEdge(int from, int to)` | The throwing form: `InvalidOperationException` if the edge would close a cycle. |
+| `bool RemoveEdge(int from, int to)` | Removes the edge; `false` if it was absent. The order is unchanged. |
+| `bool ContainsEdge(int from, int to)` | Is that directed edge present? Scans the shorter of the two adjacency lists. |
+
+Every member that takes a vertex throws `ArgumentOutOfRangeException` naming the parameter (`vertex`, `from` or `to`) when the id is outside `[0, VertexCount)`.
+
+### Caveats
+
+- **Spans are views.** `Order`, `Successors` and `Predecessors` are valid until the next mutation. A successful `TryAddEdge`, `RemoveEdge` or `AddVertex` may change or replace what they show. Copy one with `ToArray()` to keep it.
+- **Which valid order you get depends on the insertion sequence.** It is deterministic for a given sequence, and it is not the order Kahn's algorithm would produce. If you need a particular tie-break, such as the smallest id first, compute it from the edges.
+- **The worst case is worse than the hand-roll's.** An edge that agrees with the order costs a scan of the shorter of `from`'s successor list and `to`'s predecessor list. A reordering insertion costs every vertex the two searches find between the endpoints **plus the edges they scan** (the forward set's successors and the backward set's predecessors), including edges that lead out of the window and are only checked and skipped. A single high-degree vertex inside a narrow window therefore makes an insertion expensive. The reordering then costs the window's width when that is under eight times the `k` vertices found, and `k log k` otherwise. The backward search from `from` has no counterpart in the hand-roll: an edge whose target reaches little, but whose source has many ancestors placed after the target, costs the type a search through all of those ancestors and a reordering of them, while the hand-roll's check costs only what the target reaches. The losing shape is a long chain with higher ids than the steps it will feed, with each link, in chain order, then made to precede a step with a lower id than the one the previous link precedes (of `m` links and `m` steps, link `j` before step `m - 1 - j`). Every earlier link then lies between the new edge's endpoints, so each link's backward search collects the whole chain before it, and over the whole stream the type does `O(V²)` work where the hand-roll does `O(V)`. On that stream the type ran **55x slower** than the hand-roll at 1,000 vertices and **460x slower** at 10,000 (one BenchmarkDotNet run on an Apple M4, outside the benchmark suite). The order matters: with each link's step given a higher id than the previous link's instead (link `j` before step `j`), the earlier links lie before every window, and each backward search finds only the new link.
+- **Dense ids, no vertex removal, no weights.** Per-vertex payload goes in an array of your own indexed by the same id, as with `CompressedGraph`. If the edge set is fixed, build a `CompressedGraph` instead: it is smaller and its traversals are faster.
+- **Not thread-safe.**
+
+### Usage example
+
+```csharp
+using Celerity.Collections;
+
+// Four build steps; an edge means "must run before".
+var steps = new IncrementalTopologicalOrder(4);
+steps.TryAddEdge(2, 0);   // true: 2 moves ahead of 0
+steps.TryAddEdge(0, 3);   // true: already in order, O(1)
+steps.TryAddEdge(3, 2);   // false: 3 -> 2 -> 0 -> 3 would be a cycle
+
+Console.WriteLine(string.Join(" ", steps.Order.ToArray())); // 2 1 0 3
+Console.WriteLine(steps.PositionOf(0));                     // 2
+
+steps.RemoveEdge(0, 3);
+steps.TryAddEdge(3, 2);   // true now: the cycle is gone
+Console.WriteLine(string.Join(" ", steps.Order.ToArray())); // 3 1 2 0
 ```
 
 ## AncestryIndex
