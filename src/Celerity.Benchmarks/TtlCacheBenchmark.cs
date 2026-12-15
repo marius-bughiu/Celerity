@@ -25,9 +25,9 @@ using Celerity.Hashing;
 // pool. Refresh overwrites resident keys, the write a session or token cache makes on every renewal; it is
 // where the hand-roll's queue grows. Expire starts each iteration from an empty cache on a manual clock that
 // advances one tick per write, with a time-to-live of half the capacity (512 ticks), so the cache never
-// fills: the first 512 writes only fill it, and each later write expires exactly one older entry instead of
-// evicting (488 of the 1,000 writes at ItemCount 1,000, 99,488 of 100,000). The baseline is named
-// `Dictionary_*` so the dashboard classifies it as the BCL reference.
+// fills: it peaks at 512 of its 1,024 slots. The first 512 writes only insert, and each later write expires
+// exactly one older entry instead of evicting (488 of the 1,000 writes at ItemCount 1,000, 99,488 of
+// 100,000). The baseline is named `Dictionary_*` so the dashboard classifies it as the BCL reference.
 [MemoryDiagnoser]
 [CategoriesColumn]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
