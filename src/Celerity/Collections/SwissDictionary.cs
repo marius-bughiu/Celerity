@@ -1113,15 +1113,52 @@ public class SwissDictionary<TKey, TValue, THasher>
         TKey?[] oldKeys = _keys;
         TValue?[] oldValues = _values;
         int oldCapacity = _capacity;
+        int oldGroupsMask = _numGroupsMask;
+        int oldThreshold = _threshold;
+        int oldGrowthLeft = _growthLeft;
 
         sbyte[] newControls = new sbyte[newCapacity];
         newControls.AsSpan().Fill(Empty);
         TKey?[] newKeys = new TKey?[newCapacity];
         TValue?[] newValues = new TValue?[newCapacity];
-        int newGroupsMask = (newCapacity >> GroupShift) - 1;
 
-        // Rehash into the local arrays and publish them only once every entry is placed:
-        // a hasher that throws partway through leaves the old table installed and intact.
+        // Install the whole new table before the rehash: PlaceFresh writes through the
+        // fields, and a hasher that calls back into this table must not find sizes that
+        // disagree with the arrays. A hasher that throws partway through the rehash gets
+        // the old table put back, intact.
+        _controls = newControls;
+        _keys = newKeys;
+        _values = newValues;
+        _capacity = newCapacity;
+        _numGroupsMask = (newCapacity >> GroupShift) - 1;
+        _threshold = (int)(newCapacity * _loadFactor);
+        // The fresh table has no tombstones, so the whole array budget is the live
+        // (non-default) entry count below the threshold.
+        _growthLeft = _threshold - (_count - (_hasDefaultKey ? 1 : 0));
+        try
+        {
+            RehashFrom(oldControls, oldKeys, oldValues, oldCapacity);
+        }
+        catch
+        {
+            _controls = oldControls;
+            _keys = oldKeys;
+            _values = oldValues;
+            _capacity = oldCapacity;
+            _numGroupsMask = oldGroupsMask;
+            _threshold = oldThreshold;
+            _growthLeft = oldGrowthLeft;
+            throw;
+        }
+    }
+
+    // The rehash loop, in a method of its own so that Resize's try block cannot change how
+    // it is compiled. It reaches the new arrays through the fields: on arm64, holding them
+    // in locals as well leaves too few registers that survive the hasher call, and the
+    // loop then spills its index, key and value on every entry.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RehashFrom(sbyte[] oldControls, TKey?[] oldKeys, TValue?[] oldValues, int oldCapacity)
+    {
         ref sbyte oldControlsRef = ref MemoryMarshal.GetArrayDataReference(oldControls);
         ref TKey? oldKeysRef = ref MemoryMarshal.GetArrayDataReference(oldKeys);
         ref TValue? oldValuesRef = ref MemoryMarshal.GetArrayDataReference(oldValues);
@@ -1130,28 +1167,19 @@ public class SwissDictionary<TKey, TValue, THasher>
             if (Unsafe.Add(ref oldControlsRef, (nint)(uint)i) >= 0)
             {
                 TKey key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i)!;
-                PlaceFresh(newControls, newKeys, newValues, newGroupsMask, key, Unsafe.Add(ref oldValuesRef, (nint)(uint)i), _hasher.Hash(key));
+                PlaceFresh(key, Unsafe.Add(ref oldValuesRef, (nint)(uint)i), _hasher.Hash(key));
             }
         }
-
-        _controls = newControls;
-        _keys = newKeys;
-        _values = newValues;
-        _capacity = newCapacity;
-        _numGroupsMask = newGroupsMask;
-        _threshold = (int)(newCapacity * _loadFactor);
-        // The fresh table has no tombstones, so the whole array budget is the live
-        // (non-default) entry count below the threshold.
-        _growthLeft = _threshold - (_count - (_hasDefaultKey ? 1 : 0));
     }
 
     // Places an entry into the first Empty slot along its probe sequence in a
     // freshly built (tombstone-free) table. Keys are known unique, so no equality
     // check is needed; growth bookkeeping is owned by Resize, so this only writes.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void PlaceFresh(sbyte[] controls, TKey?[] keys, TValue?[] values, int mask, TKey key, TValue? value, int hash)
+    private void PlaceFresh(TKey key, TValue? value, int hash)
     {
-        ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
+        ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(_controls);
+        int mask = _numGroupsMask;
         uint h1 = (uint)hash >> 7;
         Vector128<sbyte> empty = Vector128.Create(Empty);
         int group = (int)(h1 & (uint)mask);
@@ -1165,8 +1193,8 @@ public class SwissDictionary<TKey, TValue, THasher>
             {
                 int slot = baseSlot + BitOperations.TrailingZeroCount(emptyMask);
                 Unsafe.Add(ref controlsRef, (nint)(uint)slot) = (sbyte)(hash & 0x7F);
-                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(keys), (nint)(uint)slot) = key;
-                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)slot) = value;
+                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_keys), (nint)(uint)slot) = key;
+                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)slot) = value;
                 return;
             }
             group = (group + 1) & mask;
