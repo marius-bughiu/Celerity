@@ -34,8 +34,9 @@ namespace Celerity.Tests.Collections;
 /// long and the shift has entries both to move and to skip. A second test builds a cluster that wraps past
 /// the end of the table, and throws inside the shift that crosses it. A third makes a Swiss rebuild fail from
 /// each of its callers, and also checks the threshold and a live enumerator. The last two make adds fail with
-/// keys whose <c>Equals</c> counts down instead, a class and structs of three widths, and with a
-/// <see cref="StringInternTable{THasher}"/>.
+/// keys whose <c>Equals</c> counts down instead, a class and four structs, and with a
+/// <see cref="StringInternTable{THasher}"/>. Dictionaries whose indexer grows the table in code of its own also
+/// add through the indexer.
 /// </para>
 /// </summary>
 public class OpenAddressingThrowingHasherTests
@@ -149,6 +150,32 @@ public class OpenAddressingThrowingHasherTests
         where TBits : struct, IBinaryInteger<TBits>
     {
         public int Hash(CountdownStructKey<TBits> key) => Spread(key.Value);
+    }
+
+    // A sixteen-byte key whose first eight bytes are always zero. The sixteen-byte CountdownStructKey holds small
+    // values, which on a little-endian machine leave its last eight bytes zero instead, so a vacancy test that
+    // read only half of a slot would take an occupied slot for an empty one with one key or the other.
+    private readonly struct CountdownLeadingZeroKey(int value) : IEquatable<CountdownLeadingZeroKey>
+    {
+        private readonly long _zero = 0;
+        private readonly long _value = value;
+
+        public int Value => (int)_value;
+
+        public bool Equals(CountdownLeadingZeroKey other)
+        {
+            Countdown.Tick();
+            return _zero == other._zero && _value == other._value;
+        }
+
+        public override bool Equals(object? obj) => obj is CountdownLeadingZeroKey other && Equals(other);
+
+        public override int GetHashCode() => Value;
+    }
+
+    private struct CountdownLeadingZeroKeyHasher : IHashProvider<CountdownLeadingZeroKey>
+    {
+        public int Hash(CountdownLeadingZeroKey key) => Spread(key.Value);
     }
 
     private static int Same(int key) => key;
@@ -325,11 +352,14 @@ public class OpenAddressingThrowingHasherTests
         Removals = [],
     };
 
+    // "X[]" is X adding through its indexer instead of Add, since each of these dictionaries grows the table there
+    // in a copy of TryAdd's code. (SwissDictionary's indexer and TryAdd share one InsertAbsent.)
     public static TheoryData<string> Collections =>
     [
         "CelerityDictionary", "PooledCelerityDictionary", "IntDictionary", "LongDictionary",
         "CeleritySet", "PooledCeleritySet", "IntSet", "LongSet",
         "CelerityMultiSet", "CelerityMultiMap", "SwissDictionary", "SwissSet",
+        "CelerityDictionary[]", "PooledCelerityDictionary[]", "IntDictionary[]", "LongDictionary[]",
     ];
 
     // The ten types whose Remove shifts the rest of the cluster back.
@@ -341,16 +371,18 @@ public class OpenAddressingThrowingHasherTests
     ];
 
     // The types that compare keys through their Equals; the int and long types compare them with ==. Each with
-    // a class key, and with struct keys of four, eight and sixteen bytes.
+    // a class key, with struct keys of four, eight and sixteen bytes, and with a sixteen-byte key whose first
+    // eight bytes are zero. "X[]" adds through the indexer, as above.
     public static TheoryData<string, string> ComparingCollections
     {
         get
         {
             var data = new TheoryData<string, string>();
             foreach (string name in (string[])["CelerityDictionary", "PooledCelerityDictionary", "CeleritySet", "PooledCeleritySet",
-                "CelerityMultiSet", "CelerityMultiMap", "SwissDictionary", "SwissSet", "HashCachingDictionary", "HashCachingSet"])
+                "CelerityMultiSet", "CelerityMultiMap", "SwissDictionary", "SwissSet", "HashCachingDictionary", "HashCachingSet",
+                "CelerityDictionary[]", "PooledCelerityDictionary[]", "HashCachingDictionary[]"])
             {
-                foreach (string keyKind in (string[])["class", "4-byte struct", "8-byte struct", "16-byte struct"])
+                foreach (string keyKind in (string[])["class", "4-byte struct", "8-byte struct", "16-byte struct", "16-byte struct, first 8 bytes zero"])
                     data.Add(name, keyKind);
             }
             return data;
@@ -375,6 +407,14 @@ public class OpenAddressingThrowingHasherTests
         "CelerityMultiSet" => (ForMultiSet(new CelerityMultiSet<int, CountdownIntHasher>(capacity), Same, Same), null),
         "CelerityMultiMap" => (ForMultiMap(new CelerityMultiMap<int, int, CountdownIntHasher>(capacity), Same, Same), null),
         "SwissDictionary" or "SwissSet" => (CreateSwiss(name, capacity).Probe, null),
+        "CelerityDictionary[]" => (ForDictionary(new CelerityDictionary<int, int, CountdownIntHasher>(capacity), Same, Same,
+            (d, k, v) => d[k] = v, (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
+        "PooledCelerityDictionary[]" => Owned(new PooledCelerityDictionary<int, int, CountdownIntHasher>(capacity), d =>
+            ForDictionary(d, Same, Same, (d, k, v) => d[k] = v, (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v))),
+        "IntDictionary[]" => (ForDictionary(new IntDictionary<int, CountdownIntHasher>(capacity), Same, Same,
+            (d, k, v) => d[k] = v, (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
+        "LongDictionary[]" => (ForDictionary(new LongDictionary<int, CountdownLongHasher>(capacity), k => (long)k, k => (int)k,
+            (d, k, v) => d[k] = v, (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 
@@ -385,6 +425,8 @@ public class OpenAddressingThrowingHasherTests
         "4-byte struct" => CreateWithStructKeys<int>(name),
         "8-byte struct" => CreateWithStructKeys<long>(name),
         "16-byte struct" => CreateWithStructKeys<Int128>(name),
+        "16-byte struct, first 8 bytes zero" => CreateComparing<CountdownLeadingZeroKey, CountdownLeadingZeroKeyHasher>(
+            name, key => new(key), key => key.Value),
         _ => throw new ArgumentOutOfRangeException(nameof(keyKind), keyKind, null),
     };
 
@@ -411,11 +453,18 @@ public class OpenAddressingThrowingHasherTests
         "HashCachingDictionary" => (ForDictionary(new HashCachingDictionary<TKey, int, THasher>(capacity), toKey, keyOf,
             (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
         "HashCachingSet" => (ForSet(new HashCachingSet<TKey, THasher>(capacity), toKey, keyOf), null),
+        "CelerityDictionary[]" => (ForDictionary(new CelerityDictionary<TKey, int, THasher>(capacity), toKey, keyOf,
+            (d, k, v) => d[k] = v, (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
+        "PooledCelerityDictionary[]" => Owned(new PooledCelerityDictionary<TKey, int, THasher>(capacity), d =>
+            ForDictionary(d, toKey, keyOf, (d, k, v) => d[k] = v, (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v))),
+        "HashCachingDictionary[]" => (ForDictionary(new HashCachingDictionary<TKey, int, THasher>(capacity), toKey, keyOf,
+            (d, k, v) => d[k] = v, (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 
     // A Swiss table's probe, with the calls that rebuild it outside Add. EnsureCapacity(0) never resizes; it
-    // only reports the threshold, the entry count at which the next Add grows the table.
+    // reports how many entries the table holds before it next rebuilds, which is the threshold here, since the
+    // rebuild test below removes nothing and so leaves no tombstones.
     private static (Probe Probe, Func<int> Threshold, Action<int> EnsureCapacity, Action TrimExcess) CreateSwiss(string name, int capacity)
     {
         if (name == "SwissSet")
@@ -761,7 +810,8 @@ public class OpenAddressingThrowingHasherTests
     // each table has keys to compare with whenever it grows. A struct key's Equals also runs wherever a linear
     // table tests a slot for vacancy by comparing it with default, which a growing add did in the grown table,
     // after publishing it, until that test read the slot's bits instead. The three struct widths take each of
-    // the ways that test reads a slot.
+    // the ways that test reads a slot, and the two sixteen-byte keys, one zero in its last eight bytes and the
+    // other in its first, make it read the whole slot.
     [Theory]
     [MemberData(nameof(ComparingCollections))]
     public void ThrowingEquals_LeavesTheTableConsistent_ThroughAdds(string name, string keyKind)
