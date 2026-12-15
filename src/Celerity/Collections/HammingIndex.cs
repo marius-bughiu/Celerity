@@ -43,7 +43,8 @@ namespace Celerity.Collections;
 /// beside a key table and a position per entry, plus 8 bytes and one <typeparamref name="TValue"/> in the dense
 /// entry arrays. In an index pre-sized for 100,000 fingerprints, each block came to about 30 to 40 bytes a
 /// fingerprint at <c>k</c> of 3 or more, and 52 at 2 or less; the capacity rounds up to a power of two, so a count
-/// just past one pays up to about 1.5 times as much a fingerprint.
+/// just past one pays up to twice as much a fingerprint as a count at one (at <c>k</c> of 3, 80 bytes a block for
+/// 16,385 or 32,769 fingerprints, and 62 for 65,537).
 /// And blocks narrow as <c>k</c> grows: a block of <c>w</c> bits has at most <c>2^w</c> values, so for uniformly
 /// random fingerprints each value is shared by about <c>Count / 2^w</c> others, and every one of those is a
 /// candidate the query checks. At <c>k = 3</c> (16-bit blocks) that is about 60 candidates a query even at a
