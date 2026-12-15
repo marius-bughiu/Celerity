@@ -1037,7 +1037,7 @@ Same semantics, sizing (including the `ICollection<T>` count-with-load-factor-he
 - `bool Contains(T item)`
 - `bool Remove(T item)`
 - `void Clear()`
-- `int EnsureCapacity(int capacity)` / `void TrimExcess()` / `void TrimExcess(int capacity)` — capacity management mirroring `CeleritySet`; `TrimExcess` additionally drops accumulated tombstones. The out-of-band `default(T)` slot is preserved.
+- `int EnsureCapacity(int capacity)` / `void TrimExcess()` / `void TrimExcess(int capacity)` — capacity management mirroring `CeleritySet`, except that tombstones count: `TrimExcess` drops them even when the table keeps its size, and `EnsureCapacity` rehashes them away when they take room the request needs, then returns the room actually left. The out-of-band `default(T)` slot is preserved.
 - `int Count { get; }`
 - `Enumerator GetEnumerator()` — struct enumerator; the out-of-band `default(T)` entry is yielded first when present.
 

@@ -489,12 +489,21 @@ public class SwissDictionary<TKey, TValue, THasher>
 
     /// <summary>
     /// Ensures that the dictionary can hold at least <paramref name="capacity"/> entries without
-    /// resizing, growing the backing table in a single rebuild if it is currently smaller. Pre-sizing
-    /// before a bulk insert of a known size avoids the incremental rehashes an unsized dictionary
-    /// would otherwise pay as it grows. The dictionary is never shrunk by this call.
+    /// resizing. If it cannot yet, the backing table is rebuilt once: grown if it is too small, or
+    /// rehashed at its current size if it is large enough but tombstones left by earlier removals
+    /// take up the room. Pre-sizing before a bulk insert of a known size avoids the incremental
+    /// rehashes an unsized dictionary would otherwise pay as it grows. The dictionary is never shrunk
+    /// by this call.
     /// </summary>
     /// <param name="capacity">The minimum number of entries the dictionary must hold without resizing.</param>
-    /// <returns>The number of entries the dictionary can now hold before the next resize.</returns>
+    /// <returns>
+    /// The number of entries the dictionary can now hold before the next resize, which is at least
+    /// <paramref name="capacity"/>. Tombstones still in the table count against it.
+    /// </returns>
+    /// <remarks>
+    /// The room is kept for additions: a later removal that leaves a tombstone uses up one entry of it
+    /// until the next rebuild.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="capacity"/> is negative, or more than the largest table (2<sup>30</sup> slots) can hold at
     /// this load factor.
@@ -504,17 +513,15 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (capacity < 0)
             throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "Capacity must be non-negative.");
 
-        if (_threshold < capacity)
+        if (RoomBeforeRebuild < capacity)
         {
-            int newCapacity = Math.Max(GroupWidth, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor));
-            if (newCapacity > _capacity)
-            {
-                Resize(newCapacity);
-                _version++;
-            }
+            // A rebuild drops every tombstone and so frees the whole threshold, which means the table has
+            // to grow only when its threshold is short of the request; otherwise it keeps its size.
+            Resize(Math.Max(_capacity, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor)));
+            _version++;
         }
 
-        return _threshold;
+        return RoomBeforeRebuild;
     }
 
     /// <summary>
@@ -526,7 +533,8 @@ public class SwissDictionary<TKey, TValue, THasher>
 
     /// <summary>
     /// Reduces (or grows) the backing table to the smallest valid size that holds at least
-    /// <paramref name="capacity"/> entries without resizing.
+    /// <paramref name="capacity"/> entries without resizing, and drops the tombstones left by earlier
+    /// removals. A table that is already that size and holds no tombstones is left as it is.
     /// </summary>
     /// <param name="capacity">
     /// The number of entries to size the table for. Must be at least the current <see cref="Count"/>.
@@ -541,12 +549,18 @@ public class SwissDictionary<TKey, TValue, THasher>
             throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "Capacity must be at least the current Count.");
 
         int newCapacity = Math.Max(GroupWidth, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor));
-        if (newCapacity != _capacity)
+        if (newCapacity != _capacity || RoomBeforeRebuild < _threshold)
         {
             Resize(newCapacity);
             _version++;
         }
     }
+
+    // The number of entries the table is sure to hold before an Add has to rebuild it: the entries in slots
+    // plus the growth budget left. Each tombstone uses up one unit of that budget until a rebuild drops it, so
+    // this is below the threshold exactly when tombstones remain. The out-of-band default key needs no slot;
+    // leaving it out, as the threshold does, can only understate the room.
+    private int RoomBeforeRebuild => _count - (_hasDefaultKey ? 1 : 0) + _growthLeft;
 
     /// <summary>
     /// Returns an allocation-free enumerator that yields each key/value pair
