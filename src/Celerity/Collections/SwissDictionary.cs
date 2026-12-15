@@ -1050,15 +1050,17 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (targetEmpty && _growthLeft <= 0)
         {
             Resize();
-            // Re-probe in the freshly built (tombstone-free) table; the target is
-            // now guaranteed to be an Empty slot.
-            ProbeForInsert(key, hash, out slot, out _);
+            // The rebuilt table has no tombstones and the key is absent, so it goes in the first Empty slot
+            // on its probe path, as during the rehash: no key is compared, and nothing after the resize can throw.
+            PlaceFresh(key, value, hash);
         }
-
-        ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(_controls);
-        Unsafe.Add(ref controlsRef, (nint)(uint)slot) = (sbyte)(hash & 0x7F);
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_keys), (nint)(uint)slot) = key;
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)slot) = value;
+        else
+        {
+            ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(_controls);
+            Unsafe.Add(ref controlsRef, (nint)(uint)slot) = (sbyte)(hash & 0x7F);
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_keys), (nint)(uint)slot) = key;
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)slot) = value;
+        }
 
         _count++;
         if (targetEmpty)
@@ -1175,7 +1177,7 @@ public class SwissDictionary<TKey, TValue, THasher>
 
     // Places an entry into the first Empty slot along its probe sequence in a
     // freshly built (tombstone-free) table. Keys are known unique, so no equality
-    // check is needed; growth bookkeeping is owned by Resize, so this only writes.
+    // check is needed; growth bookkeeping is the caller's, so this only writes.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void PlaceFresh(TKey key, TValue? value, int hash)
     {

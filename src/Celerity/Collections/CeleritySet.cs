@@ -206,12 +206,16 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
 
         if (_count >= _threshold)
         {
+            // Hashed before Resize, and the vacancy test after it reads bits (for a value type, EmptySlot.Is would
+            // call the item's Equals), so that nothing that can throw runs once the entries have moved: a failed
+            // add leaves the table, and live enumerators, as they were.
+            int hash = _hasher.Hash(item);
             Resize();
             slots = _slots;
             slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
             mask = slots.Length - 1;
-            index = _hasher.Hash(item) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref slotsRef, (nint)(uint)index)))
+            index = hash & mask;
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref slotsRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
         }
 

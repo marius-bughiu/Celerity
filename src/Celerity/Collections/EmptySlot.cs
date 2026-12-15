@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Celerity.Collections;
 
@@ -47,5 +48,40 @@ internal static class EmptySlot
         }
 
         return value is null;
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when <paramref name="slot"/> holds <c>default(T)</c> bit for bit. Unlike
+    /// <see cref="Is{T}"/>, it runs none of the element type's code.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For a value type, <see cref="Is{T}"/> asks the type's own <c>Equals</c>, which can throw. A growing add
+    /// looks for its slot in the grown table with this instead: by then the table has published its new arrays,
+    /// and nothing that can throw may run.
+    /// </para>
+    /// <para>
+    /// There the two agree. The grown arrays start zeroed, freshly allocated or cleared when rented, and the
+    /// rebuild writes only the slots it fills, so every vacant slot is all zero bits. A filled slot holds an
+    /// element the table found not equal to <c>default(T)</c>, which it keeps out of band, so its bits are not
+    /// all zero: an element whose bits are all zero is <c>default(T)</c> itself, which <see cref="Is{T}"/>
+    /// already needs the element's <c>Equals</c> to find equal to itself.
+    /// </para>
+    /// </remarks>
+    /// <typeparam name="T">The stored element or key type.</typeparam>
+    /// <param name="slot">The slot to test.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsZeroed<T>(ref T? slot)
+    {
+        if (!typeof(T).IsValueType)
+            return slot is null;
+
+        // The JIT folds the size, so an element of four or eight bytes is tested with one load and one compare.
+        ref byte bits = ref Unsafe.As<T?, byte>(ref slot);
+        if (Unsafe.SizeOf<T>() == sizeof(uint))
+            return Unsafe.ReadUnaligned<uint>(ref bits) == 0;
+        if (Unsafe.SizeOf<T>() == sizeof(ulong))
+            return Unsafe.ReadUnaligned<ulong>(ref bits) == 0;
+        return !MemoryMarshal.CreateReadOnlySpan(ref bits, Unsafe.SizeOf<T>()).ContainsAnyExcept((byte)0);
     }
 }

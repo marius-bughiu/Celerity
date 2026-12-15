@@ -263,11 +263,14 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
 
         if (_count >= _threshold)
         {
+            // Hashed before Resize, so that nothing that can throw runs once the entries have moved: a failed
+            // add leaves the table, and live enumerators, as they were.
+            int hash = _hasher.Hash(item);
             Resize();
             slots = _slots;
             slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
             mask = slots.Length - 1;
-            index = _hasher.Hash(item) & mask;
+            index = hash & mask;
             while (Unsafe.Add(ref slotsRef, (nint)(uint)index) != EmptySlot)
                 index = (index + 1) & mask;
         }
