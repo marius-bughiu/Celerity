@@ -258,7 +258,10 @@ public class OpenAddressingThrowingHasherTests
             $"{context}: enumerated [{string.Join(" ", contents)}], expected [{string.Join(" ", expected)}]");
 
         foreach (var (key, value) in model)
-            Assert.True(probe.Lookup(key) == value, $"{context}: lookup of {key} gave {probe.Lookup(key) ?? "absent"}, expected {value}");
+        {
+            string? found = probe.Lookup(key);
+            Assert.True(found == value, $"{context}: lookup of {key} gave {found ?? "absent"}, expected {value}");
+        }
 
         foreach (int key in absent)
             Assert.True(probe.Lookup(key) is null, $"{context}: {key} should be absent");
@@ -293,15 +296,22 @@ public class OpenAddressingThrowingHasherTests
                 Countdown.Disarm();
             }
 
-            if (threw)
+            try
             {
-                AssertMatches(probe, model, absent, $"{what}({key}) threw on hasher call {n}");
+                if (threw)
+                {
+                    AssertMatches(probe, model, absent, $"{what}({key}) threw on hasher call {n}");
 
-                // The first call is the lookup of the key itself and writes nothing. Any later call is made
-                // while the table is being changed, so a live enumerator must have been invalidated.
-                if (expectInvalidation && n >= 2 && live is not null)
-                    Assert.Throws<InvalidOperationException>(() => live.MoveNext());
-                continue;
+                    // The first call is the lookup of the key itself and writes nothing. Any later call is made
+                    // while the table is being changed, so a live enumerator must have been invalidated.
+                    if (expectInvalidation && n >= 2 && live is not null)
+                        Assert.Throws<InvalidOperationException>(() => live.MoveNext());
+                    continue;
+                }
+            }
+            finally
+            {
+                (live as IDisposable)?.Dispose();
             }
 
             op.Apply(model, key);
