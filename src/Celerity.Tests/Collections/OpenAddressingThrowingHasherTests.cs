@@ -23,7 +23,8 @@ namespace Celerity.Tests.Collections;
 /// leave the contents, <c>Count</c> and the multiplicity or value total as they were, though an entry may now
 /// sit in another slot. A completed call must apply exactly its own change. The hash maps keys in runs of six
 /// to the same value, so clusters are long and the shift has entries both to move and to skip. A second test
-/// builds a cluster that wraps past the end of the table, and throws inside the shift that crosses it.
+/// builds a cluster that wraps past the end of the table, and throws inside the shift that crosses it. A third
+/// makes each kind of Swiss rebuild fail, and also checks the threshold and a live enumerator.
 /// </para>
 /// </summary>
 public class OpenAddressingThrowingHasherTests
@@ -248,11 +249,24 @@ public class OpenAddressingThrowingHasherTests
         "LongSet" => (ForLongSet(new LongSet<CountdownLongHasher>(capacity)), null),
         "CelerityMultiSet" => (ForMultiSet(new CelerityMultiSet<int, CountdownIntHasher>(capacity)), null),
         "CelerityMultiMap" => (ForMultiMap(new CelerityMultiMap<int, int, CountdownIntHasher>(capacity)), null),
-        "SwissDictionary" => (ForDictionary(new SwissDictionary<int, int, CountdownIntHasher>(capacity),
-            (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
-        "SwissSet" => (ForSet(new SwissSet<int, CountdownIntHasher>(capacity)), null),
+        "SwissDictionary" or "SwissSet" => (CreateSwiss(name, capacity).Probe, null),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
+
+    // A Swiss table's probe, with the calls that rebuild it outside Add. EnsureCapacity(0) never resizes; it
+    // only reports the threshold, the entry count at which the next Add grows the table.
+    private static (Probe Probe, Func<int> Threshold, Action<int> EnsureCapacity, Action TrimExcess) CreateSwiss(string name, int capacity)
+    {
+        if (name == "SwissSet")
+        {
+            var set = new SwissSet<int, CountdownIntHasher>(capacity);
+            return (ForSet(set), () => set.EnsureCapacity(0), c => set.EnsureCapacity(c), set.TrimExcess);
+        }
+
+        var dict = new SwissDictionary<int, int, CountdownIntHasher>(capacity);
+        return (ForDictionary(dict, (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)),
+            () => dict.EnsureCapacity(0), c => dict.EnsureCapacity(c), dict.TrimExcess);
+    }
 
     private static (Probe, IDisposable?) Owned<T>(T owner, Func<T, Probe> probe) where T : IDisposable
         => (probe(owner), owner);
@@ -423,5 +437,98 @@ public class OpenAddressingThrowingHasherTests
 
         Assert.Equal(0, probe.Count());
         Assert.Empty(probe.Contents());
+    }
+
+    // Each way a Swiss table rebuilds: an Add that has used up the growth budget, EnsureCapacity growing the
+    // table, and TrimExcess shrinking it.
+    public static TheoryData<string, string> SwissRebuilds => new()
+    {
+        { "SwissDictionary", "Add" }, { "SwissDictionary", "EnsureCapacity" }, { "SwissDictionary", "TrimExcess" },
+        { "SwissSet", "Add" }, { "SwissSet", "EnsureCapacity" }, { "SwissSet", "TrimExcess" },
+    };
+
+    private static int KeyOf(object? item) => item is KeyValuePair<int, int> pair ? pair.Key : (int)item!;
+
+    // A rebuild that fails must leave a Swiss table exactly as it was: besides the contents and Count, the
+    // threshold, and a live enumerator, which must go on to yield every other entry once, because nothing it
+    // walks has changed. A rebuild that completes must invalidate the enumerator and resize the table.
+    [Theory]
+    [MemberData(nameof(SwissRebuilds))]
+    public void ThrowingHasher_LeavesASwissTableAsItWas_WhenARebuildFails(string name, string rebuild)
+    {
+        // TrimExcess starts from a table far larger than its entries need, so it has room to shrink.
+        var (probe, threshold, ensureCapacity, trimExcess) = CreateSwiss(name, capacity: rebuild == "TrimExcess" ? 1000 : 100);
+        var model = new Dictionary<int, string>();
+        var absent = new List<int> { 1001, 1002, 1003 };
+
+        // An Add must find the growth budget used up, so the table is filled to its threshold first.
+        int fill = rebuild == "Add" ? threshold() : 60;
+        for (int key = 1; key <= fill; key++)
+        {
+            probe.Add.Act(key, model);
+            probe.Add.Apply(model, key);
+        }
+
+        int before = threshold();
+        Action act = rebuild switch
+        {
+            "Add" => () => probe.Add.Act(fill + 1, model),
+            "EnsureCapacity" => () => ensureCapacity(4 * before),
+            _ => trimExcess,
+        };
+
+        for (int n = 1; ; n++)
+        {
+            IEnumerator live = probe.Enumerable.GetEnumerator();
+            try
+            {
+                Assert.True(live.MoveNext());
+                var walked = new List<int> { KeyOf(live.Current) };
+
+                Countdown.Arm(n);
+                bool threw = false;
+                try
+                {
+                    act();
+                }
+                catch (ArmedHasherException)
+                {
+                    threw = true;
+                }
+                finally
+                {
+                    Countdown.Disarm();
+                }
+
+                if (threw)
+                {
+                    string context = $"{rebuild} threw on hasher call {n}";
+                    AssertMatches(probe, model, absent, context);
+                    Assert.True(threshold() == before, $"{context}: threshold {threshold()}, expected {before}");
+                    while (live.MoveNext())
+                        walked.Add(KeyOf(live.Current));
+                    Assert.True(model.Keys.Order().SequenceEqual(walked.Order()),
+                        $"{context}: the live enumerator walked [{string.Join(" ", walked.Order())}]");
+                    continue;
+                }
+
+                if (rebuild == "Add")
+                    probe.Add.Apply(model, fill + 1);
+                AssertMatches(probe, model, absent, $"{rebuild} completed after {n - 1} failed attempts");
+                Assert.Throws<InvalidOperationException>(() => live.MoveNext());
+                if (rebuild == "TrimExcess")
+                    Assert.True(threshold() < before, $"TrimExcess left the threshold at {threshold()}");
+                else
+                    Assert.True(threshold() > before, $"{rebuild} left the threshold at {threshold()}");
+
+                // The rebuild re-hashes every entry, and every one of those calls threw once.
+                Assert.True(n - 1 >= fill, $"only {n - 1} attempts threw; the rebuild re-hashes {fill} entries");
+                return;
+            }
+            finally
+            {
+                (live as IDisposable)?.Dispose();
+            }
+        }
     }
 }
