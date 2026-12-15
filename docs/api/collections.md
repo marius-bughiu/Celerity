@@ -6462,7 +6462,7 @@ without invoking the hasher, so a hasher is never handed `0`, `null` or an empty
 
 ### The key index
 
-All four caches (`LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache`) share one key→slot index. A slot never moves
+All five caches (`LruCache`, `LfuCache`, `SieveCache`, `TinyLfuCache`, `TtlCache`) share one key→slot index. A slot never moves
 while its entry is resident, so the index stores no entries of its own. Each bucket holds the first
 slot of its chain, and each slot records its key, its full hash and the next slot in the same bucket.
 There are at least twice as many buckets as slots, so a full cache leaves most buckets empty and a
@@ -7034,7 +7034,7 @@ cache's own work; in a real cache each one is a trip to whatever the cache front
 | `GetMissing` | 100,000 | 198 µs | 265 µs | 1.34x slower |
 
 **The price of the sketch.** Every hit and insert updates four counters, and every insert into a full
-cache reads eight more, so this is the slowest of the four caches per operation. On the same warm
+cache reads eight more, so per operation this is the slowest of the four caches that evict by use. On the same warm
 hits `LruCache` takes 2.76 µs, about 3.7x less, and on the loop `SieveCache` takes 0.55 ms, half the
 time, while missing every request. The benchmark's `Get` arm cycles through the warm keys in order,
 which is also the worst case for the segments: each hit lands on probation's oldest entry, promotes
