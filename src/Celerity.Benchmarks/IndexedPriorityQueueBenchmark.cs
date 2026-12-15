@@ -5,7 +5,7 @@ using Celerity.Hashing;
 
 // IndexedPriorityQueue<int, int, ...> vs the BCL PriorityQueue<int, int>. The two share the plain
 // enqueue/dequeue heap path (the Enqueue category), where the addressable heap carries a small constant
-// overhead for maintaining its element->slot index. Its headline win is the DecreaseKey category:
+// overhead for maintaining its element index. Its headline win is the DecreaseKey category:
 // the BCL PriorityQueue has no way to change a queued element's priority, so the idiomatic substitute is
 // *lazy deletion* — re-enqueue the element at its new priority and skip stale copies when they surface at
 // the top. That grows the heap by one entry per update (O(updates) memory) and allocates a companion
