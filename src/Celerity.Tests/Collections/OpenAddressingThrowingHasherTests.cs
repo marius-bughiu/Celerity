@@ -19,10 +19,11 @@ namespace Celerity.Tests.Collections;
 /// <para>
 /// A pure hasher can never throw on a key it has already hashed, so this needs a stateful hasher. The one
 /// below throws on its n-th call after being armed. Each trial removes (or adds) one key with n = 1, 2, 3, …
-/// until the call completes, and after every attempt it checks the table against a model: a failed call must
-/// leave the table exactly as it was, and a completed one must apply exactly its own change. The hash maps
-/// keys in runs of six to the same value, so clusters are long, they wrap around the end of the table,
-/// and the shift has entries both to move and to skip.
+/// until the call completes, and after every attempt it checks the table against a model. A failed call must
+/// leave the contents, <c>Count</c> and the multiplicity or value total as they were, though an entry may now
+/// sit in another slot. A completed call must apply exactly its own change. The hash maps keys in runs of six
+/// to the same value, so clusters are long and the shift has entries both to move and to skip. A second test
+/// builds a cluster that wraps past the end of the table, and throws inside the shift that crosses it.
 /// </para>
 /// </summary>
 public class OpenAddressingThrowingHasherTests
@@ -53,8 +54,11 @@ public class OpenAddressingThrowingHasherTests
     }
 
     // Keys 6m … 6m + 5 share every hash bit, so each run of six collides in any table size; the
-    // multiplicative spread scatters the runs across the table, including its last slots.
-    private static int Spread(long key) => (int)((uint)(key / 6) * 2654435761u);
+    // multiplicative spread scatters the runs across the table, including its last slots. Keys from
+    // WrapBase up all hash to -1, which every one of these tables masks to its last slot.
+    private const int WrapBase = 1 << 20;
+
+    private static int Spread(long key) => key >= WrapBase ? -1 : (int)((uint)(key / 6) * 2654435761u);
 
     private struct CountdownIntHasher : IHashProvider<int>
     {
@@ -90,6 +94,11 @@ public class OpenAddressingThrowingHasherTests
         public required IEnumerable Enumerable { get; init; }
         public required Op Add { get; init; }
         public required IReadOnlyList<Op> Removals { get; init; }
+
+        // A multiset's TotalCount or a multimap's ValueCount, and what each model value adds to it; null for
+        // the other types.
+        public Func<long>? Total { get; init; }
+        public Func<string, long>? Weight { get; init; }
     }
 
     private static string DictValue(int key) => (key * 10 + 1).ToString();
@@ -161,6 +170,8 @@ public class OpenAddressingThrowingHasherTests
             Count = () => set.Count,
             Contents = () => set.Select(kv => (kv.Key, kv.Value.ToString())),
             Lookup = key => set.GetCount(key) is int count and > 0 ? count.ToString() : null,
+            Total = () => set.TotalCount,
+            Weight = value => long.Parse(value),
             Enumerable = set,
             // Multiplicity 1, 2 or 3, so Remove exercises both the decrement and the slot removal.
             Add = new Op((key, _) => set.Add(key, key % 3 + 1), (model, key) => model.Add(key, (key % 3 + 1).ToString())),
@@ -184,6 +195,8 @@ public class OpenAddressingThrowingHasherTests
             Count = () => map.Count,
             Contents = () => map.Select(group => (group.Key, Join(group))),
             Lookup = key => map.TryGetValues(key, out var values) ? Join(values) : null,
+            Total = () => map.ValueCount,
+            Weight = value => value.Split(',').Length,
             Enumerable = map,
             Add = new Op((key, _) => map.AddRange(key, ValuesOf(key)), (model, key) => model.Add(key, Join(ValuesOf(key)))),
             Removals =
@@ -211,25 +224,33 @@ public class OpenAddressingThrowingHasherTests
         "CelerityMultiSet", "CelerityMultiMap", "SwissDictionary", "SwissSet",
     ];
 
-    // Small initial capacities, so the adds go through several resizes.
-    private static (Probe Probe, IDisposable? Owner) Create(string name) => name switch
+    // The ten types whose Remove shifts the rest of the cluster back.
+    public static TheoryData<string> ShiftingCollections =>
+    [
+        "CelerityDictionary", "PooledCelerityDictionary", "IntDictionary", "LongDictionary",
+        "CeleritySet", "PooledCeleritySet", "IntSet", "LongSet",
+        "CelerityMultiSet", "CelerityMultiMap",
+    ];
+
+    // Small initial capacities by default, so the adds go through several resizes.
+    private static (Probe Probe, IDisposable? Owner) Create(string name, int capacity = 4) => name switch
     {
-        "CelerityDictionary" => (ForDictionary(new CelerityDictionary<int, int, CountdownIntHasher>(4),
+        "CelerityDictionary" => (ForDictionary(new CelerityDictionary<int, int, CountdownIntHasher>(capacity),
             (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
-        "PooledCelerityDictionary" => Owned(new PooledCelerityDictionary<int, int, CountdownIntHasher>(4), d =>
+        "PooledCelerityDictionary" => Owned(new PooledCelerityDictionary<int, int, CountdownIntHasher>(capacity), d =>
             ForDictionary(d, (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v))),
-        "IntDictionary" => (ForDictionary(new IntDictionary<int, CountdownIntHasher>(4),
+        "IntDictionary" => (ForDictionary(new IntDictionary<int, CountdownIntHasher>(capacity),
             (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
-        "LongDictionary" => (ForLongDictionary(new LongDictionary<int, CountdownLongHasher>(4)), null),
-        "CeleritySet" => (ForSet(new CeleritySet<int, CountdownIntHasher>(4)), null),
-        "PooledCeleritySet" => Owned(new PooledCeleritySet<int, CountdownIntHasher>(4), s => ForSet(s)),
-        "IntSet" => (ForSet(new IntSet<CountdownIntHasher>(4)), null),
-        "LongSet" => (ForLongSet(new LongSet<CountdownLongHasher>(4)), null),
-        "CelerityMultiSet" => (ForMultiSet(new CelerityMultiSet<int, CountdownIntHasher>(4)), null),
-        "CelerityMultiMap" => (ForMultiMap(new CelerityMultiMap<int, int, CountdownIntHasher>(4)), null),
-        "SwissDictionary" => (ForDictionary(new SwissDictionary<int, int, CountdownIntHasher>(4),
+        "LongDictionary" => (ForLongDictionary(new LongDictionary<int, CountdownLongHasher>(capacity)), null),
+        "CeleritySet" => (ForSet(new CeleritySet<int, CountdownIntHasher>(capacity)), null),
+        "PooledCeleritySet" => Owned(new PooledCeleritySet<int, CountdownIntHasher>(capacity), s => ForSet(s)),
+        "IntSet" => (ForSet(new IntSet<CountdownIntHasher>(capacity)), null),
+        "LongSet" => (ForLongSet(new LongSet<CountdownLongHasher>(capacity)), null),
+        "CelerityMultiSet" => (ForMultiSet(new CelerityMultiSet<int, CountdownIntHasher>(capacity)), null),
+        "CelerityMultiMap" => (ForMultiMap(new CelerityMultiMap<int, int, CountdownIntHasher>(capacity)), null),
+        "SwissDictionary" => (ForDictionary(new SwissDictionary<int, int, CountdownIntHasher>(capacity),
             (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
-        "SwissSet" => (ForSet(new SwissSet<int, CountdownIntHasher>(4)), null),
+        "SwissSet" => (ForSet(new SwissSet<int, CountdownIntHasher>(capacity)), null),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 
@@ -252,6 +273,13 @@ public class OpenAddressingThrowingHasherTests
     {
         int count = probe.Count();
         Assert.True(model.Count == count, $"{context}: Count {count}, expected {model.Count}");
+
+        if (probe.Total is { } total)
+        {
+            long actualTotal = total();
+            long expectedTotal = model.Values.Sum(probe.Weight!);
+            Assert.True(actualTotal == expectedTotal, $"{context}: total {actualTotal}, expected {expectedTotal}");
+        }
 
         var contents = probe.Contents().OrderBy(e => e.Key).ToList();
         var expected = model.Select(kv => (kv.Key, kv.Value)).OrderBy(e => e.Key).ToList();
@@ -358,5 +386,42 @@ public class OpenAddressingThrowingHasherTests
         // Swiss tables remove by tombstone and never re-hash on Remove; the other ten shift.
         if (!name.StartsWith("Swiss", StringComparison.Ordinal))
             Assert.True(deepRemoveFailures >= KeyCount / 2, $"only {deepRemoveFailures} removal attempts threw inside a shift");
+    }
+
+    // A shift that crosses the end of the table, for the ten types that shift. Keys 1 … 5 hash to 0 and take
+    // slots 0 … 4. Six keys from WrapBase hash to the last slot, so the first takes it and the other five wrap
+    // past keys 1 … 5 into slots 5 … 9. Removing the first key starts the shift on the last slot: it walks
+    // across slot 0 and skips keys 1 … 5, each at its home, then moves the next key back over the end. The
+    // countdown throws at each step: six times with the gap still on the last slot, and once more just after
+    // that move. That failed attempt leaves the removed key at slot 5, so the attempt after it completes from
+    // there. A shift that never crossed the end would throw fewer than seven times. The initial capacity is
+    // large enough that no resize rebuilds this layout.
+    [Theory]
+    [MemberData(nameof(ShiftingCollections))]
+    public void ThrowingHasher_LeavesTheTableConsistent_WhenTheShiftCrossesTheEnd(string name)
+    {
+        var (probe, owner) = Create(name, capacity: 64);
+        using var _ = owner;
+        var model = new Dictionary<int, string>();
+        var absent = new List<int> { 1001, 1002, 1003 };
+        int[] atSlotZero = [1, 2, 3, 4, 5];
+        int[] wrapping = Enumerable.Range(WrapBase, 6).ToArray();
+
+        foreach (int key in atSlotZero.Concat(wrapping))
+            AttemptUntilComplete(probe, model, probe.Add, key, absent, "Add", expectInvalidation: false);
+
+        // The last removal op takes the whole key out in one call, so it is the call that shifts.
+        int deep = AttemptUntilComplete(probe, model, probe.Removals[^1], wrapping[0], absent, "Remove", expectInvalidation: true);
+        absent.Add(wrapping[0]);
+        Assert.True(deep >= 7, $"removing {wrapping[0]} threw inside the shift only {deep} times; crossing the end takes seven");
+
+        foreach (int key in wrapping.Skip(1).Concat(atSlotZero))
+        {
+            AttemptUntilComplete(probe, model, probe.Removals[^1], key, absent, "Remove", expectInvalidation: true);
+            absent.Add(key);
+        }
+
+        Assert.Equal(0, probe.Count());
+        Assert.Empty(probe.Contents());
     }
 }

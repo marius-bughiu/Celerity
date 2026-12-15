@@ -660,9 +660,10 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
     }
 
     // Backward-shift deletion (Knuth TAOCP Vol 3, §6.4 Algorithm R), mirroring
-    // CelerityDictionary but shifting the parallel count too. The caller has
-    // already emptied the element at startIndex; this helper closes the gap and
-    // clears the final emptied slot.
+    // CelerityDictionary but shifting the parallel count too. The caller leaves
+    // the removed element and its count at startIndex; each move swaps them
+    // forward, and the slot where they end up is cleared last, so a hasher that
+    // throws mid-shift leaves every element present with its count.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {

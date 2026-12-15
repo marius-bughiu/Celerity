@@ -694,8 +694,9 @@ public class CelerityMultiMap<TKey, TValue, THasher>
 
     // Backward-shift deletion (Knuth TAOCP Vol 3, §6.4 Algorithm R), mirroring
     // CelerityDictionary but shifting the parallel value-group references too.
-    // The caller has already detached/emptied the group at startIndex; this
-    // helper closes the gap and clears the final emptied slot.
+    // The caller leaves the removed key and its group at startIndex; each move
+    // swaps them forward, and the slot where they end up is cleared last, so a
+    // hasher that throws mid-shift leaves every key present with its group.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
