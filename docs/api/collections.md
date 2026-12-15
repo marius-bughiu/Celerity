@@ -7203,11 +7203,11 @@ same clock as often. `Put`, `Get`, `GetMissing` and `Refresh` run on the system 
 time-to-live, so nothing expires. `Expire` starts each iteration from an empty cache on a manual clock
 that advances one tick per write, with a time-to-live of half the capacity (512 ticks). Its first 512
 writes only insert (the cache peaks at 512 of its 1,024 slots), and every later write expires one older
-entry instead of evicting: 488 of the 1,000 writes at 1,000 items, 99,488 of 100,000. As in `LruCacheBenchmark`, the warm set is the
-smaller of the capacity and the item count, so at 1,000 items the first 24 `Put` writes fill free slots
-before eviction starts. `GetMissing` probes keys that were never inserted, read in order from a pool of
-2^20, so the sequence repeats only about every million probes; a pool of 2^21 or 2^22 keys moved
-either cell by under 5%.
+entry instead of evicting: 488 of the 1,000 writes at 1,000 items, 99,488 of 100,000. As in
+`LruCacheBenchmark`, the warm set is the smaller of the capacity and the item count, so at 1,000 items
+the first 24 `Put` writes fill free slots before eviction starts. `GetMissing` probes keys that were
+never inserted, read in order from a pool of 2^20, so the sequence repeats only about every million
+probes; a pool of 2^21 or 2^22 keys moved each `GetMissing` ratio by under 5%.
 
 | Arm | Items | Hand-roll | `TtlCache` | Ratio |
 |---|---:|---:|---:|---:|
