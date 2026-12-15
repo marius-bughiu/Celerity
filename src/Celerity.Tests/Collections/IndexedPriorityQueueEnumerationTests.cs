@@ -123,6 +123,32 @@ public class IndexedPriorityQueueEnumerationTests
         Assert.Throws<InvalidOperationException>(() => e.MoveNext());
     }
 
+    public static IEnumerable<object[]> EnqueuesOfANewElement()
+    {
+        yield return new object[] { (Action<IndexedPriorityQueue<int, int, Int32WangHasher>>)(pq => pq.Enqueue(999, 1)) };
+        yield return new object[] { (Action<IndexedPriorityQueue<int, int, Int32WangHasher>>)(pq => Assert.True(pq.TryEnqueue(999, 1))) };
+        yield return new object[] { (Action<IndexedPriorityQueue<int, int, Int32WangHasher>>)(pq => Assert.True(pq.EnqueueOrUpdate(999, 1))) };
+    }
+
+    [Theory]
+    [MemberData(nameof(EnqueuesOfANewElement))]
+    public void EnqueueWithRoomLeft_DuringEnumeration_Throws(Action<IndexedPriorityQueue<int, int, Int32WangHasher>> enqueue)
+    {
+        // Build(8) is full, so an enqueue into it grows the queue first, and the growth alone invalidates the
+        // enumerator. Here the queue has room left, so the enqueue itself must.
+        var pq = new IndexedPriorityQueue<int, int, Int32WangHasher>(16);
+        for (int i = 0; i < 8; i++)
+            pq.Enqueue(i, (i * 37) % 100);
+
+        IndexedPriorityQueue<int, int, Int32WangHasher>.Enumerator e = pq.GetEnumerator();
+        Assert.True(e.MoveNext());
+
+        enqueue(pq);
+
+        Assert.Equal(16, pq.Capacity);
+        Assert.Throws<InvalidOperationException>(() => e.MoveNext());
+    }
+
     [Fact]
     public void PeekAndContains_DoNotInvalidateEnumeration()
     {

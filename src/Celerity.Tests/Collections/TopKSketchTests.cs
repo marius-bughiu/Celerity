@@ -192,6 +192,9 @@ public class TopKSketchTests
 
         Assert.Equal("capacity", ex.ParamName);
         Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 1_000_000);
+
+        // The bound itself cannot be built in a test (about 30 GB), so the message pins it: it names 805,306,368.
+        Assert.Contains("805306368", ex.Message);
     }
 
     [Fact]
