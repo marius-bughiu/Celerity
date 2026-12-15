@@ -605,7 +605,8 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
     }
 
     // The first vacant slot on the probe path of a hash, for an element known to be absent: no element is compared,
-    // since none can match. A growing add finds its slot with this after the resize.
+    // since none can match. A growing add finds its slot with this after the resize, so the vacancy test reads
+    // the slot's bits: for a value-type element, EmptySlot.Is would call the element's Equals.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int VacantSlot(int hash)
     {
@@ -613,7 +614,7 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
         int mask = elements.Length - 1;
         int index = hash & mask;
-        while (!EmptySlot.Is(Unsafe.Add(ref elementsRef, (nint)(uint)index)))
+        while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref elementsRef, (nint)(uint)index)))
             index = (index + 1) & mask;
         return index;
     }

@@ -1120,7 +1120,8 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     }
 
     // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
-    // since none can match. A growing add finds its slot with this after the resize.
+    // since none can match. A growing add finds its slot with this after the resize, so the vacancy test reads
+    // the slot's bits: for a value-type key, EmptySlot.Is would call the key's Equals.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int VacantSlot(int hash)
     {
@@ -1128,7 +1129,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = _mask;
         int index = hash & mask;
-        while (!EmptySlot.Is(Unsafe.Add(ref keysRef, (nint)(uint)index)))
+        while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)index)))
             index = (index + 1) & mask;
         return index;
     }

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Numerics;
 using Celerity.Collections;
 using Celerity.Hashing;
 
@@ -25,14 +26,16 @@ namespace Celerity.Tests.Collections;
 /// A pure hasher can never throw on a key it has already hashed, so this needs a stateful hasher. The one
 /// below throws on its n-th call after being armed. Each trial removes (or adds) one key with n = 1, 2, 3, …
 /// until the call completes, and after every attempt it checks the table against a model. A failed call must
-/// leave the contents, <c>Count</c> and the multiplicity or value total as they were, though an entry may now
-/// sit in another slot. Each live enumerator must then either throw, or go on to yield exactly the model. A
-/// completed call must apply exactly its own change and invalidate every live enumerator. The hash maps keys
-/// in runs of six to the same value, so clusters are long and the shift has entries both to move and to skip.
-/// A second test builds a cluster that wraps past the end of the table, and throws inside the shift that
-/// crosses it. A third makes a Swiss rebuild fail from each of its callers, and also checks the threshold and
-/// a live enumerator. The last two make adds fail with a key whose <c>Equals</c> counts down instead, and
-/// with a <see cref="StringInternTable{THasher}"/>.
+/// leave the contents, <c>Count</c> and the multiplicity or value total as they were. A failed removal may
+/// leave an entry in another slot, and each live enumerator must then either throw, or go on to yield exactly
+/// the model. A failed add must leave the table exactly as it was: the same threshold, and every live
+/// enumerator going on to yield exactly the model. A completed call must apply exactly its own change and
+/// invalidate every live enumerator. The hash maps keys in runs of six to the same value, so clusters are
+/// long and the shift has entries both to move and to skip. A second test builds a cluster that wraps past
+/// the end of the table, and throws inside the shift that crosses it. A third makes a Swiss rebuild fail from
+/// each of its callers, and also checks the threshold and a live enumerator. The last two make adds fail with
+/// keys whose <c>Equals</c> counts down instead, a class and structs of three widths, and with a
+/// <see cref="StringInternTable{THasher}"/>.
 /// </para>
 /// </summary>
 public class OpenAddressingThrowingHasherTests
@@ -99,8 +102,8 @@ public class OpenAddressingThrowingHasherTests
         }
     }
 
-    // A key whose Equals counts down in place of the hasher. A reference type, so that a vacant-slot test is a
-    // null check and every Equals call is a probe comparing two keys.
+    // A key whose Equals counts down in place of the hasher. As a reference type, its vacant-slot test is a null
+    // check, so every Equals call is a probe comparing two keys.
     private sealed class CountdownKey(int value) : IEquatable<CountdownKey>
     {
         public int Value { get; } = value;
@@ -119,6 +122,33 @@ public class OpenAddressingThrowingHasherTests
     private struct CountdownKeyHasher : IHashProvider<CountdownKey>
     {
         public int Hash(CountdownKey key) => Spread(key.Value);
+    }
+
+    // The same key as a struct, as wide as TBits. A table tests a value-type slot for vacancy by asking Equals
+    // whether it holds default, so the countdown also throws wherever a table looks for an empty slot that way,
+    // as a growing add once did in the grown table.
+    private readonly struct CountdownStructKey<TBits>(TBits bits) : IEquatable<CountdownStructKey<TBits>>
+        where TBits : struct, IBinaryInteger<TBits>
+    {
+        public TBits Bits { get; } = bits;
+
+        public int Value => int.CreateTruncating(Bits);
+
+        public bool Equals(CountdownStructKey<TBits> other)
+        {
+            Countdown.Tick();
+            return Bits == other.Bits;
+        }
+
+        public override bool Equals(object? obj) => obj is CountdownStructKey<TBits> other && Equals(other);
+
+        public override int GetHashCode() => Value;
+    }
+
+    private struct CountdownStructKeyHasher<TBits> : IHashProvider<CountdownStructKey<TBits>>
+        where TBits : struct, IBinaryInteger<TBits>
+    {
+        public int Hash(CountdownStructKey<TBits> key) => Spread(key.Value);
     }
 
     private static int Same(int key) => key;
@@ -149,6 +179,14 @@ public class OpenAddressingThrowingHasherTests
         // the other types.
         public Func<long>? Total { get; init; }
         public Func<string, long>? Weight { get; init; }
+
+        // What EnsureCapacity(0) reports: the entries the table holds before it next rebuilds, which a failed
+        // add must leave as it was. That call never rebuilds the table or bumps its version, so live enumerators
+        // survive it. Null for a table without the method.
+        public int? ReportedCapacity() =>
+            Enumerable.GetType().GetMethod("EnsureCapacity", [typeof(int)]) is { } ensure
+                ? (int)ensure.Invoke(Enumerable, [0])!
+                : null;
     }
 
     private static string DictValue(int key) => (key * 10 + 1).ToString();
@@ -302,13 +340,22 @@ public class OpenAddressingThrowingHasherTests
         "CelerityMultiSet", "CelerityMultiMap",
     ];
 
-    // The types that compare keys through their Equals; the int and long types compare them with ==.
-    public static TheoryData<string> ComparingCollections =>
-    [
-        "CelerityDictionary", "PooledCelerityDictionary", "CeleritySet", "PooledCeleritySet",
-        "CelerityMultiSet", "CelerityMultiMap", "SwissDictionary", "SwissSet",
-        "HashCachingDictionary", "HashCachingSet",
-    ];
+    // The types that compare keys through their Equals; the int and long types compare them with ==. Each with
+    // a class key, and with struct keys of four, eight and sixteen bytes.
+    public static TheoryData<string, string> ComparingCollections
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (string name in (string[])["CelerityDictionary", "PooledCelerityDictionary", "CeleritySet", "PooledCeleritySet",
+                "CelerityMultiSet", "CelerityMultiMap", "SwissDictionary", "SwissSet", "HashCachingDictionary", "HashCachingSet"])
+            {
+                foreach (string keyKind in (string[])["class", "4-byte struct", "8-byte struct", "16-byte struct"])
+                    data.Add(name, keyKind);
+            }
+            return data;
+        }
+    }
 
     // Small initial capacities by default, so the adds go through several resizes.
     private static (Probe Probe, IDisposable? Owner) Create(string name, int capacity = 4) => name switch
@@ -331,23 +378,39 @@ public class OpenAddressingThrowingHasherTests
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 
-    // The same tables keyed by CountdownKey, hashed without a countdown.
-    private static (Probe Probe, IDisposable? Owner) CreateWithCountdownKeys(string name, int capacity = 4) => name switch
+    // The comparing tables keyed by a countdown key, a class or a struct, hashed without a countdown.
+    private static (Probe Probe, IDisposable? Owner) CreateWithCountdownKeys(string name, string keyKind) => keyKind switch
     {
-        "CelerityDictionary" => (ForDictionary(new CelerityDictionary<CountdownKey, int, CountdownKeyHasher>(capacity), ToCountdownKey, ValueOf,
+        "class" => CreateComparing<CountdownKey, CountdownKeyHasher>(name, ToCountdownKey, ValueOf),
+        "4-byte struct" => CreateWithStructKeys<int>(name),
+        "8-byte struct" => CreateWithStructKeys<long>(name),
+        "16-byte struct" => CreateWithStructKeys<Int128>(name),
+        _ => throw new ArgumentOutOfRangeException(nameof(keyKind), keyKind, null),
+    };
+
+    private static (Probe Probe, IDisposable? Owner) CreateWithStructKeys<TBits>(string name)
+        where TBits : struct, IBinaryInteger<TBits> =>
+        CreateComparing<CountdownStructKey<TBits>, CountdownStructKeyHasher<TBits>>(
+            name, key => new(TBits.CreateTruncating(key)), key => key.Value);
+
+    private static (Probe Probe, IDisposable? Owner) CreateComparing<TKey, THasher>(
+        string name, Func<int, TKey> toKey, Func<TKey, int> keyOf, int capacity = 4)
+        where THasher : struct, IHashProvider<TKey> => name switch
+    {
+        "CelerityDictionary" => (ForDictionary(new CelerityDictionary<TKey, int, THasher>(capacity), toKey, keyOf,
             (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
-        "PooledCelerityDictionary" => Owned(new PooledCelerityDictionary<CountdownKey, int, CountdownKeyHasher>(capacity), d =>
-            ForDictionary(d, ToCountdownKey, ValueOf, (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v))),
-        "CeleritySet" => (ForSet(new CeleritySet<CountdownKey, CountdownKeyHasher>(capacity), ToCountdownKey, ValueOf), null),
-        "PooledCeleritySet" => Owned(new PooledCeleritySet<CountdownKey, CountdownKeyHasher>(capacity), s => ForSet(s, ToCountdownKey, ValueOf)),
-        "CelerityMultiSet" => (ForMultiSet(new CelerityMultiSet<CountdownKey, CountdownKeyHasher>(capacity), ToCountdownKey, ValueOf), null),
-        "CelerityMultiMap" => (ForMultiMap(new CelerityMultiMap<CountdownKey, int, CountdownKeyHasher>(capacity), ToCountdownKey, ValueOf), null),
-        "SwissDictionary" => (ForDictionary(new SwissDictionary<CountdownKey, int, CountdownKeyHasher>(capacity), ToCountdownKey, ValueOf,
+        "PooledCelerityDictionary" => Owned(new PooledCelerityDictionary<TKey, int, THasher>(capacity), d =>
+            ForDictionary(d, toKey, keyOf, (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v))),
+        "CeleritySet" => (ForSet(new CeleritySet<TKey, THasher>(capacity), toKey, keyOf), null),
+        "PooledCeleritySet" => Owned(new PooledCeleritySet<TKey, THasher>(capacity), s => ForSet(s, toKey, keyOf)),
+        "CelerityMultiSet" => (ForMultiSet(new CelerityMultiSet<TKey, THasher>(capacity), toKey, keyOf), null),
+        "CelerityMultiMap" => (ForMultiMap(new CelerityMultiMap<TKey, int, THasher>(capacity), toKey, keyOf), null),
+        "SwissDictionary" => (ForDictionary(new SwissDictionary<TKey, int, THasher>(capacity), toKey, keyOf,
             (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
-        "SwissSet" => (ForSet(new SwissSet<CountdownKey, CountdownKeyHasher>(capacity), ToCountdownKey, ValueOf), null),
-        "HashCachingDictionary" => (ForDictionary(new HashCachingDictionary<CountdownKey, int, CountdownKeyHasher>(capacity), ToCountdownKey, ValueOf,
+        "SwissSet" => (ForSet(new SwissSet<TKey, THasher>(capacity), toKey, keyOf), null),
+        "HashCachingDictionary" => (ForDictionary(new HashCachingDictionary<TKey, int, THasher>(capacity), toKey, keyOf,
             (d, k, v) => d.Add(k, v), (d, k) => d.Remove(k), (d, k) => (d.TryGetValue(k, out int v), v)), null),
-        "HashCachingSet" => (ForSet(new HashCachingSet<CountdownKey, CountdownKeyHasher>(capacity), ToCountdownKey, ValueOf), null),
+        "HashCachingSet" => (ForSet(new HashCachingSet<TKey, THasher>(capacity), toKey, keyOf), null),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 
@@ -435,9 +498,13 @@ public class OpenAddressingThrowingHasherTests
         return cursors;
     }
 
+    // What a failed call may do to a live enumerator: invalidate it, leave it valid, or either.
+    private enum CursorRule { Either, Invalidated, Valid }
+
     // After a failed call a live enumerator must either have been invalidated, or go on to yield the rest of
-    // the model, so that its whole walk is every entry exactly once, each with its value.
-    private static void AssertCursorAfterFailure(Probe probe, Cursor cursor, Dictionary<int, string> model, string context, bool mustInvalidate)
+    // the model, so that its whole walk is every entry exactly once, each with its value. The rule can demand
+    // one of the two.
+    private static void AssertCursorAfterFailure(Probe probe, Cursor cursor, Dictionary<int, string> model, string context, CursorRule rule)
     {
         try
         {
@@ -446,10 +513,11 @@ public class OpenAddressingThrowingHasherTests
         }
         catch (InvalidOperationException)
         {
+            Assert.True(rule != CursorRule.Valid, $"{context}: a live enumerator was invalidated");
             return;
         }
 
-        Assert.False(mustInvalidate, $"{context}: a live enumerator was not invalidated");
+        Assert.True(rule != CursorRule.Invalidated, $"{context}: a live enumerator was not invalidated");
         var walked = cursor.Walked.Order().ToList();
         var expected = model.Select(kv => (kv.Key, kv.Value)).Order().ToList();
         Assert.True(expected.SequenceEqual(walked),
@@ -459,11 +527,12 @@ public class OpenAddressingThrowingHasherTests
     // Attempts op on key with the countdown armed to throw on its 1st, 2nd, 3rd, … call, until one attempt
     // completes. Returns how many attempts threw after the first call. With the counting hashers that call
     // hashes the key itself, so those throws land inside a shift or a resize.
-    private static int AttemptUntilComplete(Probe probe, Dictionary<int, string> model, Op op, int key, List<int> absent, string what, bool expectInvalidation)
+    private static int AttemptUntilComplete(Probe probe, Dictionary<int, string> model, Op op, int key, List<int> absent, string what, bool isAdd)
     {
         for (int n = 1; ; n++)
         {
             List<Cursor> cursors = OpenCursors(probe);
+            int? capacity = probe.ReportedCapacity();
             try
             {
                 Countdown.Arm(n);
@@ -486,10 +555,18 @@ public class OpenAddressingThrowingHasherTests
                     string context = $"{what}({key}) threw on counted call {n}";
                     AssertMatches(probe, model, absent, context);
 
-                    // The first call is the lookup of the key itself and writes nothing. Any later call is made
-                    // while the table is being changed, so a removal must have invalidated the live enumerators.
+                    // An add writes nothing until its last call that can throw has returned, so a failed one must
+                    // leave the table as it was, its live enumerators valid. A removal's first call is the lookup
+                    // of the key itself and writes nothing; any later call is made while the table is being
+                    // changed, so a removal that fails there must have invalidated the live enumerators.
+                    CursorRule rule = isAdd ? CursorRule.Valid : n >= 2 ? CursorRule.Invalidated : CursorRule.Either;
+                    if (isAdd)
+                    {
+                        int? after = probe.ReportedCapacity();
+                        Assert.True(after == capacity, $"{context}: EnsureCapacity(0) gave {after}, before the add {capacity}");
+                    }
                     foreach (Cursor cursor in cursors)
-                        AssertCursorAfterFailure(probe, cursor, model, context, mustInvalidate: expectInvalidation && n >= 2);
+                        AssertCursorAfterFailure(probe, cursor, model, context, rule);
                     continue;
                 }
 
@@ -521,7 +598,7 @@ public class OpenAddressingThrowingHasherTests
         // Adds: a throw anywhere, including inside a resize, must leave the table unchanged.
         int deepAddFailures = 0;
         foreach (int key in keys)
-            deepAddFailures += AttemptUntilComplete(probe, model, probe.Add, key, absent, "Add", expectInvalidation: false);
+            deepAddFailures += AttemptUntilComplete(probe, model, probe.Add, key, absent, "Add", isAdd: true);
 
         // Removals in a fresh order: each key is taken out by one of the type's removal calls, repeating a
         // multiset decrement or a multimap value removal until the key is gone.
@@ -531,7 +608,7 @@ public class OpenAddressingThrowingHasherTests
             while (model.ContainsKey(key))
             {
                 Op op = probe.Removals[random.Next(probe.Removals.Count)];
-                deepRemoveFailures += AttemptUntilComplete(probe, model, op, key, absent, "Remove", expectInvalidation: true);
+                deepRemoveFailures += AttemptUntilComplete(probe, model, op, key, absent, "Remove", isAdd: false);
             }
             absent.Add(key);
         }
@@ -566,16 +643,16 @@ public class OpenAddressingThrowingHasherTests
         int[] wrapping = Enumerable.Range(WrapBase, 6).ToArray();
 
         foreach (int key in atSlotZero.Concat(wrapping))
-            AttemptUntilComplete(probe, model, probe.Add, key, absent, "Add", expectInvalidation: false);
+            AttemptUntilComplete(probe, model, probe.Add, key, absent, "Add", isAdd: true);
 
         // The last removal op takes the whole key out in one call, so it is the call that shifts.
-        int deep = AttemptUntilComplete(probe, model, probe.Removals[^1], wrapping[0], absent, "Remove", expectInvalidation: true);
+        int deep = AttemptUntilComplete(probe, model, probe.Removals[^1], wrapping[0], absent, "Remove", isAdd: false);
         absent.Add(wrapping[0]);
         Assert.True(deep >= 7, $"removing {wrapping[0]} threw inside the shift only {deep} times; crossing the end takes seven");
 
         foreach (int key in wrapping.Skip(1).Concat(atSlotZero))
         {
-            AttemptUntilComplete(probe, model, probe.Removals[^1], key, absent, "Remove", expectInvalidation: true);
+            AttemptUntilComplete(probe, model, probe.Removals[^1], key, absent, "Remove", isAdd: false);
             absent.Add(key);
         }
 
@@ -681,12 +758,15 @@ public class OpenAddressingThrowingHasherTests
     // looks for the key, and, before this was fixed, when it probed the grown table again. Linear probing
     // compares with every entry on the probe path, the Swiss tables with every entry whose tag matches, and
     // the hash-caching ones with every entry whose cached hash matches. Run-mates share the whole hash, so
-    // each table has keys to compare with whenever it grows.
+    // each table has keys to compare with whenever it grows. A struct key's Equals also runs wherever a linear
+    // table tests a slot for vacancy by comparing it with default, which a growing add did in the grown table,
+    // after publishing it, until that test read the slot's bits instead. The three struct widths take each of
+    // the ways that test reads a slot.
     [Theory]
     [MemberData(nameof(ComparingCollections))]
-    public void ThrowingEquals_LeavesTheTableConsistent_ThroughAdds(string name)
+    public void ThrowingEquals_LeavesTheTableConsistent_ThroughAdds(string name, string keyKind)
     {
-        var (probe, owner) = CreateWithCountdownKeys(name);
+        var (probe, owner) = CreateWithCountdownKeys(name, keyKind);
         using var _ = owner;
         var random = new Random(20261215);
         var model = new Dictionary<int, string>();
@@ -694,7 +774,7 @@ public class OpenAddressingThrowingHasherTests
 
         int comparingFailures = 0;
         foreach (int key in Shuffle(Enumerable.Range(1, 2 * KeyCount).ToList(), random).Take(KeyCount))
-            comparingFailures += AttemptUntilComplete(probe, model, probe.Add, key, absent, "Add", expectInvalidation: false);
+            comparingFailures += AttemptUntilComplete(probe, model, probe.Add, key, absent, "Add", isAdd: true);
 
         Assert.Equal(KeyCount, probe.Count());
         // Equals did throw on probes that compared the key with more than one entry.
@@ -713,7 +793,7 @@ public class OpenAddressingThrowingHasherTests
 
         int deepAddFailures = 0;
         foreach (int key in Shuffle(Enumerable.Range(1, 2 * KeyCount).ToList(), random).Take(KeyCount))
-            deepAddFailures += AttemptUntilComplete(probe, model, probe.Add, key, absent, "GetOrAdd", expectInvalidation: false);
+            deepAddFailures += AttemptUntilComplete(probe, model, probe.Add, key, absent, "GetOrAdd", isAdd: true);
 
         Assert.Equal(KeyCount, probe.Count());
         Assert.True(deepAddFailures >= KeyCount, $"only {deepAddFailures} add attempts threw inside a resize");

@@ -57,6 +57,11 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     /// </summary>
     private const float DefaultLoadFactor = 0.75f;
 
+    /// <summary>
+    /// The room a new group starts with: four values, what <see cref="List{T}"/> allocates on its first append.
+    /// </summary>
+    private const int FirstGroupCapacity = 4;
+
     private int _count = 0;
     private int _valueCount = 0;
     private TKey?[] _keys;
@@ -578,7 +583,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         {
             if (_defaultKeyGroup is null)
             {
-                _defaultKeyGroup = new List<TValue?>();
+                _defaultKeyGroup = new List<TValue?>(FirstGroupCapacity);
                 _hasDefaultKey = true;
                 _count++;
             }
@@ -588,6 +593,8 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         int index = ProbeForInsert(key, out bool wasEmpty);
         if (wasEmpty)
         {
+            // The group comes with room for its first value (four, as its first append would allocate), so that
+            // once the key is registered nothing is left to fail: the caller's first append cannot throw.
             List<TValue?> group;
             if (_count >= _threshold)
             {
@@ -596,13 +603,13 @@ public class CelerityMultiMap<TKey, TValue, THasher>
                 // were. The common path allocates after this check instead, as a group allocated above it would
                 // stay live across the resize and be spilled on every add.
                 int hash = _hasher.Hash(key);
-                group = new List<TValue?>();
+                group = new List<TValue?>(FirstGroupCapacity);
                 Resize();
                 index = VacantSlot(hash);
             }
             else
             {
-                group = new List<TValue?>();
+                group = new List<TValue?>(FirstGroupCapacity);
             }
 
             _keys[index] = key;
@@ -645,7 +652,8 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     }
 
     // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
-    // since none can match. A growing add finds its slot with this after the resize.
+    // since none can match. A growing add finds its slot with this after the resize, so the vacancy test reads
+    // the slot's bits: for a value-type key, EmptySlot.Is would call the key's Equals.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int VacantSlot(int hash)
     {
@@ -653,7 +661,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
         int index = hash & mask;
-        while (!EmptySlot.Is(Unsafe.Add(ref keysRef, (nint)(uint)index)))
+        while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)index)))
             index = (index + 1) & mask;
         return index;
     }
