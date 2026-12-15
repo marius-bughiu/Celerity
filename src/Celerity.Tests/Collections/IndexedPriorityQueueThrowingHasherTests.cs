@@ -238,4 +238,114 @@ public class IndexedPriorityQueueThrowingHasherTests
         Assert.True(drained.Select(e => e.Value).SequenceEqual(drained.Select(e => e.Value).Order()),
             $"drained out of order: [{Show(drained)}]");
     }
+
+    // A queue sized for 64 holding 20 elements, so its element index is bigger than 20 need and a trim rehashes
+    // it. With `withFreeHandle`, one more element was queued and removed, leaving a handle free, so the trim
+    // must renumber the handles and build a new index; without, it keeps the handles and trims the index.
+    // Either way it hashes each element once. None is 0, which the index would keep out of its table unhashed.
+    private static IndexedPriorityQueue<int, int, ArmableIntHasher> QueueToTrim(bool withFreeHandle)
+    {
+        var queue = new IndexedPriorityQueue<int, int, ArmableIntHasher>(64);
+        for (int i = 0; i < 20; i++)
+            queue.Enqueue(i * 5 + 1, (i * 37) % 23);
+        if (withFreeHandle)
+        {
+            queue.Enqueue(1000, -1);
+            Assert.Equal(1000, queue.Dequeue());
+        }
+
+        return queue;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrimExcess_ThrowingHasher_LeavesTheQueueAsItWas(bool withFreeHandle)
+    {
+        var queue = QueueToTrim(withFreeHandle);
+        var twin = QueueToTrim(withFreeHandle);
+
+        for (int n = 1; ; n++)
+        {
+            var live = ((IEnumerable)queue).GetEnumerator();
+            Assert.True(live.MoveNext());
+            var walked = new List<KeyValuePair<int, int>> { (KeyValuePair<int, int>)live.Current };
+
+            HasherCountdown.Arm(n);
+            bool threw = false;
+            try
+            {
+                queue.TrimExcess();
+            }
+            catch (ArmedHasherException)
+            {
+                threw = true;
+            }
+            finally
+            {
+                HasherCountdown.Disarm();
+            }
+
+            if (!threw)
+            {
+                // Every one of the 20 elements was hashed again before the trim could complete.
+                Assert.True(n > 20, $"the trim completed after only {n - 1} failed attempts");
+                break;
+            }
+
+            string context = $"TrimExcess threw on hasher call {n}";
+            Assert.True(queue.Capacity == 64, $"{context}: Capacity {queue.Capacity}, expected 64");
+            AssertSameAsTwin(queue, twin, context);
+
+            bool invalidated = false;
+            try
+            {
+                while (live.MoveNext())
+                    walked.Add((KeyValuePair<int, int>)live.Current);
+            }
+            catch (InvalidOperationException)
+            {
+                invalidated = true;
+            }
+
+            Assert.True(invalidated || Heap(twin).SequenceEqual(walked),
+                $"{context}: the live enumerator walked [{Show(walked)}], expected [{Show(Heap(twin))}]");
+        }
+
+        twin.TrimExcess();
+        Assert.Equal(20, queue.Capacity);
+        AssertSameAsTwin(queue, twin, "after the trim");
+        queue.Enqueue(7, -5);
+        Assert.Equal(7, queue.Dequeue());
+    }
+
+    [Fact]
+    public void RefusedGrowingEnqueue_InvalidatesALiveEnumerator()
+    {
+        // A full queue grows before its element index takes the new element. When the index refuses it (here
+        // the hasher throws on its second call, inside the index's add), the queue still holds what it held,
+        // but its arrays were reallocated at a larger capacity, so a live enumerator must be invalidated.
+        var queue = new IndexedPriorityQueue<int, int, ArmableIntHasher>(4);
+        for (int i = 0; i < 4; i++)
+            queue.Enqueue(i * 6, i);
+
+        var live = queue.GetEnumerator();
+        Assert.True(live.MoveNext());
+
+        HasherCountdown.Arm(2);
+        try
+        {
+            Assert.Throws<ArmedHasherException>(() => queue.TryEnqueue(100, -1));
+        }
+        finally
+        {
+            HasherCountdown.Disarm();
+        }
+
+        Assert.Equal(4, queue.Count);
+        Assert.Equal(8, queue.Capacity);
+        Assert.False(queue.Contains(100));
+        Assert.Equal(0, queue.Peek());
+        Assert.Throws<InvalidOperationException>(() => live.MoveNext());
+    }
 }

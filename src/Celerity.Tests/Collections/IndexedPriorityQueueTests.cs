@@ -447,6 +447,66 @@ public class IndexedPriorityQueueTests
     }
 
     [Fact]
+    public void TrimExcess_OfAQueueThatOnlyGrew_KeepsItsIndex()
+    {
+        // With no element ever removed, the handles in use are exactly 0..Count-1, so a trim keeps every
+        // handle and the element index as they are. Grown by doubling, the index is already the smallest
+        // table that holds its elements, so the trim makes no hasher call at all.
+        var pq = new IndexedPriorityQueue<int, int, ArmableIntHasher>();
+        var model = new Dictionary<int, int>();
+        for (int i = 0; i < 100; i++)
+        {
+            pq.Enqueue(i, (i * 37) % 101);
+            model[i] = (i * 37) % 101;
+        }
+
+        Assert.Equal(128, pq.Capacity);
+
+        HasherCountdown.Arm(int.MaxValue);
+        int calls;
+        try
+        {
+            pq.TrimExcess();
+        }
+        finally
+        {
+            calls = HasherCountdown.Disarm();
+        }
+
+        Assert.Equal(0, calls);
+        Assert.Equal(100, pq.Capacity);
+
+        // Grow past the trimmed capacity, then free a handle and hand it back out.
+        for (int i = 100; i < 120; i++)
+        {
+            pq.Enqueue(i, i % 7);
+            model[i] = i % 7;
+        }
+
+        Assert.True(pq.Remove(42));
+        model.Remove(42);
+        pq.Enqueue(500, -3);
+        model[500] = -3;
+        pq.Update(7, -9);
+        model[7] = -9;
+
+        foreach (var (element, priority) in model)
+            Assert.Equal(priority, pq.GetPriority(element));
+        Assert.False(pq.Contains(42));
+
+        int last = int.MinValue;
+        while (pq.TryDequeue(out int element, out int priority))
+        {
+            Assert.True(priority >= last);
+            Assert.True(model.Remove(element, out int expected));
+            Assert.Equal(expected, priority);
+            last = priority;
+        }
+
+        Assert.Empty(model);
+    }
+
+    [Fact]
     public void Constructor_NegativeCapacity_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new IndexedPriorityQueue<int, int, Int32WangHasher>(-1));

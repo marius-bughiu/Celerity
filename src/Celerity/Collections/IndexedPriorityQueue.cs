@@ -76,7 +76,8 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
 
     // Element -> its handle. Dogfoods CelerityDictionary so the element hash devirtualizes and the out-of-band
     // default(TElement)/null element is handled for free. A sift never touches it: the handle stays put while
-    // the element moves, and _positions follows the move. Only TrimExcess replaces it, renumbering the handles.
+    // the element moves, and _positions follows the move. Only TrimExcess replaces it, when it must renumber
+    // the handles.
     private CelerityDictionary<TElement, int, THasher> _index;
 
     // The most recently freed handle, or -1. A new element reuses a freed handle before it takes a new one, so
@@ -468,14 +469,30 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <summary>
     /// Shrinks the backing storage to fit the current element count, releasing unused capacity.
     /// </summary>
+    /// <remarks>
+    /// If the queue has held more elements than it does now since it was last cleared or trimmed, the trim
+    /// renumbers the elements' handles, which rebuilds the element index and hashes every element once.
+    /// </remarks>
     public void TrimExcess()
     {
         if (_elements.Length == _count)
             return;
 
-        // Trimming renumbers every element's handle to its heap slot, so the handles fit the shorter arrays.
-        // The new index and arrays are all built before any old one is replaced: if the hasher throws while
-        // the index fills, or an allocation fails, the queue keeps what it had.
+        if (_freeHandle < 0)
+        {
+            // No handle is free, so the queued elements hold exactly the handles 0.._count-1 and every array
+            // can be cut to _count as it stands. The index trims first: it rehashes, if it needs to at all,
+            // into a table it builds off to the side, so a hasher that throws there leaves the queue as it was.
+            _index.TrimExcess();
+            Resize(_count);
+            _version++;
+            return;
+        }
+
+        // Some handle is free, so an element may hold one at _count or above: renumber every element's handle
+        // to its heap slot, so the handles fit the shorter arrays. The new index and arrays are all built
+        // before any old one is replaced: if the hasher throws while the index fills, or an allocation fails,
+        // the queue keeps what it had.
         var index = new CelerityDictionary<TElement, int, THasher>(0);
         index.TrimExcess(_count);
         for (int slot = 0; slot < _count; slot++)
@@ -696,8 +713,10 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         return newCapacity;
     }
 
-    // Grows all four arrays to newCapacity (never shrinks: TrimExcess builds its own). Every new array is
-    // allocated before any old one is replaced, so a failed allocation leaves the queue as it was.
+    // Reallocates all four arrays at newCapacity. Every new array is allocated before any old one is replaced,
+    // so a failed allocation leaves the queue as it was. Every handle in use, queued or free, must be below
+    // newCapacity: growing keeps them all, and TrimExcess shrinks here only when none is free, when the
+    // queued elements hold exactly the handles below _count.
     private void Resize(int newCapacity)
     {
         var elements = new TElement[newCapacity];
@@ -708,7 +727,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         _elements.AsSpan(0, _count).CopyTo(elements);
         _priorities.AsSpan(0, _count).CopyTo(priorities);
         _handles.AsSpan(0, _count).CopyTo(handles);
-        _positions.AsSpan().CopyTo(positions);
+        _positions.AsSpan(0, Math.Min(_positions.Length, newCapacity)).CopyTo(positions);
 
         _elements = elements;
         _priorities = priorities;
