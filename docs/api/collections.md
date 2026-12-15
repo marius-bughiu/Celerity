@@ -9394,7 +9394,7 @@ public IndexedPriorityQueue(IEnumerable<KeyValuePair<TElement, TPriority>> items
 | `bool Remove(TElement element, out TPriority priority)` | `Remove` that also returns the removed element's priority. |
 | `void Clear()` | Removes all elements. The backing storage is retained. |
 | `int EnsureCapacity(int capacity)` | Grows the backing storage to hold at least `capacity` elements; returns the resulting capacity. |
-| `void TrimExcess()` | Shrinks the backing storage to fit the current count. If the queue has held more elements since it was last cleared or trimmed, this renumbers the handles, rebuilding the index and hashing every element once. |
+| `void TrimExcess()` | Shrinks the backing storage to fit the current count. If the queue has held more elements since it was last cleared or trimmed, this renumbers the handles, rebuilding the index and hashing every element once; otherwise it rehashes them only if the index shrinks. |
 | `Enumerator GetEnumerator()` | A struct enumerator over the element/priority pairs in **heap order** (not priority order). |
 
 Enumeration yields the pairs in heap-array order, which is **not** priority order. To visit elements by priority, `Dequeue` them (which empties the queue) or copy the pairs out and sort them. A pure read (`Peek`, `Contains`, `TryGetPriority`) does not invalidate an in-flight enumerator; every mutation (`Enqueue`, `Dequeue`, `Update`, `Remove`, `Clear`, and a capacity change that reallocates) does.
@@ -13177,7 +13177,7 @@ The unit that matters is **Round** — schedule *n* timeouts at random delays ac
 
 **Both pre-registered bars from [#393](https://github.com/marius-bughiu/Celerity/issues/393) clear on those numbers**: at least 3x both baselines on the round at 100,000 — 6.81x and 7.09x — and at least 2x `IndexedPriorityQueue` on `Schedule` and `Cancel` in isolation, which come in at 2.71x and 17.2x below.
 
-**The `IndexedPriorityQueue` column predates [#722](https://github.com/marius-bughiu/Celerity/pull/722),** which stopped that queue rehashing an element each time a sift moves it and made its arms here faster, so every "vs addressable" ratio in this section overstates the lead this type has today. The figures will be refreshed from `main`'s next CI benchmark run.
+**The `IndexedPriorityQueue` column predates [#722](https://github.com/marius-bughiu/Celerity/pull/722),** which stopped that queue rehashing an element each time a sift moves it and made its arms here faster, so every "vs addressable" ratio in this section overstates the lead this type has today. Current figures are on the [benchmark dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/).
 
 #### Taking the round apart
 
