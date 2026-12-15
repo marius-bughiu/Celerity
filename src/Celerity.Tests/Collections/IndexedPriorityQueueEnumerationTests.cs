@@ -149,6 +149,28 @@ public class IndexedPriorityQueueEnumerationTests
         Assert.Throws<InvalidOperationException>(() => e.MoveNext());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TrimExcess_DuringEnumeration_Throws(bool afterARemoval)
+    {
+        // A trim reallocates the heap arrays, which invalidates a live enumerator. After a removal a handle is
+        // free, and the trim renumbers the handles; without one, it keeps them.
+        var pq = new IndexedPriorityQueue<int, int, Int32WangHasher>(16);
+        for (int i = 0; i < 8; i++)
+            pq.Enqueue(i, (i * 37) % 100);
+        if (afterARemoval)
+            Assert.True(pq.Remove(3));
+
+        IndexedPriorityQueue<int, int, Int32WangHasher>.Enumerator e = pq.GetEnumerator();
+        Assert.True(e.MoveNext());
+
+        pq.TrimExcess();
+
+        Assert.Equal(pq.Count, pq.Capacity);
+        Assert.Throws<InvalidOperationException>(() => e.MoveNext());
+    }
+
     [Fact]
     public void PeekAndContains_DoNotInvalidateEnumeration()
     {
