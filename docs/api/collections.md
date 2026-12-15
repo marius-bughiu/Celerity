@@ -6270,12 +6270,13 @@ count is evicted: the newcomer reuses that monitor, inheriting the evicted count
 and setting its count to that minimum plus the new occurrences. Handing the newcomer the
 current minimum is what bounds the error and yields the guarantees above.
 
-The monitors live in an indexed binary **min-heap** keyed on count, so the next eviction victim
-(the minimum) sits at the root, and an element→monitor index dogfoods
-`CelerityDictionary<T, int, THasher>` — which is where `THasher` is used, and which also
-supplies the out-of-band handling for a `default(T)` or `null` element (so a string hasher is
-never invoked with `null`). Both a repeat observation and an eviction cost `O(log Capacity)`;
-`GetTopK` sorts the monitors, an `O(k log k)` query-time cost off the add hot path.
+The monitors live in a binary **min-heap** keyed on count, so the next eviction victim (the
+minimum) sits at the root. An element→monitor index finds an element's monitor: the chained
+index the bounded caches use, threaded through the monitors themselves, and the one place
+`THasher` is used. `Add` hashes its element once, before it changes anything, so a hasher that
+throws leaves the sketch as it was; the heap moves monitor numbers, not elements, and never
+hashes again. Both a repeat observation and an eviction cost `O(log Capacity)`; `GetTopK` sorts
+the monitors, an `O(k log k)` query-time cost off the add hot path.
 
 ### Constructors
 
@@ -6294,7 +6295,7 @@ the guarantees, at proportional memory.
 
 **Throws:**
 
-- `ArgumentOutOfRangeException` if `capacity` is less than 1.
+- `ArgumentOutOfRangeException` if `capacity` is less than 1 or more than 805,306,368.
 - `ArgumentNullException` if `source` is `null` (enumerable overload). This check beats the
   capacity validation, so a `null` source with a bad `capacity` surfaces as
   `ArgumentNullException`.
@@ -6324,9 +6325,8 @@ the truth.
 
 ### Default-element handling
 
-The element→monitor index is a `CelerityDictionary<T, int, THasher>`, so a `default(T)` element
-(a zero `int`, `Guid.Empty`, …) is stored in that dictionary's out-of-band slot and a `null`
-reference is routed out-of-band rather than hashed — the hasher is never invoked with the
+A `default(T)` element (a zero `int`, `Guid.Empty`, …) or a `null` reference hashes to `0` in
+the element→monitor index without consulting the hasher — the hasher is never invoked with the
 zero / null element, matching the rest of the family.
 
 ### Choosing it
@@ -9343,7 +9343,7 @@ The BCL `PriorityQueue<TElement, TPriority>` is a plain binary heap with no hand
 
 ### How it works
 
-Two parallel arrays hold the heap (`_elements[i]` / `_priorities[i]`, a 0-based binary heap: node `i`'s children are `2i+1` and `2i+2`). Beside them, an **element→heap-slot index** — a dogfooded `CelerityDictionary<TElement, int, THasher>` — records where each element currently sits. Every sift/swap updates the index in lockstep, so `Update` and `Remove` locate their element in `O(1)` and then restore the heap invariant in `O(log n)` by sifting the affected slot up or down. Because the index is a `CelerityDictionary`, the out-of-band `default(TElement)` / `null` element is handled for free, exactly as in the rest of the family.
+Parallel arrays hold the heap (`_elements[i]` / `_priorities[i]`, a 0-based binary heap: node `i`'s children are `2i+1` and `2i+2`). Each queued element also has a **handle**, a small integer that stays with it while it moves: a dogfooded `CelerityDictionary<TElement, int, THasher>` maps the element to its handle, and a handle→heap-slot array records where it currently sits. A sift/swap updates that array, never the dictionary, so `Update` and `Remove` locate their element in `O(1)` and then restore the heap invariant in `O(log n)` by sifting the affected slot up or down without hashing anything again. Each call that changes the queue makes its one change to the dictionary before it writes the heap, so a hasher that throws leaves every element and priority where it was. Because the index is a `CelerityDictionary`, the out-of-band `default(TElement)` / `null` element is handled for free, exactly as in the rest of the family.
 
 It is a **min-heap** by default (`Comparer<TPriority>.Default`): `Peek` and `Dequeue` return the element with the smallest priority. Pass a custom `IComparer<TPriority>` to invert the order (a max-heap) or to order by any other key.
 
