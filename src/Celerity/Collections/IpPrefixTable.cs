@@ -379,7 +379,7 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
         {
             4 => FindV4(BinaryPrimitives.ReadUInt32BigEndian(address)),
             16 => FindV6(BinaryPrimitives.ReadUInt128BigEndian(address)),
-            _ => throw new ArgumentException("An address is 4 bytes (IPv4) or 16 bytes (IPv6) long.", nameof(address)),
+            _ => throw BadAddressLength(address.Length),
         };
         return TryGetValueAt(index, out value);
     }
@@ -467,7 +467,7 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
         {
             ulong bit = 1UL << (int)(key >> SlotShift);
             if ((node.ChildBits & bit) == 0)
-                return _leaves[node.LeafBase + BitOperations.PopCount(node.LeafBits & ((bit << 1) - 1)) - 1];
+                return _leaves[node.LeafBase + BitOperations.PopCount(node.LeafBits & (bit | (bit - 1))) - 1];
 
             node = ref nodes[node.ChildBase + BitOperations.PopCount(node.ChildBits & (bit - 1))];
             key <<= Stride;
@@ -485,7 +485,7 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
         {
             ulong bit = 1UL << (int)(high >> SlotShift);
             if ((node.ChildBits & bit) == 0)
-                return _leaves[node.LeafBase + BitOperations.PopCount(node.LeafBits & ((bit << 1) - 1)) - 1];
+                return _leaves[node.LeafBase + BitOperations.PopCount(node.LeafBits & (bit | (bit - 1))) - 1];
 
             node = ref nodes[node.ChildBase + BitOperations.PopCount(node.ChildBits & (bit - 1))];
             high = (high << Stride) | (low >> SlotShift);
@@ -532,6 +532,9 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
 
     private static ArgumentException Duplicate(IPNetwork prefix) =>
         new($"An item with the same key has already been added. Key: {prefix}", "source");
+
+    private static ArgumentException BadAddressLength(int length) =>
+        new($"An address is 4 bytes (IPv4) or 16 bytes (IPv6) long, not {length}.", "address");
 
     private static void ThrowIfTooLong(int length)
     {

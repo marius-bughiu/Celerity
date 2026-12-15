@@ -246,6 +246,7 @@ public class IpPrefixTableTests
         var ex = Assert.Throws<ArgumentException>(() => table.TryGetLongestPrefix(new byte[length], out _));
 
         Assert.Equal("address", ex.ParamName);
+        Assert.Contains($"long, not {length}.", ex.Message);
     }
 
     [Fact]
