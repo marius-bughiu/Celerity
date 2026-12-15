@@ -40,8 +40,8 @@ namespace Celerity.Collections;
 /// <para>
 /// <b>What it costs.</b> Every fingerprint is stored once per block, so memory grows with
 /// <see cref="MaxDistance"/>: each block holds every fingerprint inline in a bucket (12 bytes, with room to grow)
-/// beside a key table and a position per entry, about 40 bytes a fingerprint per block in practice, plus 8 bytes
-/// and one <typeparamref name="TValue"/> in the dense entry arrays.
+/// beside a key table and a position per entry, about 30 to 40 bytes a fingerprint per block in practice, plus
+/// 8 bytes and one <typeparamref name="TValue"/> in the dense entry arrays.
 /// And blocks narrow as <c>k</c> grows: a block of <c>w</c> bits has at most <c>2^w</c> values, so for uniformly
 /// random fingerprints each value is shared by about <c>Count / 2^w</c> others, and every one of those is a
 /// candidate the query checks. At <c>k = 3</c> (16-bit blocks) that is about 60 candidates a query even at a

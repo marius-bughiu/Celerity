@@ -1067,7 +1067,7 @@ if (seen.TryFindNearest(SimHash(draft), out HammingMatch<string> nearest))
     Console.WriteLine($"closest: {nearest.Value}, {nearest.Distance} bits apart");
 ```
 
-The cost is memory, which grows with `k` (75x a flat array at `k = 10` and 100,000 fingerprints), while the speed lead shrinks: on an Apple M4 the index is about 4–5x a plain `PopCount` scan at 10 bits, about 2x at 12, and slightly slower at 15, so at wide distances the memory is the reason to prefer the scan. For float vectors use `HnswIndex`, and for near-duplicate *sets* `MinHashLshIndex`.
+The cost is memory, which grows with `k` (42x a flat array at `k = 10` and 100,000 fingerprints), while the speed lead shrinks: on an Apple M4 the index is about 4–5x a plain `PopCount` scan at 10 bits, about 2x at 12, and slightly slower at 15, so at wide distances the memory is the reason to prefer the scan. For float vectors use `HnswIndex`, and for near-duplicate *sets* `MinHashLshIndex`.
 
 #### Which ranges cover this point / overlap this window — IntervalTree
 
