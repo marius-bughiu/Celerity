@@ -11227,7 +11227,7 @@ Building is the price: adding 100,000 fingerprints to a pre-sized index took 9.1
 
 Neither query arm allocates. The scan's per-item cost depends on the CPU: on Arm64 a scalar population count is a round trip through a vector register, so the scan above runs at about 1.6 ns a fingerprint, where an x64 `POPCNT` is a single instruction. None of these figures were measured on x64. A cheaper population count speeds the scan, and the index's candidate checks too; at `k = 3`, though, a query's time goes mostly to its `k + 1` lookups rather than to its few candidates, so the gap there would narrow, by an unmeasured amount.
 
-Past `k = 7`, `HammingIndexDistanceBenchmark` in the extended suite runs the same stream against an index built for each distance from 10 to 15, to find where the scan catches up (Apple M4, BenchmarkDotNet):
+Past `k = 7`, `HammingIndexDistanceBenchmark` in the extended suite runs the same stream against an index built for each of the distances 10, 12, 14 and 15, to find where the scan catches up (Apple M4, BenchmarkDotNet):
 
 | Distance (blocks) | Share a query checks | 1,000 fingerprints | 100,000 fingerprints |
 | --- | --- | --- | --- |

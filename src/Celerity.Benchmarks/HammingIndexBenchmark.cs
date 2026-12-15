@@ -29,7 +29,7 @@ using Celerity.Collections;
 //   Build            — Add every fingerprint to a pre-sized MaxDistance-3 index, against copying them into the
 //                      scan's flat array.
 //
-// HammingIndexDistanceBenchmark, in the extended suite, sweeps the distance from 10 to 15 on the same stream to
+// HammingIndexDistanceBenchmark, in the extended suite, runs the same stream at distances 10, 12, 14 and 15 to
 // find where the scan catches up.
 [MemoryDiagnoser]
 [CategoriesColumn]
