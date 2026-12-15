@@ -396,16 +396,24 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return false;
 
         List<TValue?> group = _groups[index]!;
-        if (!group.Remove(value))
+        int valueIndex = group.IndexOf(value);
+        if (valueIndex < 0)
             return false;
 
-        _valueCount--;
-        if (group.Count == 0)
+        // Remove the key's slot before emptying its group: if the hasher throws mid-shift,
+        // the key is still present with all of its values. The version is bumped first,
+        // because entries may already have moved.
+        _version++;
+        if (group.Count == 1)
         {
             BackwardShiftRemove(index);
             _count--;
         }
-        _version++;
+        else
+        {
+            group.RemoveAt(valueIndex);
+        }
+        _valueCount--;
         return true;
     }
 
@@ -435,10 +443,11 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         if (index < 0)
             return false;
 
-        _valueCount -= _groups[index]!.Count;
+        int removedValues = _groups[index]!.Count;
+        _version++;
         BackwardShiftRemove(index);
         _count--;
-        _version++;
+        _valueCount -= removedValues;
         return true;
     }
 
@@ -710,8 +719,14 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             if (bypassesGap)
                 continue;
 
-            Unsafe.Add(ref keysRef, (nint)(uint)i) = candidateKey;
-            groups[i] = groups[j];
+            // Swap rather than copy: the removed entry, which always sits in the gap, moves
+            // into the vacated slot instead of leaving a stale copy there. The table is then
+            // valid at every hasher call (the cluster stays contiguous and the removed entry
+            // stays reachable), so a hasher that throws mid-shift leaves it intact.
+            ref TKey? gapKey = ref Unsafe.Add(ref keysRef, (nint)(uint)i);
+            Unsafe.Add(ref keysRef, (nint)(uint)j) = gapKey;
+            gapKey = candidateKey;
+            (groups[i], groups[j]) = (groups[j], groups[i]);
             i = j;
         }
 

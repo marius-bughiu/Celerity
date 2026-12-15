@@ -358,10 +358,11 @@ public class CelerityDictionary<TKey, TValue, THasher>
         }
 
         value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
-        _count--;
-
-        BackwardShiftRemove(index);
+        // Bump the version before the shift and count the removal after it: if the
+        // hasher throws mid-shift the entry is still present, but entries may have moved.
         _version++;
+        BackwardShiftRemove(index);
+        _count--;
         return true;
     }
 
@@ -1085,8 +1086,18 @@ public class CelerityDictionary<TKey, TValue, THasher>
             if (bypassesGap)
                 continue;
 
-            Unsafe.Add(ref keysRef, (nint)(uint)i) = candidateKey;
-            Unsafe.Add(ref valuesRef, (nint)(uint)i) = Unsafe.Add(ref valuesRef, (nint)(uint)j);
+            // Swap rather than copy: the removed entry, which always sits in the gap, moves
+            // into the vacated slot instead of leaving a stale copy there. The table is then
+            // valid at every hasher call (the cluster stays contiguous and the removed entry
+            // stays reachable), so a hasher that throws mid-shift leaves it intact.
+            ref TKey? gapKey = ref Unsafe.Add(ref keysRef, (nint)(uint)i);
+            ref TValue? gapValue = ref Unsafe.Add(ref valuesRef, (nint)(uint)i);
+            ref TValue? candidateValue = ref Unsafe.Add(ref valuesRef, (nint)(uint)j);
+            Unsafe.Add(ref keysRef, (nint)(uint)j) = gapKey;
+            gapKey = candidateKey;
+            TValue? removedValue = gapValue;
+            gapValue = candidateValue;
+            candidateValue = removedValue;
             i = j;
         }
 

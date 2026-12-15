@@ -12,6 +12,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
+- A hasher that throws partway through a mutation no longer corrupts an open-addressed table. In `CelerityDictionary`, `CeleritySet`, `CelerityMultiMap`, `CelerityMultiSet`, `IntDictionary`, `IntSet`, `LongDictionary`, `LongSet`, `PooledCelerityDictionary` and `PooledCeleritySet`, a throw during `Remove` could duplicate an entry and push `Count` below the number of entries; now the removal fails with the contents unchanged and live enumerators invalidated. In `SwissDictionary` and `SwissSet`, a throw during a resize lost every entry not yet copied; now the old table stays in place. Only a hasher that can throw on a key it has already hashed is affected. `Remove` with reference-type keys or values can be about 6% slower. Closes #718.
 - `BTreeSet` and `BTreeDictionary`: a comparer that threw during `Remove` could lose the removed element, duplicate its neighbour and leave `Count` one too high, even if it throws for only one pair of values. Once the element is found, `Remove` no longer calls the comparer. A throw while still searching now leaves the contents unchanged and invalidates live enumerators if the tree was rebalanced. Closes #716.
 - `SpatialGrid` and `KdTree` radius queries (`ContainsWithin`, `CountWithin`, `CopyWithin`, `GetWithin`) could drop a point that sits on the circle's edge to within the last bit, even though `TryFindNearest` with the same distance found it. The two inclusive members now agree on every input. Closes #710.
 

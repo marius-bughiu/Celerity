@@ -339,14 +339,19 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         if (index < 0)
             return false;
 
-        _counts[index]--;
-        _totalCount--;
-        if (_counts[index] == 0)
+        // Bump the version and remove the slot before touching the totals: if the hasher
+        // throws mid-shift, the element is still present with its full multiplicity.
+        _version++;
+        if (_counts[index] == 1)
         {
             BackwardShiftRemove(index);
             _count--;
         }
-        _version++;
+        else
+        {
+            _counts[index]--;
+        }
+        _totalCount--;
         return true;
     }
 
@@ -376,10 +381,11 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         if (index < 0)
             return false;
 
-        _totalCount -= _counts[index];
+        int removedCount = _counts[index];
+        _version++;
         BackwardShiftRemove(index);
         _count--;
-        _version++;
+        _totalCount -= removedCount;
         return true;
     }
 
@@ -431,6 +437,9 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         if (count == prior)
             return prior;
 
+        // Bump the version before any write: the removal shift below can move entries
+        // even when the hasher throws partway through it.
+        _version++;
         if (count == 0)
         {
             // index >= 0 here, because count != prior and count == 0 implies prior > 0.
@@ -454,7 +463,6 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         }
 
         _totalCount += count - prior;
-        _version++;
         return prior;
     }
 
@@ -680,8 +688,14 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             if (bypassesGap)
                 continue;
 
-            Unsafe.Add(ref elementsRef, (nint)(uint)i) = candidate;
-            counts[i] = counts[j];
+            // Swap rather than copy: the removed entry, which always sits in the gap, moves
+            // into the vacated slot instead of leaving a stale copy there. The table is then
+            // valid at every hasher call (the cluster stays contiguous and the removed entry
+            // stays reachable), so a hasher that throws mid-shift leaves it intact.
+            ref T? gap = ref Unsafe.Add(ref elementsRef, (nint)(uint)i);
+            Unsafe.Add(ref elementsRef, (nint)(uint)j) = gap;
+            gap = candidate;
+            (counts[i], counts[j]) = (counts[j], counts[i]);
             i = j;
         }
 

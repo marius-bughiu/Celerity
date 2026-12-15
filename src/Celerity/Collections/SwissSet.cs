@@ -792,16 +792,10 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         sbyte[] newControls = new sbyte[newCapacity];
         newControls.AsSpan().Fill(Empty);
         T?[] newItems = new T?[newCapacity];
+        int newGroupsMask = (newCapacity >> GroupShift) - 1;
 
-        _controls = newControls;
-        _items = newItems;
-        _capacity = newCapacity;
-        _numGroupsMask = (newCapacity >> GroupShift) - 1;
-        _threshold = (int)(newCapacity * _loadFactor);
-        // The fresh table has no tombstones, so the whole array budget is the live
-        // (non-default) element count below the threshold.
-        _growthLeft = _threshold - (_count - (_hasDefaultValue ? 1 : 0));
-
+        // Rehash into the local arrays and publish them only once every element is placed:
+        // a hasher that throws partway through leaves the old table installed and intact.
         ref sbyte oldControlsRef = ref MemoryMarshal.GetArrayDataReference(oldControls);
         ref T? oldItemsRef = ref MemoryMarshal.GetArrayDataReference(oldItems);
         for (int i = 0; i < oldCapacity; i++)
@@ -809,9 +803,18 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             if (Unsafe.Add(ref oldControlsRef, (nint)(uint)i) >= 0)
             {
                 T item = Unsafe.Add(ref oldItemsRef, (nint)(uint)i)!;
-                PlaceFresh(item, _hasher.Hash(item));
+                PlaceFresh(newControls, newItems, newGroupsMask, item, _hasher.Hash(item));
             }
         }
+
+        _controls = newControls;
+        _items = newItems;
+        _capacity = newCapacity;
+        _numGroupsMask = newGroupsMask;
+        _threshold = (int)(newCapacity * _loadFactor);
+        // The fresh table has no tombstones, so the whole array budget is the live
+        // (non-default) element count below the threshold.
+        _growthLeft = _threshold - (_count - (_hasDefaultValue ? 1 : 0));
     }
 
     // Places an element into the first Empty slot along its probe sequence in a
@@ -819,10 +822,9 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // equality check is needed; growth bookkeeping is owned by Resize, so this only
     // writes.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void PlaceFresh(T item, int hash)
+    private static void PlaceFresh(sbyte[] controls, T?[] items, int mask, T item, int hash)
     {
-        ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(_controls);
-        int mask = _numGroupsMask;
+        ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         uint h1 = (uint)hash >> 7;
         Vector128<sbyte> empty = Vector128.Create(Empty);
         int group = (int)(h1 & (uint)mask);
@@ -836,7 +838,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             {
                 int slot = baseSlot + BitOperations.TrailingZeroCount(emptyMask);
                 Unsafe.Add(ref controlsRef, (nint)(uint)slot) = (sbyte)(hash & 0x7F);
-                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_items), (nint)(uint)slot) = item;
+                Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(items), (nint)(uint)slot) = item;
                 return;
             }
             group = (group + 1) & mask;
