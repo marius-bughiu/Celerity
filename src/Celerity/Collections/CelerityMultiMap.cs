@@ -408,6 +408,8 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         {
             BackwardShiftRemove(index);
             _count--;
+            // The key is gone; empty its detached group too, as List.Remove would have.
+            group.RemoveAt(valueIndex);
         }
         else
         {
