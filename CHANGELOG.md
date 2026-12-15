@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Added
 
-- **`IncrementalTopologicalOrder`**, a mutable DAG over dense `int` ids that keeps a topological order current as edges arrive and rejects any edge that would close a cycle, for dependency graphs that grow one edge at a time (`CompressedGraph` is build-once). Against a depth-first cycle check per edge plus a Kahn pass it was 1.8–2.3x faster at 1,000–10,000 vertices when reachable sets stay small, and 2.2–3.5x when back edges let them grow to a fixed share of the graph (Apple M4, average out-degree 4). It loses badly on a long chain whose links are each made to precede an earlier step (55–460x slower at the same sizes); the docs' caveats name the shape. Closes #712.
+- **`IncrementalTopologicalOrder`**, a mutable DAG over dense `int` ids that keeps a topological order current as edges arrive and rejects any edge that would close a cycle, for dependency graphs that grow one edge at a time (`CompressedGraph` is build-once). Against a depth-first cycle check per edge plus a Kahn pass it was 1.8–2.3x faster at 1,000–10,000 vertices when reachable sets stay small, and 2.2–3.5x when back edges let them grow to a fixed share of the graph (Apple M4, average out-degree 4). It loses badly on a long chain whose links, in chain order, are each made to precede a step earlier than the previous link's (55–460x slower at the same sizes); the docs' caveats name the shape. Closes #712.
 
 ### Fixed
 

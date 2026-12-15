@@ -36,9 +36,10 @@ namespace Celerity.Collections;
 /// 10,000 with an average out-degree of 4. Back edges let what a new edge's target reaches grow to a fixed share
 /// of the graph, the hand-roll's check becomes <c>O(V)</c> per edge, and the lead is about 2.2x and 3.5x at the
 /// same sizes. It loses where an edge's target reaches little but its source has many ancestors placed after
-/// the target: a long chain registered after the steps it will feed, with each link then made to precede one
-/// of those steps, ran about 55x slower than the hand-roll at 1,000 vertices and 460x slower at 10,000. All of
-/// these figures are from an Apple M4; they, and how each was measured, are in <c>docs/api/collections.md</c>.
+/// the target: a long chain registered after the steps it will feed, with each link, in chain order, then made
+/// to precede a step placed before the one the previous link precedes, ran about 55x slower than the hand-roll
+/// at 1,000 vertices and 460x slower at 10,000. All of these figures are from an Apple M4; they, and how each
+/// was measured, are in <c>docs/api/collections.md</c>.
 /// </para>
 /// <para>
 /// <b>What an insertion costs.</b> An edge that agrees with the order costs a scan of the shorter of
@@ -50,8 +51,11 @@ namespace Celerity.Collections;
 /// rule, not a cost comparison. The worst case is worse than the hand-roll's, because the backward search from
 /// <c>from</c> has no counterpart there: an edge whose target reaches little but whose source has many
 /// ancestors inside the window costs a search through all of those ancestors and a reordering of them, while
-/// the hand-roll's check costs only what the target reaches. On the chain above, the whole stream costs the
-/// type <c>O(V²)</c> and the hand-roll <c>O(V)</c>.
+/// the hand-roll's check costs only what the target reaches. On the chain above, every earlier link lies
+/// between the new edge's endpoints, so each link's backward search collects all the links before it, and the
+/// whole stream costs the type <c>O(V²)</c> and the hand-roll <c>O(V)</c>. With each link's step placed after
+/// the previous link's instead, the earlier links lie before every window, and each backward search finds only
+/// the new link.
 /// </para>
 /// <para>
 /// <b>Vertices are dense <see cref="int"/> ids, and the type is not generic</b>, for the same reason as
