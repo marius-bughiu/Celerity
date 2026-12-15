@@ -545,12 +545,12 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
     // One trie node: bit v of ChildBits says slot v descends, to the child at ChildBase + (set bits below v);
     // otherwise its answer is the leaf at LeafBase + (set bits of LeafBits at or below v) - 1, since LeafBits
     // marks the slots where a run of equal answers starts (the slots that descend take no part in the runs).
-    private struct Node
+    private readonly struct Node(ulong childBits, ulong leafBits, int childBase, int leafBase)
     {
-        public ulong ChildBits;
-        public ulong LeafBits;
-        public int ChildBase;
-        public int LeafBase;
+        public readonly ulong ChildBits = childBits;
+        public readonly ulong LeafBits = leafBits;
+        public readonly int ChildBase = childBase;
+        public readonly int LeafBase = leafBase;
     }
 
     private readonly struct V6Key(UInt128 bits, byte length) : IComparable<V6Key>
@@ -626,7 +626,7 @@ public sealed class IpPrefixTable<TValue> : IReadOnlyDictionary<IPNetwork, TValu
             int childBase = _nodeCount;
             EnsureNodeCapacity(_nodeCount + childCount);
             _nodeCount += childCount;
-            _nodes[node] = new Node { ChildBits = childBits, LeafBits = leafBits, ChildBase = childBase, LeafBase = leafBase };
+            _nodes[node] = new Node(childBits, leafBits, childBase, leafBase);
 
             int cursor = lo;
             int child = childBase;
