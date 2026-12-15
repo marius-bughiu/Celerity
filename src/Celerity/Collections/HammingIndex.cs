@@ -40,15 +40,17 @@ namespace Celerity.Collections;
 /// <para>
 /// <b>What it costs.</b> Every fingerprint is stored once per block, so memory grows with
 /// <see cref="MaxDistance"/>: each block holds every fingerprint inline in a bucket (12 bytes, with room to grow)
-/// beside a key table and a position per entry, about 30 to 40 bytes a fingerprint per block in practice, plus
-/// 8 bytes and one <typeparamref name="TValue"/> in the dense entry arrays.
+/// beside a key table and a position per entry, plus 8 bytes and one <typeparamref name="TValue"/> in the dense
+/// entry arrays. In an index pre-sized for 100,000 fingerprints, each block came to about 30 to 40 bytes a
+/// fingerprint at <c>k</c> of 3 or more, and 52 at 2 or less; the capacity rounds up to a power of two, so a count
+/// just past one pays up to about 1.5 times as much a fingerprint.
 /// And blocks narrow as <c>k</c> grows: a block of <c>w</c> bits has at most <c>2^w</c> values, so for uniformly
 /// random fingerprints each value is shared by about <c>Count / 2^w</c> others, and every one of those is a
 /// candidate the query checks. At <c>k = 3</c> (16-bit blocks) that is about 60 candidates a query even at a
 /// million fingerprints. At <c>k = 10</c> (nine 6-bit and two 5-bit blocks) a query checks about a fifth of the
 /// collection, and at <see cref="MaxSupportedDistance"/> (4-bit blocks) all of it, as the linear scan does.
 /// Measured against that scan on an Apple M4, the index was about 4 to 5 times as fast at <c>k = 10</c>, about
-/// twice as fast at 12 and slightly slower at 15, while its memory grows with every block, so past about 10 bits
+/// twice as fast at 12 and slightly slower at 15, while its memory grows with the distance, so past about 10 bits
 /// the scan's far smaller footprint can be worth more than the speed. Fingerprints whose bits are far from
 /// uniform — a block that is constant across the collection — inflate the candidates the same way; correctness
 /// is unaffected.
