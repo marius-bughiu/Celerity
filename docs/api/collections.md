@@ -6929,7 +6929,7 @@ public class TinyLfuCache<TKey, TValue, THasher>
     where THasher : struct, IHashProvider<TKey>
 ```
 
-The library's other three caches judge a key only by what happened while it was resident.
+The three caches that came before it judge a key only by what happened while it was resident.
 [`LruCache`](#lrucachetkey-tvalue-thasher) keeps recency, [`LfuCache`](#lfucachetkey-tvalue-thasher)
 keeps a use count that resets to 1 when the key is evicted and comes back, and
 [`SieveCache`](#sievecachetkey-tvalue-thasher) keeps one visited flag. None of them can learn from a key
@@ -6937,7 +6937,7 @@ that keeps returning after it was evicted. The plainest case is a **loop over mo
 cache holds**: a batch job re-reading a table, a crawler revisiting a site, a working set just over
 capacity. Each key comes back just after an LRU-ordered cache has evicted it, so all three miss
 **every** request. `TinyLfuCache` counts those returns in its sketch, keeps most of the loop resident,
-and misses about a third of them. It stays level with the best of the other three on a stationary
+and misses about a third of them. It stays level with the best of those three on a stationary
 Zipf stream, and the sketch ages, so popularity that drifts does not pin stale keys the way
 `LfuCache`'s counts do.
 
