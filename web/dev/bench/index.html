@@ -631,6 +631,11 @@ function escapeHtml(s) {
     // sorted buffer — so the arms differ in strategy only. Recall (~99% at the default width) is not something a
     // benchmark can chart; the docs quote it beside these numbers. Build is the index's price against a flat copy.
     { key: 'HnswIndex',           title: 'HnswIndex<int, SquaredEuclidean> (vectors)', vs: 'float[] exact scan + top-k buffer', ops: ['KNearest', 'Build'] },
+    // HammingIndex is exact near-duplicate search over 64-bit fingerprints. The baseline is the scan a caller
+    // writes — one PopCount(stored ^ query) per fingerprint over a flat ulong[] — against half near-duplicate,
+    // half fresh queries. CountWithin is distance 3 (four 16-bit blocks), CountWithinWide distance 7 (eight 8-bit
+    // blocks, where candidates grow with the size); Build is the index's price against a flat copy.
+    { key: 'HammingIndex',        title: 'HammingIndex<int> (64-bit fingerprints)', vs: 'ulong[] PopCount scan', ops: ['CountWithin', 'CountWithinWide', 'Build'] },
     // IntervalTree answers the interval questions no position-indexed structure can — the baseline is the
     // List<T> scan a caller writes, since the BCL has no interval structure at all. AnyOverlap is the honest
     // arm: both sides stop at the first match there, so it is where the gap is narrowest.

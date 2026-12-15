@@ -755,6 +755,37 @@ public class EnumeratorInvalidationAndClearCoverageTests
     }
 
     [Fact]
+    public void HammingIndexClear_ShouldBeNoOpAndKeepEnumeratorsValid_WhenAlreadyEmpty()
+    {
+        var index = new HammingIndex<string>(3);
+        var enumerator = index.GetEnumerator();
+
+        index.Clear();
+
+        Assert.Equal(0, index.Count);
+        Assert.False(enumerator.MoveNext());
+
+        index.Add(0xABCDUL, "a");
+        Assert.Equal("a", Assert.Single(index.GetWithin(0xABCDUL, 0)).Value);
+    }
+
+    [Fact]
+    public void HammingIndexClear_ShouldReleaseValues_WhenValuesAreReferenceTyped()
+    {
+        var index = new HammingIndex<string>(3);
+        index.Add(1, "a");
+        index.Add(2, "b");
+
+        index.Clear();
+
+        Assert.Equal(0, index.Count);
+        Assert.Empty(index);
+        Assert.False(index.ContainsWithin(1, 3));
+        index.Add(1, "c");
+        Assert.Equal("c", Assert.Single(index).Value);
+    }
+
+    [Fact]
     public void LruCacheClear_ShouldBeNoOpAndKeepEnumeratorsValid_WhenAlreadyEmpty()
     {
         var cache = new LruCache<int, string, Int32WangHasher>(4);
