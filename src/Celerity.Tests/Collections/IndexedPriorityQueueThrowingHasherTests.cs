@@ -9,10 +9,10 @@ namespace Celerity.Tests.Collections;
 ///
 /// <para>
 /// The queue used to write its heap arrays first and repoint its element index after, hashing each moved
-/// element again: per swap of a sift, when the last element moved into a removed one's slot, and when a new
-/// element was filed. A throw on any of those calls left one element in the heap twice and another gone,
-/// <c>TryGetPriority</c> reading another element's priority, and the heap order broken, so later dequeues came
-/// out of order. <c>Enqueue</c>, <c>Dequeue</c>, <c>Remove</c> and <c>Update</c> could all do it.
+/// element again: per swap of a sift, and when the last element moved into a removed one's slot. A throw on
+/// either left one element in the heap twice and another gone, <c>TryGetPriority</c> reading another
+/// element's priority, and the heap order broken, so later dequeues came out of order. <c>Enqueue</c>,
+/// <c>Dequeue</c>, <c>Remove</c> and <c>Update</c> could all do it.
 /// </para>
 ///
 /// <para>

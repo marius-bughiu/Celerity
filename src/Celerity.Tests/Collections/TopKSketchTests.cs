@@ -181,8 +181,9 @@ public class TopKSketchTests
     [Fact]
     public void Constructor_CapacityBeyondIndexCap_Throws_BeforeAllocatingArrays()
     {
-        // Above 805,306,368 the element index's 2^30-slot table cannot hold the monitors at its 0.75 load
-        // factor (#570). The sketch must reject that before allocating its three capacity-sized arrays (#579).
+        // Above 805,306,368 the element index's 2^30-slot table could not hold the monitors at its 0.75 load
+        // factor (#570), and the sketch keeps that bound. It must reject a capacity past it before allocating
+        // any capacity-sized array (#579).
         const int BeyondIndexCap = 805_306_369;
         long before = GC.GetAllocatedBytesForCurrentThread();
 

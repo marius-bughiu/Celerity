@@ -52,8 +52,8 @@ namespace Celerity.Collections;
 /// each element is a key, <see cref="Enqueue"/> throws on a duplicate element; use <see cref="TryEnqueue"/>
 /// or <see cref="EnqueueOrUpdate"/> when the element may already be queued. The out-of-band
 /// <c>default(TElement)</c> / <c>null</c> element is handled by the dogfooded index exactly as in the rest of
-/// the family. Only the dictionary calls the hasher, and every call that changes the queue makes its one
-/// change to the dictionary before it writes the heap, so a hasher that throws leaves every element and
+/// the family. Only the dictionary calls the hasher, and every call makes all of its hasher calls before it
+/// changes any element, priority or <see cref="Count"/>, so a hasher that throws leaves every element and
 /// priority where it was. This type is not thread-safe; concurrent callers must synchronize externally.
 /// </para>
 /// </remarks>
@@ -515,9 +515,9 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
 
     // ---- internals ---------------------------------------------------------------------------------
     //
-    // Nothing below calls the hasher. Each public call that changes the queue does its one index operation
-    // (an add or a remove, either of which may throw, and either of which leaves the index as it was if it
-    // does) before it writes the heap, so a hasher that throws cannot leave the two out of step (#718).
+    // Nothing below calls the hasher. Each public call makes all of its hasher calls, through the index,
+    // before it changes any element, priority or _count; and an index add or remove that throws leaves the
+    // index's contents as they were (#720). So a hasher that throws cannot leave the two out of step (#718).
 
     // The handle the next new element takes: the most recently freed one, else the next never-used one.
     private int NextHandle() => _freeHandle < 0 ? _count : _freeHandle;

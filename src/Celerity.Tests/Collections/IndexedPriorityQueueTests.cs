@@ -391,9 +391,9 @@ public class IndexedPriorityQueueTests
     [Fact]
     public void FreedElements_AreReplaced_AndTrimExcessKeepsEveryElementReachable()
     {
-        // Each queued element owns a handle that a removed element gives back. Remove most of a large queue
-        // from the middle out, refill part of it, and trim while freed handles above Count still exist: the
-        // trim must renumber the survivors so they fit the shorter arrays.
+        // Each queued element owns a handle that a removed element gives back. Remove 52 of 64 elements,
+        // refill part of the gap, and trim while freed handles above Count still exist: the trim must
+        // renumber the survivors so they fit the shorter arrays.
         var pq = NewIntQueue();
         var model = new Dictionary<int, int>();
         for (int i = 0; i < 64; i++)
