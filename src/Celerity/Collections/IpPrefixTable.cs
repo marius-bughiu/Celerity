@@ -21,8 +21,9 @@ namespace Celerity.Collections;
 /// one <see cref="Dictionary{TKey, TValue}"/> per prefix length, probed from the longest length present down
 /// to the shortest with the address masked each time: a table with twenty distinct lengths costs up to twenty
 /// hash probes a lookup, each a likely cache miss once the table is large. Those probes are what this type
-/// saves, so its lead depends on how many distinct lengths a table holds: with only one to three, the hand-roll
-/// needs at most three probes and is the faster of the two.
+/// saves, so its lead depends on how many lengths a lookup has to try: with only one to three, the hand-roll
+/// needs at most three probes and can be the faster of the two, depending on how deep the trie descends for
+/// the addresses looked up.
 /// </para>
 /// <para>
 /// <b>Layout.</b> This is the compressed trie of Asai &amp; Ohara's <i>Poptrie</i> (SIGCOMM 2015). Each node

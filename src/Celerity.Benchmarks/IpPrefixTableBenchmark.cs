@@ -13,10 +13,11 @@ using Celerity.Collections;
 // (about 60% /24, the rest spread over /8–/23, a few /25–/32), and prefixes of /16 and longer are clustered about
 // twenty to a /16 block, roughly a full Internet table's density. IPv6 prefixes are mostly /32–/48 (a few host
 // routes) drawn around one base for every fifty prefixes. At 100,000 prefixes that is 25 distinct IPv4 lengths and
-// 18 IPv6 ones, and the dictionaries pay a probe for each length they try: the trie's lookup win holds whether the
-// prefixes cluster or scatter, but with only one to three distinct lengths the dictionaries are faster. Retained
-// memory is measured outside this benchmark, and the docs publish it: at 100,000 prefixes the table holds about
-// 1.16x these pre-sized dictionaries on this mix, about 2x for uniformly scattered IPv4 and 4.5–9.8x for host routes.
+// 18 IPv6 ones, and the dictionaries pay a probe for each length they try: with that many the trie's lookup win
+// held whether the prefixes clustered or scattered, but with one to three lengths spread over the addresses
+// queried the dictionaries can be faster (the docs list the shapes measured). Retained memory is measured outside
+// this benchmark, and the docs publish it: at 100,000 prefixes the table holds about 1.16x these pre-sized
+// dictionaries on this mix, about 2x for uniformly scattered IPv4 and 4.5–9.8x for host routes.
 //
 //   LookupV4 / LookupV6 — longest-prefix match, half the addresses drawn inside a stored prefix and half at
 //                         random. At 100,000 the unclustered /8–/15 prefixes cover 81% of the IPv4 space, so 91%

@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Added
 
-- **`IpPrefixTable<TValue>`** maps IP prefixes (`IPNetwork`, IPv4 and IPv6 in one table) to values and answers longest-prefix match: the value of the most specific prefix covering an address, for routing tables, GeoIP lookup and allow/block lists with exceptions. .NET tests one prefix at a time with `IPNetwork.Contains`. On an Apple M4, in a 100,000-prefix table (80,000 IPv4, 20,000 IPv6) with a BGP-like spread of lengths, it looked up IPv4 addresses 6.8x and IPv6 7.1x faster than one `Dictionary` per prefix length; with only one to three distinct lengths those dictionaries are faster. It is build-once, and it takes more memory than those dictionaries (pre-sized): at 100,000 prefixes 1.16–1.19x when prefixes cluster, about 2x for uniformly scattered IPv4 and up to 9.8x for host routes. Closes #701.
+- **`IpPrefixTable<TValue>`** maps IP prefixes (`IPNetwork`, IPv4 and IPv6 in one table) to values and answers longest-prefix match: the value of the most specific prefix covering an address, for routing tables, GeoIP lookup and allow/block lists with exceptions. .NET tests one prefix at a time with `IPNetwork.Contains`. On an Apple M4, in a 100,000-prefix BGP-like table, it looked up IPv4 addresses 6.8x and IPv6 7.1x faster than one `Dictionary` per prefix length, though with one to three distinct lengths the dictionaries can be faster. It is build-once, and at that size takes 1.16–1.19x the pre-sized dictionaries' memory when prefixes cluster, ~2x scattered and up to 9.8x for host routes. Closes #701.
 
 ### Fixed
 
