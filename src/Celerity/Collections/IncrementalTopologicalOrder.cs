@@ -108,9 +108,9 @@ public sealed class IncrementalTopologicalOrder
     private int[] _vertexAt;
 
     // A stamp per vertex marks the current searches' visits, so nothing is cleared per insertion; the array is
-    // cleared only when the counter is about to wrap, once every 32,767 reordering insertions. Each reordering
-    // insertion takes two consecutive stamps, one per search, so the reordering can tell the two sets apart from
-    // the stamp alone.
+    // cleared only when the counter is about to wrap, once every 32,767 insertions that contradict the order
+    // (reordering or rejected). Each such insertion takes two consecutive stamps, one per search (a rejected one
+    // uses only the first), so the reordering can tell the two sets apart from the stamp alone.
     private ushort[] _visited;
     private ushort _visitStamp;
 

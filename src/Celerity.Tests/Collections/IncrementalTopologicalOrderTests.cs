@@ -287,10 +287,11 @@ public class IncrementalTopologicalOrderTests
         AssertValidOrder(graph);
     }
 
-    // Each reordering insertion takes two visit stamps, one per search, from a ushort counter, so the 32,768th
-    // reordering insertion on a graph is the first that would wrap it. The tests below reach it by flipping one
-    // edge back and forth: 1 -> 0, removed, then 0 -> 1, removed, and so on. Every flip contradicts the order
-    // the previous one left, so every flip reorders, and none touches a vertex other than 0 and 1.
+    // Each insertion that contradicts the order, whether it reorders or is rejected, takes two visit stamps from
+    // a ushort counter, one per search, so the 32,768th such insertion on a graph is the first that would wrap
+    // it. The tests below reach it by flipping one edge back and forth: 1 -> 0, removed, then 0 -> 1, removed,
+    // and so on. Every flip contradicts the order the previous one left, so every flip reorders, and none
+    // touches a vertex other than 0 and 1.
     private const int FlipsBeforeTheWrap = 32_766;
 
     private static void FlipZeroAndOne(IncrementalTopologicalOrder graph, int flips)
