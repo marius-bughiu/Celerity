@@ -43,12 +43,15 @@ namespace Celerity.Collections;
 /// </description></item>
 /// </list>
 /// <para>
-/// The monitors are held in an indexed binary min-heap keyed on count (the minimum, the next
-/// eviction victim, sits at the root), and an element→monitor index dogfoods
-/// <see cref="CelerityDictionary{TKey, TValue, THasher}"/> — which is where <typeparamref name="THasher"/>
-/// is used, and which also supplies out-of-band handling for a <c>default(T)</c> or <c>null</c>
-/// element (so a string hasher is never invoked with <c>null</c>, matching the rest of the
-/// family). Both a repeat observation and an eviction cost <c>O(log Capacity)</c>.
+/// The monitors are held in a binary min-heap keyed on count (the minimum, the next eviction
+/// victim, sits at the root), and an element→monitor index finds an element's monitor: the chained
+/// index the bounded caches use, threaded through the monitors themselves. That index is where
+/// <typeparamref name="THasher"/> is used. Each <see cref="Add(T, long)"/> hashes its element once,
+/// before it changes anything, so a hasher that throws leaves the sketch as it was. A
+/// <c>default(T)</c> or <c>null</c> element hashes to <c>0</c> without consulting the hasher, so a
+/// string hasher is never invoked with <c>null</c>, matching the rest of the family. A monitor keeps
+/// its number while the heap reorders, so the heap moves numbers rather than elements and never
+/// touches the index. Both a repeat observation and an eviction cost <c>O(log Capacity)</c>.
 /// </para>
 /// <para>
 /// The sketch is add-and-query only. Like a Bloom filter it has no <c>Remove</c> (decrementing a
@@ -72,11 +75,22 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
     /// </summary>
     public const int DefaultCapacity = 128;
 
+    // The most monitors a sketch takes: at this many the index's largest bucket table, 2^30 buckets, holds
+    // three quarters of a monitor per bucket on average. It is also the bound the sketch has had since #570,
+    // when its index was a CelerityDictionary capped at 2^30 slots at load factor 0.75, so a capacity it
+    // rejected then is still rejected before anything is allocated (#579).
+    private const int MaxCapacity = (1 << 30) / 4 * 3;
+
     private readonly int _capacity;
-    private readonly T?[] _elements;   // heap-ordered monitor elements
-    private readonly long[] _counts;   // heap key: monitor counts (min at index 0)
-    private readonly long[] _errors;   // per-monitor overestimate bound
-    private readonly CelerityDictionary<T, int, THasher> _index; // element -> heap position
+
+    // Element -> monitor number, chained through the monitors themselves. It owns each monitor's element
+    // (_index.Keys) and stores its hash, so a removal never calls the hasher.
+    private readonly CacheKeyIndex<T, THasher> _index;
+
+    private readonly int[] _heap;      // heap order: the monitor at each position
+    private readonly long[] _counts;   // heap order: its count, the heap key (min at position 0)
+    private readonly int[] _positions; // per monitor: its position in the heap
+    private readonly long[] _errors;   // per monitor: its overestimate bound
 
     private int _size;                 // number of monitors currently in use (<= _capacity)
     private long _totalCount;          // total occurrences observed
@@ -91,24 +105,21 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
     /// tightens the guarantees, at proportional memory. Must be at least 1.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="capacity"/> is less than 1, or more than the element index's largest table
-    /// (2<sup>30</sup> slots) can hold.
+    /// <paramref name="capacity"/> is less than 1, or more than 805,306,368 (three quarters of
+    /// 2<sup>30</sup>, the bucket count of the element index's largest table).
     /// </exception>
     public TopKSketch(int capacity = DefaultCapacity)
     {
         if (capacity < 1)
             throw new ArgumentOutOfRangeException(nameof(capacity), capacity, "Capacity must be at least 1.");
-
-        // Pre-size the element index for the full monitor set so filling it never rehashes. Built empty and
-        // sized once: passing `capacity` to the ctor sizes it too small for the load factor, so EnsureCapacity
-        // would allocate it a second time. It runs first so a capacity the index cannot hold (#570) throws
-        // before the arrays are allocated.
-        _index = new CelerityDictionary<T, int, THasher>();
-        _index.EnsureCapacity(capacity);
+        if (capacity > MaxCapacity)
+            throw new ArgumentOutOfRangeException(nameof(capacity), capacity, $"Capacity must be at most {MaxCapacity}.");
 
         _capacity = capacity;
-        _elements = new T?[capacity];
+        _index = new CacheKeyIndex<T, THasher>(capacity);
+        _heap = new int[capacity];
         _counts = new long[capacity];
+        _positions = new int[capacity];
         _errors = new long[capacity];
     }
 
@@ -123,7 +134,9 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
     /// </param>
     /// <param name="capacity">The number of monitors to keep; see the primary constructor.</param>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> is <c>null</c>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="capacity"/> is less than 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="capacity"/> is less than 1, or more than 805,306,368.
+    /// </exception>
     public TopKSketch(IEnumerable<T> source, int capacity = DefaultCapacity)
         : this(NullChecked(source, capacity))
     {
@@ -181,38 +194,46 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
         if (count <= 0)
             throw new ArgumentOutOfRangeException(nameof(count), count, "Count must be positive.");
 
+        // The one hasher call, made before anything changes: the lookup and the insert both take this hash,
+        // a removal uses the hash the index stored, and the sifts move monitor numbers, not elements. So a
+        // hasher that throws leaves the sketch exactly as it was (#718).
+        int hash = CacheKeyIndex<T, THasher>.HashOf(item);
+        int monitor = _index.Find(item, hash);
+        if (monitor >= 0)
+        {
+            // Already monitored: bump its counter. A larger count can only sink toward the leaves of
+            // a min-heap, never rise, so a single sift-down restores the heap.
+            int position = _positions[monitor];
+            _counts[position] = SaturatingAdd(_counts[position], count);
+            SiftDown(position);
+        }
+        else if (_size < _capacity)
+        {
+            // Free monitor available: give the newcomer a fresh one with zero error. Monitors are
+            // numbered in the order they are first used, so the fresh one's number is also the heap
+            // position it starts at.
+            monitor = _size++;
+            _index.Insert(monitor, item, hash);
+            _errors[monitor] = 0;
+            _heap[monitor] = monitor;
+            _positions[monitor] = monitor;
+            _counts[monitor] = count;
+            SiftUp(monitor);
+        }
+        else
+        {
+            // All monitors in use: evict the minimum (the heap root) and hand its monitor to the
+            // newcomer, which inherits the evicted count as its error floor.
+            monitor = _heap[0];
+            long minCount = _counts[0];
+            _index.Remove(monitor);
+            _index.Insert(monitor, item, hash);
+            _errors[monitor] = minCount;
+            _counts[0] = SaturatingAdd(minCount, count);
+            SiftDown(0);
+        }
+
         _totalCount = SaturatingAdd(_totalCount, count);
-
-        // Already monitored: bump its counter. A larger count can only sink toward the leaves of
-        // a min-heap, never rise, so a single sift-down restores the heap.
-        if (_index.TryGetValue(item, out int pos))
-        {
-            _counts[pos] = SaturatingAdd(_counts[pos], count);
-            SiftDown(pos);
-            return;
-        }
-
-        // Free monitor available: give the newcomer a fresh one with zero error.
-        if (_size < _capacity)
-        {
-            int fresh = _size++;
-            _elements[fresh] = item;
-            _counts[fresh] = count;
-            _errors[fresh] = 0;
-            _index[item] = fresh;
-            SiftUp(fresh);
-            return;
-        }
-
-        // All monitors in use: evict the minimum (the heap root) and hand its slot to the
-        // newcomer, which inherits the evicted count as its error floor.
-        long minCount = _counts[0];
-        _index.Remove(_elements[0]!);
-        _elements[0] = item;
-        _errors[0] = minCount;
-        _counts[0] = SaturatingAdd(minCount, count);
-        _index[item] = 0;
-        SiftDown(0);
     }
 
     /// <summary>
@@ -234,10 +255,11 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
     /// </returns>
     public bool TryGetCount(T item, out long count, out long error)
     {
-        if (_index.TryGetValue(item, out int pos))
+        int monitor = _index.Find(item);
+        if (monitor >= 0)
         {
-            count = _counts[pos];
-            error = _errors[pos];
+            count = _counts[_positions[monitor]];
+            error = _errors[monitor];
             return true;
         }
 
@@ -273,9 +295,13 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
         if (take == 0)
             return Array.Empty<TopKEntry<T>>();
 
+        T[] elements = _index.Keys;
         var all = new TopKEntry<T>[_size];
         for (int i = 0; i < _size; i++)
-            all[i] = new TopKEntry<T>(_elements[i]!, _counts[i], _errors[i]);
+        {
+            int monitor = _heap[i];
+            all[i] = new TopKEntry<T>(elements[monitor], _counts[i], _errors[monitor]);
+        }
 
         // Sort by count descending; the heap is only min-ordered, so a full sort is needed to
         // rank the monitors. This is a query-time cost, not on the Add hot path.
@@ -297,10 +323,9 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
         if (_size == 0 && _totalCount == 0)
             return;
 
-        Array.Clear(_elements, 0, _size);
+        _index.Clear();
         _size = 0;
         _totalCount = 0;
-        _index.Clear();
     }
 
     // Restores the min-heap after the monitor at index i had its count increased (or a new
@@ -339,15 +364,18 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
         }
     }
 
-    // Swaps two monitors and keeps the element->position index in sync for both. Centralizing
-    // every positional move here is what keeps _index consistent with the heap at all times.
+    // Swaps the monitors at heap positions a and b and records each one's new position. Only the heap
+    // order and the positions change: a monitor keeps its number, so the index is untouched and no
+    // element is hashed again.
     private void Swap(int a, int b)
     {
-        (_elements[a], _elements[b]) = (_elements[b], _elements[a]);
         (_counts[a], _counts[b]) = (_counts[b], _counts[a]);
-        (_errors[a], _errors[b]) = (_errors[b], _errors[a]);
-        _index[_elements[a]!] = a;
-        _index[_elements[b]!] = b;
+        int monitorA = _heap[b];
+        int monitorB = _heap[a];
+        _heap[a] = monitorA;
+        _heap[b] = monitorB;
+        _positions[monitorA] = a;
+        _positions[monitorB] = b;
     }
 
     // Adds two non-negative longs, clamping to long.MaxValue instead of wrapping past it. Counts
