@@ -1624,4 +1624,43 @@ public class ContainsValueTests
         Assert.True(FrozenSorted((1, "one"), (2, (string?)null)).ContainsValue(null));
         Assert.False(FrozenSorted<string?>((1, "one"), (2, "two")).ContainsValue(null));
     }
+
+    // ---------------- IpPrefixTable ----------------
+    // Read-only, so the resize / remove / clear variants do not apply, and a prefix is never a null key.
+    // ContainsValue is a linear scan of the value array, which holds exactly Count values, IPv4 and IPv6
+    // together: no empty slot holds default(TValue) for it to mistake for a real entry.
+
+    private static IpPrefixTable<TValue> IpPrefixes<TValue>(params (string prefix, TValue value)[] pairs)
+        => new(pairs.Select(p => new KeyValuePair<System.Net.IPNetwork, TValue>(System.Net.IPNetwork.Parse(p.prefix), p.value)));
+
+    [Fact]
+    public void IpPrefixTable_EmptyTable_ReturnsFalse()
+    {
+        var table = IpPrefixes<int>();
+        Assert.False(table.ContainsValue(0));
+        Assert.False(table.ContainsValue(42));
+    }
+
+    [Fact]
+    public void IpPrefixTable_FindsValue_InEitherFamily_AndReturnsFalseForMissingValue()
+    {
+        var table = IpPrefixes(("10.0.0.0/8", 100), ("2001:db8::/32", 200));
+        Assert.True(table.ContainsValue(100));
+        Assert.True(table.ContainsValue(200));
+        Assert.False(table.ContainsValue(999));
+    }
+
+    [Fact]
+    public void IpPrefixTable_DefaultValueLookup_ZeroValue()
+    {
+        Assert.False(IpPrefixes(("10.0.0.0/8", 5), ("::/0", 6)).ContainsValue(0));
+        Assert.True(IpPrefixes(("10.0.0.0/8", 0)).ContainsValue(0));
+    }
+
+    [Fact]
+    public void IpPrefixTable_NullValueLookup_ReferenceType()
+    {
+        Assert.True(IpPrefixes(("10.0.0.0/8", "ten"), ("0.0.0.0/0", (string?)null)).ContainsValue(null));
+        Assert.False(IpPrefixes<string?>(("10.0.0.0/8", "ten")).ContainsValue(null));
+    }
 }

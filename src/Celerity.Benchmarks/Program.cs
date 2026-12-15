@@ -96,6 +96,7 @@ internal class Program
         typeof(RTreeBenchmark),
         typeof(IntervalTreeBenchmark),
         typeof(RangeMapBenchmark),
+        typeof(IpPrefixTableBenchmark),
         typeof(CompressedGraphBenchmark),
         typeof(IncrementalTopologicalOrderBenchmark),
         typeof(AncestryIndexBenchmark),

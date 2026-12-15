@@ -436,6 +436,7 @@
     { key: 'HammingIndex',        title: 'HammingIndex<int> (64-bit fingerprints)', vs: 'ulong[] PopCount scan' },
     { key: 'IntervalTree',        title: 'IntervalTree<int, int>',                vs: 'List<T> (linear scan)' },
     { key: 'RangeMap',            title: 'RangeMap<int, int>',                    vs: 'sorted List<T> (binary search, patched in place)' },
+    { key: 'IpPrefixTable',       title: 'IpPrefixTable<int>',                    vs: 'one Dictionary per prefix length (longest first)' },
     { key: 'CompressedGraph',     title: 'CompressedGraph (CSR)',                 vs: 'Dictionary<int, List<int>>; List<int>[] on the Neighbors/TraverseArray/Topological/Reverse cards; exact-sized int[][] on the *Tight cards' },
     { key: 'IncrementalTopologicalOrder', title: 'IncrementalTopologicalOrder (growing DAG)', vs: 'List<int>[] + DFS cycle check per edge + Kahn', items: [1000, 10000] },
     { key: 'AncestryIndex',       title: 'AncestryIndex (rooted forest)',         vs: 'int[] parents walked with a precomputed depth array; a shallow random tree on IsAncestor/Lca, a deep one on DeepLca' },

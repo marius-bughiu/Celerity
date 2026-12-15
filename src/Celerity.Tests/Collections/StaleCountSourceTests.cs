@@ -72,6 +72,24 @@ public class StaleCountSourceTests
     [InlineData(5)]
     [InlineData(2)]
     [InlineData(0)]
+    public void IpPrefixTable_ShouldHoldExactlyWhatACountedSourceYields(int count)
+    {
+        static KeyValuePair<System.Net.IPNetwork, string> Entry(string prefix, string value) =>
+            new(System.Net.IPNetwork.Parse(prefix), value);
+
+        var table = new IpPrefixTable<string>(new StaleCount<KeyValuePair<System.Net.IPNetwork, string>>(count,
+            Entry("10.0.0.0/8", "ten"), Entry("2001:db8::/32", "doc"), Entry("1.0.0.0/8", "one")));
+
+        Assert.Equal(new[] { "1.0.0.0/8", "10.0.0.0/8", "2001:db8::/32" }, table.Keys.ToArray().Select(k => k.ToString()));
+        Assert.Equal(new[] { "one", "ten", "doc" }, table.Values.ToArray());
+        Assert.True(table.TryGetLongestPrefix(System.Net.IPAddress.Parse("10.1.1.1"), out string? value));
+        Assert.Equal("ten", value);
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(2)]
+    [InlineData(0)]
     public void FrozenSortedSet_ShouldHoldExactlyWhatACountedSourceYields(int count)
     {
         var set = new FrozenSortedSet<int>(new StaleCount<int>(count, 7, 3, 9));

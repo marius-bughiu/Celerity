@@ -2252,4 +2252,57 @@ public class ReadOnlyDictionaryInterfaceTests
         Assert.Equal(new[] { 1, 2, 3, 4, 5 }, ro.Keys.ToArray());
         Assert.Equal(new[] { 10, 20, 30, 40, 50 }, ro.Values.ToArray());
     }
+
+    // -------- IpPrefixTable --------
+    // Build-once / read-many, so the mutation-detection test does not apply. The interface members are exact-prefix
+    // lookups (longest-prefix match is the type's own TryGetLongestPrefix), and the views enumerate in ascending
+    // order, IPv4 first, so the order is asserted.
+
+    private static KeyValuePair<System.Net.IPNetwork, TValue> Prefix<TValue>(string prefix, TValue value) =>
+        new(System.Net.IPNetwork.Parse(prefix), value);
+
+    [Fact]
+    public void IpPrefixTable_ShouldBeAssignableToIReadOnlyDictionary()
+    {
+        IReadOnlyDictionary<System.Net.IPNetwork, string?> ro = new IpPrefixTable<string?>(new[] { Prefix<string?>("10.0.0.0/8", "ten") });
+
+        Assert.Single(ro);
+        Assert.True(ro.ContainsKey(System.Net.IPNetwork.Parse("10.0.0.0/8")));
+        Assert.False(ro.ContainsKey(System.Net.IPNetwork.Parse("10.0.0.0/9")));
+        Assert.Equal("ten", ro[System.Net.IPNetwork.Parse("10.0.0.0/8")]);
+    }
+
+    [Fact]
+    public void IpPrefixTable_InterfaceIndexer_ShouldThrowForMissingPrefix()
+    {
+        IReadOnlyDictionary<System.Net.IPNetwork, string?> ro = new IpPrefixTable<string?>(new[] { Prefix<string?>("10.0.0.0/8", "ten") });
+
+        // A covered but not stored prefix is missing: the indexer is exact, not longest-match.
+        Assert.Throws<KeyNotFoundException>(() => ro[System.Net.IPNetwork.Parse("10.1.0.0/16")]);
+    }
+
+    [Fact]
+    public void IpPrefixTable_InterfaceTryGetValue_ShouldReportMissingAndPresentPrefixes()
+    {
+        IReadOnlyDictionary<System.Net.IPNetwork, string?> ro = new IpPrefixTable<string?>(new[] { Prefix<string?>("2001:db8::/32", "doc") });
+
+        Assert.False(ro.TryGetValue(System.Net.IPNetwork.Parse("2001:db8::/33"), out string? missing));
+        Assert.Null(missing);
+        Assert.True(ro.TryGetValue(System.Net.IPNetwork.Parse("2001:db8::/32"), out string? present));
+        Assert.Equal("doc", present);
+    }
+
+    [Fact]
+    public void IpPrefixTable_InterfaceKeysAndValues_ShouldYieldEveryEntryInOrder()
+    {
+        IReadOnlyDictionary<System.Net.IPNetwork, int> ro = new IpPrefixTable<int>(new[]
+        {
+            Prefix("::/0", 5), Prefix("10.0.0.0/16", 3), Prefix("10.0.0.0/8", 2), Prefix("0.0.0.0/0", 1), Prefix("192.168.0.0/16", 4),
+        });
+
+        Assert.Equal(new[] { "0.0.0.0/0", "10.0.0.0/8", "10.0.0.0/16", "192.168.0.0/16", "::/0" }, ro.Keys.Select(k => k.ToString()));
+        Assert.Equal(new[] { 1, 2, 3, 4, 5 }, ro.Values.ToArray());
+        Assert.IsNotType<int[]>(ro.Values);
+        Assert.IsNotType<System.Net.IPNetwork[]>(ro.Keys);
+    }
 }
