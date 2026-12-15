@@ -979,7 +979,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         }
     }
 
-    // The first vacant slot on a fingerprint's probe path, for an key known to be absent: no key is compared,
+    // The first vacant slot on a fingerprint's probe path, for a key known to be absent: no key is compared,
     // since none can match. A growing add finds its slot with this, so that nothing after the resize calls Equals.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int VacantSlot(int fingerprint)
