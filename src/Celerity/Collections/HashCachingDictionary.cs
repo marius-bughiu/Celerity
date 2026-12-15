@@ -241,7 +241,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             // Probe before the threshold check so a pure overwrite of an
             // existing key never resizes: only a new entry can push Count over
             // the threshold. On a new-key-at-threshold insert we resize and
-            // re-probe in the doubled table.
+            // place the key in the doubled table without comparing keys.
             int fingerprint = Fingerprint(key);
             int index = ProbeForInsert(fingerprint, key, out bool isNewEntry);
             if (isNewEntry && _count >= _threshold)
