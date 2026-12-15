@@ -43,7 +43,7 @@ using Celerity.Collections;
 // A replayed 4,000-edge stream is short enough for the branch predictor to learn, so the invocations rotate
 // through distinct streams built the same way from consecutive seeds, 128 at 1,000 vertices and 13 at 10,000:
 // about 500,000 insertions pass before a stream repeats. Setup checks every stream: both arms accept exactly
-// 90% of each AddEdges stream, and agree on which edges of each reversed stream close a cycle.
+// 90% of each AddEdges stream, and the same number of edges of each reversed stream.
 [MemoryDiagnoser]
 [CategoriesColumn]
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
@@ -88,7 +88,7 @@ public class IncrementalTopologicalOrderBenchmark
                 throw new InvalidOperationException($"Stream {s}'s cycle-closing share is not what it was built to be.");
 
             if (HandRoll(reversedFroms[s], reversedTos[s]) != Incremental(reversedFroms[s], reversedTos[s]))
-                throw new InvalidOperationException($"The two arms disagreed on which edges of reversed stream {s} close a cycle.");
+                throw new InvalidOperationException($"The two arms accepted different numbers of edges of reversed stream {s}.");
         }
     }
 
