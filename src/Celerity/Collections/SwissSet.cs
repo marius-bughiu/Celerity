@@ -728,14 +728,16 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         if (targetEmpty && _growthLeft <= 0)
         {
             Resize();
-            // Re-probe in the freshly built (tombstone-free) table; the target is
-            // now guaranteed to be an Empty slot.
-            ProbeForInsert(item, hash, out slot, out _);
+            // The rebuilt table has no tombstones and the item is absent, so it goes in the first Empty slot
+            // on its probe path, as during the rehash: no item is compared, and nothing after the resize can throw.
+            PlaceFresh(item, hash);
         }
-
-        ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(_controls);
-        Unsafe.Add(ref controlsRef, (nint)(uint)slot) = (sbyte)(hash & 0x7F);
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_items), (nint)(uint)slot) = item;
+        else
+        {
+            ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(_controls);
+            Unsafe.Add(ref controlsRef, (nint)(uint)slot) = (sbyte)(hash & 0x7F);
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_items), (nint)(uint)slot) = item;
+        }
 
         _count++;
         if (targetEmpty)
@@ -843,7 +845,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
 
     // Places an element into the first Empty slot along its probe sequence in a
     // freshly built (tombstone-free) table. Elements are known unique, so no
-    // equality check is needed; growth bookkeeping is owned by Resize, so this only
+    // equality check is needed; growth bookkeeping is the caller's, so this only
     // writes.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void PlaceFresh(T item, int hash)

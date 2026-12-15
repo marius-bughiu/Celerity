@@ -290,8 +290,11 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         {
             if (_count >= _threshold)
             {
+                // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+                // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
+                int hash = _hasher.Hash(element);
                 Resize();
-                index = ProbeForInsert(element, out _);
+                index = VacantSlot(hash);
             }
 
             _elements[index] = element;
@@ -599,6 +602,20 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             if (comparer.Equals(slot, element)) { wasEmpty = false; return index; }
             index = (index + 1) & mask;
         }
+    }
+
+    // The first vacant slot on the probe path of a hash, for an element known to be absent: no element is compared,
+    // since none can match. A growing add finds its slot with this after the resize.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int VacantSlot(int hash)
+    {
+        T?[] elements = _elements;
+        ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
+        int mask = elements.Length - 1;
+        int index = hash & mask;
+        while (!EmptySlot.Is(Unsafe.Add(ref elementsRef, (nint)(uint)index)))
+            index = (index + 1) & mask;
+        return index;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

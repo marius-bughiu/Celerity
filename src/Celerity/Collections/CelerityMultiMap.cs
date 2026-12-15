@@ -588,13 +588,23 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         int index = ProbeForInsert(key, out bool wasEmpty);
         if (wasEmpty)
         {
+            List<TValue?> group;
             if (_count >= _threshold)
             {
+                // Hashed and allocated before Resize, and placed without a compare, so that nothing that can throw
+                // runs once the entries have moved: a failed add leaves the table, and live enumerators, as they
+                // were. The common path allocates after this check instead, as a group allocated above it would
+                // stay live across the resize and be spilled on every add.
+                int hash = _hasher.Hash(key);
+                group = new List<TValue?>();
                 Resize();
-                index = ProbeForInsert(key, out _);
+                index = VacantSlot(hash);
+            }
+            else
+            {
+                group = new List<TValue?>();
             }
 
-            var group = new List<TValue?>();
             _keys[index] = key;
             _groups[index] = group;
             _count++;
@@ -632,6 +642,20 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             if (comparer.Equals(slot, key)) { wasEmpty = false; return index; }
             index = (index + 1) & mask;
         }
+    }
+
+    // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
+    // since none can match. A growing add finds its slot with this after the resize.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int VacantSlot(int hash)
+    {
+        TKey?[] keys = _keys;
+        ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
+        int mask = keys.Length - 1;
+        int index = hash & mask;
+        while (!EmptySlot.Is(Unsafe.Add(ref keysRef, (nint)(uint)index)))
+            index = (index + 1) & mask;
+        return index;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -362,17 +362,25 @@ public class StringInternTable<THasher> : IReadOnlyCollection<string>
         return value;
     }
 
-    // An insert that crosses the load factor. Growing moves every entry, so the slot is probed for again.
+    // An insert that crosses the load factor. Growing moves every entry, so the value's slot is found again in
+    // the new table. The value is hashed before Resize and, being absent, never compared, so nothing that can
+    // throw runs after the entries have moved: a hasher that throws, here or inside Resize (which fills the new
+    // array before it swaps it in), leaves the table as it was, and live enumerators with it.
     //
     // Kept out of line so that a hit inlines exactly one Probe. The JIT inlines Probe into GetOrAdd, with as
-    // much of the hasher as its inlining budget allows, and can inline GetOrAdd into a caller's loop. A
-    // post-resize re-probe inlined there doubles the probe code at every call site, and the register
-    // pressure that comes with it spills the hit path's values to the stack.
+    // much of the hasher as its inlining budget allows, and can inline GetOrAdd into a caller's loop. This
+    // path's own hasher call, inlined there too, would put a second copy of the hashing code at every call
+    // site, with register pressure that can spill the hit path's values to the stack.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private string GrowAndStore(string value)
     {
+        int hash = _hasher.Hash(value.AsSpan());
         Resize();
-        Probe(value.AsSpan(), out int index);
+        string?[] slots = _slots;
+        int mask = slots.Length - 1;
+        int index = hash & mask;
+        while (slots[index] is not null)
+            index = (index + 1) & mask;
         return Store(value, index);
     }
 

@@ -233,7 +233,7 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
         if (_count >= _threshold)
         {
             Resize();
-            index = ProbeForInsert(fingerprint, item, out _);
+            index = VacantSlot(fingerprint);
         }
 
         WriteSlot(index, fingerprint, item);
@@ -644,6 +644,20 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
             }
             index = (index + 1) & mask;
         }
+    }
+
+    // The first vacant slot on a fingerprint's probe path, for an element known to be absent: no element is compared,
+    // since none can match. A growing add finds its slot with this, so that nothing after the resize calls Equals.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int VacantSlot(int fingerprint)
+    {
+        int[] fingerprints = _fingerprints;
+        ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
+        int mask = fingerprints.Length - 1;
+        int index = fingerprint & mask;
+        while (Unsafe.Add(ref fpRef, (nint)(uint)index) != 0)
+            index = (index + 1) & mask;
+        return index;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

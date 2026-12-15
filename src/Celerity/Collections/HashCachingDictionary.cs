@@ -247,7 +247,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             if (isNewEntry && _count >= _threshold)
             {
                 Resize();
-                index = ProbeForInsert(fingerprint, key, out _);
+                index = VacantSlot(fingerprint);
             }
 
             WriteSlot(index, fingerprint, key, value);
@@ -453,7 +453,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         if (_count >= _threshold)
         {
             Resize();
-            index = ProbeForInsert(fingerprint, key, out _);
+            index = VacantSlot(fingerprint);
         }
 
         WriteSlot(index, fingerprint, key, value);
@@ -977,6 +977,20 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             }
             index = (index + 1) & mask;
         }
+    }
+
+    // The first vacant slot on a fingerprint's probe path, for an key known to be absent: no key is compared,
+    // since none can match. A growing add finds its slot with this, so that nothing after the resize calls Equals.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int VacantSlot(int fingerprint)
+    {
+        int[] fingerprints = _fingerprints;
+        ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
+        int mask = fingerprints.Length - 1;
+        int index = fingerprint & mask;
+        while (Unsafe.Add(ref fpRef, (nint)(uint)index) != 0)
+            index = (index + 1) & mask;
+        return index;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -201,12 +201,15 @@ public class CelerityDictionary<TKey, TValue, THasher>
             // existing key never resizes: only a new entry can push Count over
             // the threshold. (Mirrors the TryAdd ordering fixed in #92, which
             // this parallel path had missed.) On a new-key-at-threshold insert
-            // we resize and re-probe in the doubled table.
+            // we resize and place the key in the doubled table.
             int index = ProbeForInsert(key, out bool isNewEntry);
             if (isNewEntry && _count >= _threshold)
             {
+                // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+                // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
+                int hash = _hasher.Hash(key);
                 Resize();
-                index = ProbeForInsert(key, out _);
+                index = VacantSlot(hash);
             }
 
             TKey?[] keys = _keys;
@@ -415,8 +418,11 @@ public class CelerityDictionary<TKey, TValue, THasher>
 
         if (_count >= _threshold)
         {
+            // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+            // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
+            int hash = _hasher.Hash(key);
             Resize();
-            index = ProbeForInsert(key, out _);
+            index = VacantSlot(hash);
         }
 
         TKey?[] keys = _keys;
@@ -928,6 +934,20 @@ public class CelerityDictionary<TKey, TValue, THasher>
             if (comparer.Equals(slot, key)) { wasEmpty = false; return index; }
             index = (index + 1) & mask;
         }
+    }
+
+    // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
+    // since none can match. A growing add finds its slot with this after the resize.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int VacantSlot(int hash)
+    {
+        TKey?[] keys = _keys;
+        ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
+        int mask = keys.Length - 1;
+        int index = hash & mask;
+        while (!EmptySlot.Is(Unsafe.Add(ref keysRef, (nint)(uint)index)))
+            index = (index + 1) & mask;
+        return index;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
