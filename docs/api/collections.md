@@ -11345,12 +11345,12 @@ The prefixes themselves are kept sorted beside the trie, as packed numbers, for 
 
 ### What it wins, and what it does not
 
-Measured against the per-length `Dictionary` hand-roll (each dictionary pre-sized to its length's count, probing only the lengths present, longest first) on an Apple M4 / .NET 10, BenchmarkDotNet default job. The tables hold four IPv4 prefixes to each IPv6 one, so the 100,000-prefix table is 80,000 IPv4 and 20,000 IPv6. IPv4 lengths follow a BGP-like mix (about 60% `/24`), with the prefixes of `/16` and longer clustered about twenty to a `/16`, and IPv6 prefixes are mostly `/32` to `/48`: at 100,000 prefixes that is 25 distinct IPv4 lengths and 18 IPv6 ones. Half the queries are drawn inside a stored prefix and half uniformly at random. About half the IPv6 queries match, at both sizes. At 100,000 prefixes, though, the 1,500 or so unclustered `/8`–`/15` prefixes cover 81% of the IPv4 space, so 91% of the IPv4 queries match (51% at 1,000).
+Measured against the per-length `Dictionary` hand-roll (each dictionary pre-sized to its length's count, probing only the lengths present, longest first) on an Apple M4 / .NET 10, BenchmarkDotNet default job. The tables hold four IPv4 prefixes to each IPv6 one, so the 100,000-prefix table is 80,000 IPv4 and 20,000 IPv6. IPv4 lengths follow a BGP-like mix (about 60% `/24`), with the prefixes of `/16` and longer clustered about twenty to a `/16`, and IPv6 prefixes are mostly `/32` to `/48`: at 100,000 prefixes that is 25 distinct IPv4 lengths and 18 IPv6 ones. Half the queries are drawn inside a stored prefix and half uniformly at random. About half the IPv6 queries match, at both sizes: the random half rarely lands in the `2000::/4` block the IPv6 prefixes are drawn from, so the trie turns 94–97% of it away at its root, where the hand-roll probes every length present. At 100,000 prefixes, though, the 1,500 or so unclustered `/8`–`/15` prefixes cover 81% of the IPv4 space, so 91% of the IPv4 queries match (51% at 1,000).
 
 | | 1,000 prefixes | 100,000 prefixes |
 | --- | --- | --- |
 | IPv4 lookup (`TryGetLongestPrefixV4`) | **6.1x faster** | **6.7x faster** (26 ns against 177) |
-| IPv6 lookup (`TryGetLongestPrefixV6`) | **6.6x faster** | **7.0x faster** |
+| IPv6 lookup (`TryGetLongestPrefixV6`) | **6.6–7.2x faster** | **7.0–7.3x faster** |
 | Build | 6.1x slower | 8.1x slower |
 
 A lookup is at most six dependent node reads on IPv4 (22 on IPv6) however many lengths the table holds, where the hand-roll pays a hash probe for each length it tries before the one that matches: on these query streams about 17 probes an IPv4 query at 100,000 prefixes (12 at 1,000) and 13 an IPv6 one.

@@ -112,10 +112,18 @@ public class IpPrefixTableBenchmark
         var v6Keys = v6.ToArray();
         v4Queries = new uint[PoolSize];
         v6Queries = new UInt128[PoolSize];
+
+        // NextInt64 never sets bit 63, so two draws alone would leave bits 127 and 63 of a random IPv6 query clear,
+        // confining it to a quarter of the space and doubling its chance of landing in one of the trie's populated
+        // root slots. A generator of its own fills those two bits, so the draws from rand, and with them every IPv4
+        // query, are the same as without the fill.
+        var highBits = new Random(43);
         for (int i = 0; i < PoolSize; i++)
         {
             uint randomV4 = (uint)rand.NextInt64();
-            UInt128 randomV6 = new((ulong)rand.NextInt64(), (ulong)rand.NextInt64());
+            UInt128 randomV6 = new(
+                (ulong)rand.NextInt64() | ((ulong)highBits.Next(2) << 63),
+                (ulong)rand.NextInt64() | ((ulong)highBits.Next(2) << 63));
             if (rand.Next(2) == 0)
             {
                 var (bits4, length4) = v4Keys[rand.Next(v4Keys.Length)];
