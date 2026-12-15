@@ -13,7 +13,7 @@ namespace Celerity.Tests.Collections;
 /// a throw midway left a duplicated entry, the removed key still enumerated, and <c>Count</c> drifting below
 /// the number of entries. <see cref="SwissDictionary{TKey, TValue, THasher}"/> and
 /// <see cref="SwissSet{T, THasher}"/> installed their resized (empty) arrays before re-hashing the old
-/// entries into them, so a throw lost every entry not yet copied.
+/// entries into them, and never put the old ones back, so a throw lost every entry not yet copied.
 /// </para>
 ///
 /// <para>
@@ -24,7 +24,7 @@ namespace Celerity.Tests.Collections;
 /// sit in another slot. A completed call must apply exactly its own change. The hash maps keys in runs of six
 /// to the same value, so clusters are long and the shift has entries both to move and to skip. A second test
 /// builds a cluster that wraps past the end of the table, and throws inside the shift that crosses it. A third
-/// makes each kind of Swiss rebuild fail, and also checks the threshold and a live enumerator.
+/// makes a Swiss rebuild fail from each of its callers, and also checks the threshold and a live enumerator.
 /// </para>
 /// </summary>
 public class OpenAddressingThrowingHasherTests
@@ -439,8 +439,8 @@ public class OpenAddressingThrowingHasherTests
         Assert.Empty(probe.Contents());
     }
 
-    // Each way a Swiss table rebuilds: an Add that has used up the growth budget, EnsureCapacity growing the
-    // table, and TrimExcess shrinking it.
+    // A Swiss rebuild from each caller of Resize(int): an Add that has used up the growth budget, EnsureCapacity
+    // growing the table, and TrimExcess shrinking it.
     public static TheoryData<string, string> SwissRebuilds => new()
     {
         { "SwissDictionary", "Add" }, { "SwissDictionary", "EnsureCapacity" }, { "SwissDictionary", "TrimExcess" },

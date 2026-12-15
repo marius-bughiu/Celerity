@@ -824,7 +824,8 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         }
     }
 
-    // The rehash loop, in a method of its own; SwissDictionary.RehashFrom says why.
+    // The rehash loop, in a method of its own so that Resize's try block cannot change how
+    // it is compiled.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RehashFrom(sbyte[] oldControls, T?[] oldItems, int oldCapacity)
     {

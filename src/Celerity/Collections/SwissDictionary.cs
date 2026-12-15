@@ -1153,9 +1153,10 @@ public class SwissDictionary<TKey, TValue, THasher>
     }
 
     // The rehash loop, in a method of its own so that Resize's try block cannot change how
-    // it is compiled. It reaches the new arrays through the fields: on arm64, holding them
-    // in locals as well leaves too few registers that survive the hasher call, and the
-    // loop then spills its index, key and value on every entry.
+    // it is compiled. It reaches the new arrays through the fields. Holding them in locals
+    // instead suits a hasher that inlines, but around a hasher that is a real call (string
+    // keys, say) it leaves too few registers that survive the call on arm64, and the loop
+    // then spills its index, key and value on every entry.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RehashFrom(sbyte[] oldControls, TKey?[] oldKeys, TValue?[] oldValues, int oldCapacity)
     {
