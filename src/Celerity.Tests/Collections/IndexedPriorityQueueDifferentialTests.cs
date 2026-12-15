@@ -9,10 +9,13 @@ namespace Celerity.Tests.Collections;
 /// <see cref="IndexedPriorityQueue{TElement, TPriority, THasher}"/> against an independent reference model
 /// (a plain <see cref="Dictionary{TKey, TValue}"/> from element to priority). CsCheck generates the
 /// starting capacity and the stream of enqueue / enqueue-or-update / update / remove / dequeue operations,
-/// and after every operation asserts the two agree on <c>Count</c>, membership, and the current extremum
-/// (element + priority). A final full drain asserts the dequeue sequence is monotonic under the comparer
-/// and reproduces exactly the oracle's remaining contents — the strongest guard against a
-/// sift-up/sift-down or index-bookkeeping bug that only surfaces after many interleaved heap mutations.
+/// with the occasional <c>EnsureCapacity</c>, <c>TrimExcess</c> and <c>Clear</c> between them, and after every
+/// operation asserts the two agree on <c>Count</c>, every element's membership and priority, and the current
+/// extremum (element + priority). The capacity calls matter because each queued element owns a handle that a
+/// removed one gives back for reuse, and <c>TrimExcess</c> renumbers the handles while some may still be free.
+/// A final full drain asserts the dequeue sequence is monotonic under the comparer and reproduces exactly the
+/// oracle's remaining contents — the strongest guard against a sift-up/sift-down or index-bookkeeping bug that
+/// only surfaces after many interleaved heap mutations.
 ///
 /// <para>
 /// The same generated script is run against a min-heap and against a max-heap built from an inverted
@@ -23,12 +26,26 @@ namespace Celerity.Tests.Collections;
 /// </summary>
 public class IndexedPriorityQueueDifferentialTests
 {
-    private enum Op { TryEnqueue, EnqueueOrUpdate, Update, Remove, Dequeue }
+    private enum Op { TryEnqueue, EnqueueOrUpdate, Update, Remove, Dequeue, EnsureCapacity, TrimExcess, Clear }
 
     private const int Universe = 40;
 
+    // The five element operations share 90% of the draws, so the queue still fills; the capacity calls and
+    // Clear are rare enough not to keep emptying it. CsCheck shrinks a draw toward 0, a TryEnqueue.
+    private static readonly Gen<Op> GenKind = Gen.Int[0, 99].Select(n => n switch
+    {
+        < 18 => Op.TryEnqueue,
+        < 36 => Op.EnqueueOrUpdate,
+        < 54 => Op.Update,
+        < 72 => Op.Remove,
+        < 90 => Op.Dequeue,
+        < 95 => Op.EnsureCapacity,
+        < 99 => Op.TrimExcess,
+        _ => Op.Clear,
+    });
+
     private static readonly Gen<(Op Kind, int Element, int Priority)> GenOp =
-        Gen.Select(Gen.Int[0, 4].Select(n => (Op)n), Gen.Int[0, Universe - 1], Gen.Int[0, 999]);
+        Gen.Select(GenKind, Gen.Int[0, Universe - 1], Gen.Int[0, 999]);
 
     private static readonly Gen<(int StartCapacity, List<(Op Kind, int Element, int Priority)> Ops)> GenScript =
         Gen.Select(Gen.Int[0, 3], GenOp.List[0, 400]);
@@ -98,10 +115,29 @@ public class IndexedPriorityQueueDifferentialTests
                         }
 
                         break;
+
+                    case Op.EnsureCapacity:
+                    {
+                        // The element doubles as the headroom asked for, from none to Universe - 1.
+                        int wanted = pq.Count + element;
+                        Assert.True(pq.EnsureCapacity(wanted) >= wanted);
+                        break;
+                    }
+
+                    case Op.TrimExcess:
+                        pq.TrimExcess();
+                        Assert.Equal(pq.Count, pq.Capacity);
+                        break;
+
+                    case Op.Clear:
+                        pq.Clear();
+                        oracle.Clear();
+                        break;
                 }
 
                 Assert.Equal(oracle.Count, pq.Count);
                 AssertPeekMatches(pq, oracle, comparer);
+                AssertPrioritiesMatch(pq, oracle);
             }
 
             // Full drain reconciliation: the sequence must be monotonic under the comparer and empty the
@@ -141,6 +177,20 @@ public class IndexedPriorityQueueDifferentialTests
 
         Assert.True(pq.TryPeek(out int e, out int p));
         AssertIsExtremum(oracle, comparer, e, p);
+    }
+
+    // Every element of the universe, present or not, must read back the oracle's priority: a handle that was
+    // reused or renumbered wrongly reads another element's slot.
+    private static void AssertPrioritiesMatch(
+        IndexedPriorityQueue<int, int, Int32WangHasher> pq, Dictionary<int, int> oracle)
+    {
+        for (int element = 0; element < Universe; element++)
+        {
+            bool present = oracle.TryGetValue(element, out int expected);
+            Assert.Equal(present, pq.TryGetPriority(element, out int actual));
+            if (present)
+                Assert.Equal(expected, actual);
+        }
     }
 
     private static void AssertIsExtremum(Dictionary<int, int> oracle, IComparer<int> comparer, int element, int priority)
