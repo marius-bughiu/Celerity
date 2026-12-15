@@ -7230,6 +7230,12 @@ percent more. Misses on dense integer keys are the rows that lose, for the reaso
 [LruCache's numbers](#lrucache-performance): the baseline `Dictionary` hashes small integers to
 themselves and lays them out without a collision.
 
+**One pre-registered kill criterion was missed.** [#707](https://github.com/marius-bughiu/Celerity/issues/707)
+set three bars against this hand-roll: eviction churn at least 1.5x faster with no allocation, renewals
+at least 1.5x faster, and hits no more than 1.2x slower. `Put` and `Get` clear theirs; the `Refresh`
+tie misses, and the issue said a miss there meant closing. The type ships anyway, on the maintainer's
+call.
+
 ### Constructors
 
 ```csharp
