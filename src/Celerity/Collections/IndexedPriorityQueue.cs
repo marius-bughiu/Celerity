@@ -425,6 +425,9 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <summary>Removes all elements. The backing storage is retained.</summary>
     public void Clear()
     {
+        // Once the queue is empty every handle is free, so new elements can number theirs from 0 again. Forget the
+        // free list even when there is nothing to remove: it is never observable, so this needs no version bump.
+        _freeHandle = -1;
         if (_count == 0)
             return;
 
@@ -435,7 +438,6 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
 
         _index.Clear();
         _count = 0;
-        _freeHandle = -1;
         _version++;
     }
 
@@ -472,6 +474,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <remarks>
     /// If the queue has held more elements than it does now since it was last cleared or trimmed, the trim
     /// renumbers the elements' handles, which rebuilds the element index and hashes every element once.
+    /// Otherwise it keeps the handles, and hashes the elements again only if the element index shrinks.
     /// </remarks>
     public void TrimExcess()
     {

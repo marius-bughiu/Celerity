@@ -507,6 +507,58 @@ public class IndexedPriorityQueueTests
     }
 
     [Fact]
+    public void TrimExcess_AfterDrainingAndClearing_KeepsItsIndex()
+    {
+        // Draining a queue frees every handle. Clear on the now-empty queue must still forget them, so the
+        // refilled queue numbers its handles from 0 and trims like one that has only grown: no hasher call.
+        // Refilled with one element fewer, it would otherwise keep a free handle and rebuild the index.
+        var pq = new IndexedPriorityQueue<int, int, ArmableIntHasher>();
+        for (int i = 0; i < 100; i++)
+            pq.Enqueue(i, (i * 37) % 101);
+        while (pq.Count > 0)
+            pq.Dequeue();
+
+        pq.Clear();
+
+        var model = new Dictionary<int, int>();
+        for (int i = 0; i < 99; i++)
+        {
+            pq.Enqueue(1000 + i, (i * 53) % 97);
+            model[1000 + i] = (i * 53) % 97;
+        }
+
+        Assert.Equal(128, pq.Capacity);
+
+        HasherCountdown.Arm(int.MaxValue);
+        int calls;
+        try
+        {
+            pq.TrimExcess();
+        }
+        finally
+        {
+            calls = HasherCountdown.Disarm();
+        }
+
+        Assert.Equal(0, calls);
+        Assert.Equal(99, pq.Capacity);
+
+        foreach (var (element, priority) in model)
+            Assert.Equal(priority, pq.GetPriority(element));
+
+        int last = int.MinValue;
+        while (pq.TryDequeue(out int element, out int priority))
+        {
+            Assert.True(priority >= last);
+            Assert.True(model.Remove(element, out int expected));
+            Assert.Equal(expected, priority);
+            last = priority;
+        }
+
+        Assert.Empty(model);
+    }
+
+    [Fact]
     public void Constructor_NegativeCapacity_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new IndexedPriorityQueue<int, int, Int32WangHasher>(-1));
