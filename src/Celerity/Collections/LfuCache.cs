@@ -340,7 +340,8 @@ public class LfuCache<TKey, TValue, THasher>
     /// <param name="value">The value to associate with <paramref name="key"/>.</param>
     public void AddOrUpdate(TKey key, TValue? value)
     {
-        int node = _index.Find(key);
+        int hash = CacheKeyIndex<TKey, THasher>.HashOf(key);
+        int node = _index.Find(key, hash);
         if (node >= 0)
         {
             _nodeValues[node] = value;
@@ -349,7 +350,7 @@ public class LfuCache<TKey, TValue, THasher>
             return;
         }
 
-        InsertNew(key, value);
+        InsertNew(key, hash, value);
         _version++;
     }
 
@@ -378,10 +379,11 @@ public class LfuCache<TKey, TValue, THasher>
     /// </returns>
     public bool TryAdd(TKey key, TValue? value)
     {
-        if (_index.Find(key) >= 0)
+        int hash = CacheKeyIndex<TKey, THasher>.HashOf(key);
+        if (_index.Find(key, hash) >= 0)
             return false;
 
-        InsertNew(key, value);
+        InsertNew(key, hash, value);
         _version++;
         return true;
     }
@@ -516,8 +518,10 @@ public class LfuCache<TKey, TValue, THasher>
     }
 
     // Inserts a brand-new key at frequency 1. Reuses the victim's slot when the cache is full
-    // (evicting it), otherwise pops a slot off the free stack. Caller guarantees the key is absent.
-    private void InsertNew(TKey key, TValue? value)
+    // (evicting it), otherwise pops a slot off the free stack. Caller guarantees the key is absent, and
+    // passes the hash it looked the key up with: nothing here calls the hasher, so a hasher that throws
+    // does so before the eviction, not after it (#718).
+    private void InsertNew(TKey key, int hash, TValue? value)
     {
         int node;
         if (_count == _capacity)
@@ -535,7 +539,7 @@ public class LfuCache<TKey, TValue, THasher>
             _count++;
         }
 
-        _index.Insert(node, key);
+        _index.Insert(node, key, hash);
         _nodeValues[node] = value;
 
         // At most _count - 1 entries are linked at this point, so at most _count - 1 <= _capacity - 1

@@ -6270,12 +6270,13 @@ count is evicted: the newcomer reuses that monitor, inheriting the evicted count
 and setting its count to that minimum plus the new occurrences. Handing the newcomer the
 current minimum is what bounds the error and yields the guarantees above.
 
-The monitors live in an indexed binary **min-heap** keyed on count, so the next eviction victim
-(the minimum) sits at the root, and an element→monitor index dogfoods
-`CelerityDictionary<T, int, THasher>` — which is where `THasher` is used, and which also
-supplies the out-of-band handling for a `default(T)` or `null` element (so a string hasher is
-never invoked with `null`). Both a repeat observation and an eviction cost `O(log Capacity)`;
-`GetTopK` sorts the monitors, an `O(k log k)` query-time cost off the add hot path.
+The monitors live in a binary **min-heap** keyed on count, so the next eviction victim (the
+minimum) sits at the root. An element→monitor index finds an element's monitor: the chained
+index the bounded caches use, threaded through the monitors themselves, and the one place
+`THasher` is used. `Add` hashes its element once, before it changes anything, so a hasher that
+throws leaves the sketch as it was; the heap moves monitor numbers, not elements, and never
+hashes again. Both a repeat observation and an eviction cost `O(log Capacity)`; `GetTopK` sorts
+the monitors, an `O(k log k)` query-time cost off the add hot path.
 
 ### Constructors
 
@@ -6294,7 +6295,7 @@ the guarantees, at proportional memory.
 
 **Throws:**
 
-- `ArgumentOutOfRangeException` if `capacity` is less than 1.
+- `ArgumentOutOfRangeException` if `capacity` is less than 1 or more than 805,306,368.
 - `ArgumentNullException` if `source` is `null` (enumerable overload). This check beats the
   capacity validation, so a `null` source with a bad `capacity` surfaces as
   `ArgumentNullException`.
@@ -6324,9 +6325,8 @@ the truth.
 
 ### Default-element handling
 
-The element→monitor index is a `CelerityDictionary<T, int, THasher>`, so a `default(T)` element
-(a zero `int`, `Guid.Empty`, …) is stored in that dictionary's out-of-band slot and a `null`
-reference is routed out-of-band rather than hashed — the hasher is never invoked with the
+A `default(T)` element (a zero `int`, `Guid.Empty`, …) or a `null` reference hashes to `0` in
+the element→monitor index without consulting the hasher — the hasher is never invoked with the
 zero / null element, matching the rest of the family.
 
 ### Choosing it
@@ -9343,7 +9343,7 @@ The BCL `PriorityQueue<TElement, TPriority>` is a plain binary heap with no hand
 
 ### How it works
 
-Two parallel arrays hold the heap (`_elements[i]` / `_priorities[i]`, a 0-based binary heap: node `i`'s children are `2i+1` and `2i+2`). Beside them, an **element→heap-slot index** — a dogfooded `CelerityDictionary<TElement, int, THasher>` — records where each element currently sits. Every sift/swap updates the index in lockstep, so `Update` and `Remove` locate their element in `O(1)` and then restore the heap invariant in `O(log n)` by sifting the affected slot up or down. Because the index is a `CelerityDictionary`, the out-of-band `default(TElement)` / `null` element is handled for free, exactly as in the rest of the family.
+Parallel arrays hold the heap (`_elements[i]` / `_priorities[i]`, a 0-based binary heap: node `i`'s children are `2i+1` and `2i+2`). Each queued element also has a **handle**, a small integer that stays with it while it moves: a dogfooded `CelerityDictionary<TElement, int, THasher>` maps the element to its handle, and a handle→heap-slot array records where it currently sits. A sift/swap updates that array, never the dictionary, so `Update` and `Remove` locate their element in `O(1)` and then restore the heap invariant in `O(log n)` by sifting the affected slot up or down without hashing anything again. Every call makes all of its hasher calls before it changes any element, priority or `Count`, so a hasher that throws leaves every element and priority where it was. Because the index is a `CelerityDictionary`, the out-of-band `default(TElement)` / `null` element is handled for free, exactly as in the rest of the family.
 
 It is a **min-heap** by default (`Comparer<TPriority>.Default`): `Peek` and `Dequeue` return the element with the smallest priority. Pass a custom `IComparer<TPriority>` to invert the order (a max-heap) or to order by any other key.
 
@@ -9394,7 +9394,7 @@ public IndexedPriorityQueue(IEnumerable<KeyValuePair<TElement, TPriority>> items
 | `bool Remove(TElement element, out TPriority priority)` | `Remove` that also returns the removed element's priority. |
 | `void Clear()` | Removes all elements. The backing storage is retained. |
 | `int EnsureCapacity(int capacity)` | Grows the backing storage to hold at least `capacity` elements; returns the resulting capacity. |
-| `void TrimExcess()` | Shrinks the backing storage to fit the current count. |
+| `void TrimExcess()` | Shrinks the backing storage to fit the current count. If the queue has held more elements since it was last cleared or trimmed, this renumbers the handles, rebuilding the index and hashing every element once; otherwise it rehashes them only if the index shrinks. |
 | `Enumerator GetEnumerator()` | A struct enumerator over the element/priority pairs in **heap order** (not priority order). |
 
 Enumeration yields the pairs in heap-array order, which is **not** priority order. To visit elements by priority, `Dequeue` them (which empties the queue) or copy the pairs out and sort them. A pure read (`Peek`, `Contains`, `TryGetPriority`) does not invalidate an in-flight enumerator; every mutation (`Enqueue`, `Dequeue`, `Update`, `Remove`, `Clear`, and a capacity change that reallocates) does.
@@ -13177,6 +13177,8 @@ The unit that matters is **Round** — schedule *n* timeouts at random delays ac
 
 **Both pre-registered bars from [#393](https://github.com/marius-bughiu/Celerity/issues/393) clear on those numbers**: at least 3x both baselines on the round at 100,000 — 6.81x and 7.09x — and at least 2x `IndexedPriorityQueue` on `Schedule` and `Cancel` in isolation, which come in at 2.71x and 17.2x below.
 
+**The `IndexedPriorityQueue` column predates [#722](https://github.com/marius-bughiu/Celerity/pull/722),** which stopped that queue rehashing an element each time a sift moves it and made its arms here faster, so every "vs addressable" ratio in this section overstates the lead this type has today. Current figures are on the [benchmark dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/).
+
 #### Taking the round apart
 
 The four decomposition groups each run **one invocation per iteration**, because each needs its state rebuilt, and they carry 2–53% error as a result. Read them as directions rather than as ratios to two figures — the `Schedule` row in particular, which is the noisiest in the table at ±53% on this type and ±24% on the baseline:
@@ -13203,7 +13205,7 @@ The four decomposition groups each run **one invocation per iteration**, because
 
 **The clock-driven arm splits by population.** At 100,000 the tick-by-tick drive is 2.66x the BCL heap; at 1,000 it is 1.8x *slower*, because the wheel pays a slot read per tick whatever the population while a thousand-element heap answers a peek from cache. Ten thousand ticks over a thousand timers is the shape this type is worst at.
 
-**On memory, it is the heaviest of the three.** CI publishes times rather than allocations, so this figure is a development-machine measurement, and it is deterministic rather than runner-sensitive: a round at 100,000 allocates 4.01 MB here against the heap's 3.34 MB and the addressable heap's 3.30 MB — about a fifth more, because a 24-byte entry record plus a payload slot plus the handle the caller keeps costs more per timer than the heap's `(int, long)` pair. What the heap holds that this does not is *cancelled* timers, which stay in its array with their payloads reachable until something pops them; that is a statement about when memory is released, not about how much is asked for.
+**On memory, a round of 100,000 allocates about a fifth more than the BCL heap and about as much as `IndexedPriorityQueue`.** CI publishes times rather than allocations, so these figures are a development-machine measurement, and they are deterministic rather than runner-sensitive: a round at 100,000 allocates 4.01 MB here against the heap's 3.34 MB — about a fifth more, because a 24-byte entry record plus a payload slot plus the handle the caller keeps costs more per timer than the heap's `(int, long)` pair — and the addressable heap's 4.10 MB, which keeps a handle and a heap position per element since #722 (it allocated 3.30 MB before). At 1,000 this type is still the heaviest of the three: 44 KB against 34 KB and 37 KB. What the heap holds that this does not is *cancelled* timers, which stay in its array with their payloads reachable until something pops them; that is a statement about when memory is released, not about how much is asked for.
 
 **Where the local measurement disagreed.** A development machine put `Schedule` at 1.68x *ahead* of the BCL heap rather than 2.2x behind it, the thousand-timer `Tick` at a slight win rather than a 1.8x loss, and the round at 9.96x rather than 6.81x. Local runs of the `Schedule` arm also disagreed with each other by a factor of four. CI's same-runner A/B is what is published, and this is the case that shows why.
 

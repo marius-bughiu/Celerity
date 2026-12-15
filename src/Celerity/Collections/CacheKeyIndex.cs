@@ -7,16 +7,23 @@ namespace Celerity.Collections;
 /// <summary>
 /// The key&#8594;node-slot index shared by the bounded caches (<see cref="LruCache{TKey, TValue, THasher}"/>,
 /// <see cref="SieveCache{TKey, TValue, THasher}"/>, <see cref="LfuCache{TKey, TValue, THasher}"/>,
-/// <see cref="TinyLfuCache{TKey, TValue, THasher}"/> and <see cref="TtlCache{TKey, TValue, THasher}"/>):
-/// a separately-chained hash table whose chains are threaded through the caches' own fixed node slots.
+/// <see cref="TinyLfuCache{TKey, TValue, THasher}"/> and <see cref="TtlCache{TKey, TValue, THasher}"/>) and
+/// by <see cref="TopKSketch{T, THasher}"/>'s monitors: a separately-chained hash table whose chains are
+/// threaded through the owner's own fixed node slots.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Each cache already keeps its entries in a fixed array of <c>capacity</c> node slots, and a slot
+/// Each owner already keeps its entries in a fixed array of <c>capacity</c> node slots, and a slot
 /// never moves while its entry is resident. So the index needs no entry storage of its own: a bucket
 /// holds the first slot of its chain, and each slot records its key, its full hash, and the next slot
 /// in the same bucket. Insertion pushes onto the bucket's chain; removal unlinks the slot from it.
 /// Nothing is ever rehashed or relocated, and nothing allocates after construction.
+/// </para>
+/// <para>
+/// Only <see cref="HashOf(TKey)"/> and the hashing <see cref="Find(TKey)"/> call the hasher; the
+/// hash-taking <see cref="Find(TKey, int)"/>, <see cref="Insert(int, TKey, int)"/> and
+/// <see cref="Remove(int)"/> never do. So an owner that hashes a key once, up front, can evict and
+/// insert without giving a hasher that throws a chance to fail partway through (#718).
 /// </para>
 /// <para>
 /// This replaced a <see cref="CelerityDictionary{TKey, TValue, THasher}"/> mapping key to slot (#544).
@@ -113,17 +120,15 @@ internal readonly struct CacheKeyIndex<TKey, THasher>
     }
 
     /// <summary>
-    /// Records <paramref name="key"/> as resident in <paramref name="node"/>. The caller guarantees the
-    /// key is absent and the slot is not linked into any chain.
-    /// </summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal void Insert(int node, TKey key) => Insert(node, key, HashOf(key));
-
-    /// <summary>
     /// Records <paramref name="key"/>, whose <see cref="HashOf(TKey)"/> is <paramref name="hash"/>, as
     /// resident in <paramref name="node"/>. The caller guarantees the key is absent and the slot is not
     /// linked into any chain.
     /// </summary>
+    /// <remarks>
+    /// There is deliberately no overload that hashes the key itself. A caller has already hashed the key
+    /// to look it up, and usually evicted or unlinked something since; hashing again here would hand a
+    /// throwing hasher a second chance to fail after that change (#718).
+    /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void Insert(int node, TKey key, int hash)
     {
