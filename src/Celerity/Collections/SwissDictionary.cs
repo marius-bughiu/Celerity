@@ -469,12 +469,14 @@ public class SwissDictionary<TKey, TValue, THasher>
     }
 
     /// <summary>
-    /// Removes all keys and values from the dictionary. The underlying
-    /// capacity is preserved.
+    /// Removes all keys and values from the dictionary, and the tombstones left by earlier removals.
+    /// The underlying capacity is preserved.
     /// </summary>
     public void Clear()
     {
-        if (_count == 0)
+        // Removals that empty the table can leave tombstones behind, so only a table with neither
+        // entries nor tombstones has nothing to clear.
+        if (_count == 0 && _growthLeft == _threshold)
             return;
 
         _controls.AsSpan().Fill(Empty);
@@ -489,20 +491,23 @@ public class SwissDictionary<TKey, TValue, THasher>
 
     /// <summary>
     /// Ensures that the dictionary can hold at least <paramref name="capacity"/> entries without
-    /// resizing. If it cannot yet, the backing table is rebuilt once: grown if it is too small, or
-    /// rehashed at its current size if it is large enough but tombstones left by earlier removals
-    /// take up the room. Pre-sizing before a bulk insert of a known size avoids the incremental
-    /// rehashes an unsized dictionary would otherwise pay as it grows. The dictionary is never shrunk
-    /// by this call.
+    /// resizing. If it cannot yet, the backing table is rebuilt once, which drops the tombstones left by
+    /// earlier removals: at its current size if that leaves room to spare, and grown otherwise.
+    /// Pre-sizing before a bulk insert of a known size avoids the incremental rehashes an unsized
+    /// dictionary would otherwise pay as it grows. The dictionary is never shrunk by this call.
     /// </summary>
     /// <param name="capacity">The minimum number of entries the dictionary must hold without resizing.</param>
     /// <returns>
-    /// The number of entries the dictionary can now hold before the next resize, which is at least
-    /// <paramref name="capacity"/>. Tombstones still in the table count against it.
+    /// The number of entries the dictionary is sure to hold before the next rebuild, which is at least
+    /// <paramref name="capacity"/>. Tombstones still in the table count against it; adds that reuse one
+    /// may fit more.
     /// </returns>
     /// <remarks>
     /// The room is kept for additions: a later removal that leaves a tombstone uses up one entry of it
-    /// until the next rebuild.
+    /// until the next rebuild. So when the table is already large enough for the request, a rebuild keeps
+    /// its size only if the request leaves at least a quarter of that size's room spare, and doubles it
+    /// otherwise: a table churning near its limit, with this call before each Add, then grows once instead
+    /// of being rehashed again and again.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="capacity"/> is negative, or more than the largest table (2<sup>30</sup> slots) can hold at
@@ -516,8 +521,15 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (RoomBeforeRebuild < capacity)
         {
             // A rebuild drops every tombstone and so frees the whole threshold, which means the table has
-            // to grow only when its threshold is short of the request; otherwise it keeps its size.
-            Resize(Math.Max(_capacity, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor)));
+            // to grow only when its threshold is short of the request. Keeping the size, though, leaves just
+            // the slack above the request for the tombstones later removals leave: with less than a quarter
+            // of the threshold spare, a caller churning near the threshold that calls this before each Add
+            // would rehash the whole table every few operations, so the table doubles instead. The cap at
+            // the largest table keeps the size there, where the request still fits.
+            int newCapacity = Math.Max(_capacity, TableSizeGuard.MinTableSizeFor(capacity, _loadFactor));
+            if (newCapacity == _capacity && _threshold - capacity < (_threshold >> 2))
+                newCapacity = (int)Math.Min(2L * _capacity, FastUtils.MaxPowerOfTwoCapacity);
+            Resize(newCapacity);
             _version++;
         }
 
@@ -529,6 +541,10 @@ public class SwissDictionary<TKey, TValue, THasher>
     /// that still holds the current <see cref="Count"/> without resizing, dropping accumulated
     /// tombstones and reclaiming memory. The out-of-band default-key entry is preserved.
     /// </summary>
+    /// <remarks>
+    /// Each call that finds tombstones rehashes the whole table, even when its size stays the same,
+    /// where <see cref="Dictionary{TKey, TValue}.TrimExcess()"/> does nothing at an unchanged size.
+    /// </remarks>
     public void TrimExcess() => TrimExcess(_count);
 
     /// <summary>
@@ -539,6 +555,10 @@ public class SwissDictionary<TKey, TValue, THasher>
     /// <param name="capacity">
     /// The number of entries to size the table for. Must be at least the current <see cref="Count"/>.
     /// </param>
+    /// <remarks>
+    /// Each call that finds tombstones rehashes the whole table, even when its size stays the same,
+    /// where <see cref="Dictionary{TKey, TValue}.TrimExcess(int)"/> does nothing at an unchanged size.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="capacity"/> is less than the current <see cref="Count"/>, or more than
     /// the largest table (2<sup>30</sup> slots) can hold at this load factor.

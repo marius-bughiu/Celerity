@@ -6,25 +6,26 @@ using Celerity.Hashing;
 namespace Celerity.Tests.Collections;
 
 /// <summary>
-/// <c>TrimExcess</c> and <c>EnsureCapacity</c> on <see cref="SwissDictionary{TKey, TValue, THasher}"/> and
-/// <see cref="SwissSet{T, THasher}"/> must count the room that tombstones take.
+/// <c>TrimExcess</c>, <c>EnsureCapacity</c> and <c>Clear</c> on <see cref="SwissDictionary{TKey, TValue, THasher}"/>
+/// and <see cref="SwissSet{T, THasher}"/> must count the room that tombstones take.
 ///
 /// <para>
 /// A Swiss table removes an entry by leaving a tombstone when the entry's group has no empty slot, and each
 /// tombstone uses up one unit of the growth budget until a rebuild drops it. <c>TrimExcess</c> used to rebuild
 /// only when the table changed size, so at an unchanged size it kept every tombstone, although its docs say it
 /// drops them. <c>EnsureCapacity</c> compared the request with the threshold alone, so it promised room that
-/// tombstones had already taken, and an Add then rebuilt the table well before the promised count.
+/// tombstones had already taken, and an Add then rebuilt the table well before the promised count. <c>Clear</c>
+/// did nothing to a table that removals had emptied, so it kept their tombstones.
 /// </para>
 ///
 /// <para>
 /// The hasher returns the key itself, so a key starts its probe in group <c>key &gt;&gt; 7</c>, masked to the
-/// table. Every test builds the same layout in a 64-slot table, whose threshold is 48 at the default load factor.
-/// Keys 1 … 46 all start in group 0 and fill groups 0 and 1 and most of group 2. Removing keys 1 … 20 from the
-/// two full groups leaves 26 entries, 20 tombstones and a growth budget of 2. New keys, from 384 up, start in
-/// the empty group 3, so each lands in an empty slot and uses up budget. A rebuild hashes every entry again, so
-/// the hasher's call count shows whether one ran. Each test runs with and without the out-of-band default
-/// key, which holds no slot.
+/// table, and probes the groups after it in turn. Most tests build the same layout in a 64-slot table, whose
+/// threshold is 48 at the default load factor. Keys 1 … 46 all start in group 0 and fill groups 0 and 1 and most
+/// of group 2. Removing keys 1 … 20 from the two full groups leaves 26 entries, 20 tombstones and a growth budget
+/// of 2. New keys, from 384 up, start in the empty group 3, so each lands in an empty slot and uses up budget.
+/// A rebuild hashes every entry again, so the hasher's call count shows whether one ran. Each test runs with
+/// and without the out-of-band default key, which holds no slot.
 /// </para>
 /// </summary>
 public class SwissTombstoneCapacityTests
@@ -35,6 +36,10 @@ public class SwissTombstoneCapacityTests
     private const int Tombstones = 20;
     private const int Budget = Threshold - Live - Tombstones;
     private const int FirstNewKey = 3 << 7;
+
+    // EnsureCapacity rehashes a table at its own size only if the request leaves a quarter of the threshold
+    // spare; past this request it doubles the table instead.
+    private const int LargestSameSizeRequest = Threshold - Threshold / 4;
 
     private static int s_hashCalls;
 
@@ -64,6 +69,7 @@ public class SwissTombstoneCapacityTests
         public required Func<int, int> EnsureCapacity { get; init; }
         public required Action TrimExcess { get; init; }
         public required Action<int> TrimExcessTo { get; init; }
+        public required Action Clear { get; init; }
         public required Func<IEnumerable<int>> Keys { get; init; }
         public required IEnumerable Enumerable { get; init; }
 
@@ -95,6 +101,9 @@ public class SwissTombstoneCapacityTests
         public int SlotCount => (int)Field("_capacity", BindingFlags.Instance);
 
         public int GrowthLeft => (int)Field("_growthLeft", BindingFlags.Instance);
+
+        // Every rebuild allocates a new control array, so a change of array shows that one ran.
+        public object Controls => Field("_controls", BindingFlags.Instance);
 
         public int TombstoneCount
         {
@@ -137,6 +146,7 @@ public class SwissTombstoneCapacityTests
                 EnsureCapacity = set.EnsureCapacity,
                 TrimExcess = set.TrimExcess,
                 TrimExcessTo = set.TrimExcess,
+                Clear = set.Clear,
                 Keys = () => set,
                 Enumerable = set,
             };
@@ -153,6 +163,7 @@ public class SwissTombstoneCapacityTests
                 EnsureCapacity = dict.EnsureCapacity,
                 TrimExcess = dict.TrimExcess,
                 TrimExcessTo = dict.TrimExcess,
+                Clear = dict.Clear,
                 Keys = () => dict.Select(entry => entry.Key),
                 Enumerable = dict,
             };
@@ -229,15 +240,111 @@ public class SwissTombstoneCapacityTests
     public void EnsureCapacity_MakesTheRoomAskedFor_WhenTombstonesHaveTakenIt(string name, bool defaultKey)
     {
         Table table = Tombstoned(name, defaultKey);
+        const int Request = LargestSameSizeRequest;
 
-        // Only 28 entries fit before an Add has to rebuild. Once EnsureCapacity(40) has returned, Adds up to
-        // 40 entries must not rebuild, so the room has to be made now.
-        Assert.True(table.EnsureCapacity(40) >= 40);
-        int adds = 40 - table.Count();
-        Assert.Equal(adds, table.AddUntil(40));
+        // Only 28 entries fit before an Add has to rebuild. Once EnsureCapacity(36) has returned, Adds up to
+        // 36 entries must not rebuild, so the room has to be made now.
+        Assert.True(table.EnsureCapacity(Request) >= Request);
+        int adds = Request - table.Count();
+        Assert.Equal(adds, table.AddUntil(Request));
 
-        // Dropping the tombstones made the room, so the table kept its size: 64 slots hold 48 without them.
+        // Dropping the tombstones made the room, so the table kept its size: 64 slots hold 48 without them,
+        // which leaves a quarter of the threshold spare beyond the 36 asked for.
         Assert.Equal(Slots, table.SlotCount);
+        Assert.Equal(0, table.TombstoneCount);
+        table.AssertHoldsTheModel();
+    }
+
+    // A same-size rehash leaves only the slack above the request for the tombstones later removals leave. With
+    // less than a quarter of the threshold spare, that slack would soon be gone again, so the table doubles.
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void EnsureCapacity_DoublesTheTable_WhenARehashWouldLeaveLittleSpare(string name, bool defaultKey)
+    {
+        Table table = Tombstoned(name, defaultKey);
+        const int Request = LargestSameSizeRequest + 1;
+
+        Assert.Equal(2 * Threshold, table.EnsureCapacity(Request));
+        Assert.Equal(2 * Slots, table.SlotCount);
+        Assert.Equal(0, table.TombstoneCount);
+        int adds = Request - table.Count();
+        Assert.Equal(adds, table.AddUntil(Request));
+        table.AssertHoldsTheModel();
+    }
+
+    // EnsureCapacity(Count + 1) before each Add is a common way to keep the Add itself from resizing, and in a
+    // table churning at its threshold it must not cost a rebuild every few operations. A same-size rehash would
+    // make room for just the one Add, and the next removal that leaves a tombstone would take it again; the
+    // table doubles once instead, and the room that leaves outlasts the churn.
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void EnsureCapacity_BeforeEachAdd_InATableChurningAtItsThreshold_RebuildsOnce(string name, bool defaultKey)
+    {
+        const int Iterations = 1000;
+        var random = new Random(721);
+        Table table = Create(name, defaultKey);
+        var keys = new List<int>();
+
+        int NewKey()
+        {
+            int key;
+            do
+                key = random.Next(1, int.MaxValue);
+            while (keys.Contains(key));
+            return key;
+        }
+
+        // Count reaches the threshold, the default key included, so Count + 1 asks for no more than a table of
+        // this size holds.
+        while (table.Count() < Threshold)
+        {
+            keys.Add(NewKey());
+            table.Add(keys[^1]);
+        }
+        Assert.Equal(Slots, table.SlotCount);
+
+        int rebuilds = 0;
+        for (int i = 0; i < Iterations; i++)
+        {
+            int at = random.Next(keys.Count);
+            table.Take(keys[at]);
+
+            object controls = table.Controls;
+            int request = table.Count() + 1;
+            Assert.True(table.EnsureCapacity(request) >= request);
+            if (!ReferenceEquals(controls, table.Controls))
+                rebuilds++;
+
+            // The room is there, so the Add itself never rebuilds.
+            controls = table.Controls;
+            keys[at] = NewKey();
+            table.Add(keys[at]);
+            Assert.Same(controls, table.Controls);
+        }
+
+        Assert.Equal(1, rebuilds);
+        Assert.Equal(2 * Slots, table.SlotCount);
+        table.AssertHoldsTheModel();
+    }
+
+    // The rebuild that drops tombstones keeps the table's size even when the request alone would fit a smaller
+    // table. In 128 slots, keys 1 … 90 fill groups 0 to 4 and 10 slots of group 5, and removing 1 … 80 from the
+    // five full groups leaves 10 entries, 80 tombstones and room for 16, while 64 slots would hold the 40 asked
+    // for.
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void EnsureCapacity_RehashingTombstonesAway_NeverShrinksTheTable(string name, bool defaultKey)
+    {
+        Table table = Create(name, defaultKey, capacity: 2 * Slots);
+        for (int key = 1; key <= 90; key++)
+            table.Add(key);
+        for (int key = 1; key <= 80; key++)
+            table.Take(key);
+        Assert.Equal(80, table.TombstoneCount);
+        Assert.Equal(16, table.EnsureCapacity(0));
+
+        Assert.Equal(2 * Threshold, table.EnsureCapacity(40));
+        Assert.Equal(2 * Slots, table.SlotCount);
         Assert.Equal(0, table.TombstoneCount);
         table.AssertHoldsTheModel();
     }
@@ -297,6 +404,30 @@ public class SwissTombstoneCapacityTests
         Assert.Equal(0, s_hashCalls);
         Assert.Equal(Slots, table.SlotCount);
         Assert.True(live.MoveNext());
+        table.AssertHoldsTheModel();
+    }
+
+    // Removals that empty a table leave their tombstones behind, so Clear has work to do even when Count is
+    // already 0. Taking every key of the 46 leaves the 32 tombstones of groups 0 and 1, which never had an empty
+    // slot again; the default key holds no slot, so taking it changes nothing in the table.
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void Clear_OnATableThatRemovalsEmptied_DropsTheTombstones(string name, bool defaultKey)
+    {
+        Table table = Create(name, defaultKey);
+        for (int key = 1; key <= Live + Tombstones; key++)
+            table.Add(key);
+        foreach (int key in table.Keys().ToList())
+            table.Take(key);
+        Assert.Equal(0, table.Count());
+        Assert.Equal(32, table.TombstoneCount);
+
+        table.Clear();
+
+        Assert.Equal(0, table.TombstoneCount);
+        Assert.Equal(Threshold, table.EnsureCapacity(0));
+        Assert.Equal(Threshold, table.AddUntil(Threshold));
+        Assert.Equal(Slots, table.SlotCount);
         table.AssertHoldsTheModel();
     }
 
