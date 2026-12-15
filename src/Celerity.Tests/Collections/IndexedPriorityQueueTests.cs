@@ -369,6 +369,84 @@ public class IndexedPriorityQueueTests
     }
 
     [Fact]
+    public void TryEnqueue_DuplicateIntoFullQueue_DoesNotGrowIt()
+    {
+        // A full queue grows before the element index learns a new element, so a duplicate must be
+        // turned away before that growth, not after it.
+        var pq = NewIntQueue(4);
+        for (int i = 0; i < 4; i++)
+            pq.Enqueue(i, i);
+        Assert.Equal(4, pq.Capacity);
+
+        Assert.False(pq.TryEnqueue(2, 99));
+        Assert.Throws<ArgumentException>(() => pq.Enqueue(3, 99));
+        Assert.False(pq.EnqueueOrUpdate(1, 50));
+
+        Assert.Equal(4, pq.Capacity);
+        Assert.Equal(4, pq.Count);
+        Assert.Equal(2, pq.GetPriority(2));
+        Assert.Equal(50, pq.GetPriority(1));
+    }
+
+    [Fact]
+    public void FreedElements_AreReplaced_AndTrimExcessKeepsEveryElementReachable()
+    {
+        // Each queued element owns a handle that a removed element gives back. Remove most of a large queue
+        // from the middle out, refill part of it, and trim while freed handles above Count still exist: the
+        // trim must renumber the survivors so they fit the shorter arrays.
+        var pq = NewIntQueue();
+        var model = new Dictionary<int, int>();
+        for (int i = 0; i < 64; i++)
+        {
+            pq.Enqueue(i, (i * 37) % 101);
+            model[i] = (i * 37) % 101;
+        }
+
+        for (int i = 8; i < 60; i++)
+        {
+            Assert.True(pq.Remove(i, out int priority));
+            Assert.Equal(model[i], priority);
+            model.Remove(i);
+        }
+
+        for (int i = 100; i < 110; i++)
+        {
+            pq.Enqueue(i, i % 13);
+            model[i] = i % 13;
+        }
+
+        pq.TrimExcess();
+        Assert.Equal(model.Count, pq.Capacity);
+
+        // Growing again after the trim hands out handles past the renumbered ones.
+        for (int i = 200; i < 205; i++)
+        {
+            pq.Enqueue(i, 7);
+            model[i] = 7;
+        }
+
+        Assert.True(pq.Remove(105));
+        model.Remove(105);
+        pq.Update(200, -1);
+        model[200] = -1;
+
+        foreach (var (element, priority) in model)
+            Assert.Equal(priority, pq.GetPriority(element));
+        Assert.False(pq.Contains(8));
+
+        int last = int.MinValue;
+        while (pq.TryDequeue(out int element, out int priority))
+        {
+            Assert.True(priority >= last);
+            Assert.True(model.Remove(element, out int expected));
+            Assert.Equal(expected, priority);
+            last = priority;
+        }
+
+        Assert.Empty(model);
+    }
+
+    [Fact]
     public void Constructor_NegativeCapacity_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new IndexedPriorityQueue<int, int, Int32WangHasher>(-1));
