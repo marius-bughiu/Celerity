@@ -10112,7 +10112,7 @@ public FenwickTree(int length)                 // length logical elements, all z
 public FenwickTree(IEnumerable<T> values)      // O(n) build seeded with values, in order
 ```
 
-`length` must be non-negative and at most `Array.MaxLength - 1` — the 1-based Fenwick layout reserves one array slot (`ArgumentOutOfRangeException` otherwise). The length is **fixed** at construction — the tree does not grow; `Clear` resets the values to zero but keeps the length. The `IEnumerable<T>` overload throws `ArgumentNullException` on a null source and never aliases a caller-supplied array (it copies).
+`length` must be non-negative and at most `Array.MaxLength - 1` — the 1-based Fenwick layout reserves one array slot (`ArgumentOutOfRangeException` otherwise). The length is **fixed** at construction — the tree does not grow; `Clear` resets the values to zero but keeps the length. The `IEnumerable<T>` overload throws `ArgumentNullException` on a null source and never aliases a caller-supplied array (it copies). For a checked `T` such as `decimal` it throws `OverflowException` when a partial sum of the source leaves the type's range (see [Numeric domain](#numeric-domain)).
 
 ### Methods and properties
 
@@ -10128,6 +10128,25 @@ public FenwickTree(IEnumerable<T> values)      // O(n) build seeded with values,
 | `Enumerator GetEnumerator()` | Struct enumerator yielding the logical values in index order (`O(n log n)` total). |
 
 Index and range arguments are bounds-checked (`ArgumentOutOfRangeException`): `index` must be in `[0, Count)`, a prefix bound in `[0, Count]`, and a range must satisfy `0 ≤ start ≤ endExclusive ≤ Count`. Reads never mutate, so they never invalidate an enumerator. `Add` and the indexer setter do, except when they are no-ops (a zero delta, or assigning the value already stored), which leave both the state and any active enumerator untouched. `Clear` always does, even on a tree whose values are already all zero. Not thread-safe.
+
+### Numeric domain
+
+The tree stores partial sums rather than the values, and reads a value back as the difference of two prefix sums. What that means depends on `T`:
+
+- **Integer types** (`int`, `long`, `uint`, `ulong`, …) round-trip every value exactly. Their addition wraps modulo the type's width, so a sum past the type's range still subtracts back to the value stored.
+- **Floating-point types** (`double`, `float`, `Half`) do not. One infinite or NaN value makes the readback of every value at a later index NaN (`∞ − ∞`), and only `Clear` recovers. A finite value small next to the prefix sums it is added into is lost to cancellation: in a `FenwickTree<double>` holding `1e20` at index `0`, setting index `1` to `5.0` reads back `0` and leaves every range sum unchanged. Keep values finite, and expect errors relative to the largest prefix sum, not to each value. `decimal` cancels the same way once values differ by more than its 28–29 significant digits: with `1e28m` at index `0`, `0.1m` at index `1` reads back `0`.
+- **Checked types** (`decimal`, or your own `INumber<T>` whose addition throws) throw `OverflowException` when a partial sum the tree builds or computes leaves the type's range — from the constructor, `Add`, the indexer, `PrefixSum`, `RangeSum`, `Total` or enumeration. `Add` and the indexer setter throw before writing anything, so the tree keeps its previous values and live enumerators stay valid.
+
+```csharp
+var tree = new FenwickTree<double>(new[] { 1e20, 1.0 });
+Console.WriteLine(tree[1]);   // 0 — the 1.0 was absorbed into the 1e20 prefix sum
+tree[1] = 5.0;
+Console.WriteLine(tree[1]);   // still 0
+
+var money = new FenwickTree<decimal>(new[] { 0m, decimal.MaxValue });
+try { money.Add(0, 1m); } catch (OverflowException) { }
+Console.WriteLine(money[0]);  // 0 — the failed add wrote nothing
+```
 
 ### Choosing it
 
