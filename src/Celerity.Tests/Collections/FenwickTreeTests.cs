@@ -551,7 +551,7 @@ public class FenwickTreeTests
     public void Double_ShouldReadBackNaN_ForOtherValues_WhenOneValueIsInfinite()
     {
         // The documented floating-point limit: a value is read back as a difference of prefix sums, and
-        // ∞ − ∞ is NaN, so one infinite value poisons the readback of the values after it in its subtree.
+        // ∞ − ∞ is NaN, so one infinite value poisons the readback of every value at a later index.
         var tree = new FenwickTree<double>(new[] { double.PositiveInfinity, 1.0, 2.0 });
 
         Assert.Equal(double.PositiveInfinity, tree[0]);

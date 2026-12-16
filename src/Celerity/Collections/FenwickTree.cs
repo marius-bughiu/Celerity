@@ -45,12 +45,13 @@ namespace Celerity.Collections;
 /// <para>
 /// <b>Numeric domain.</b> The tree stores partial sums rather than the values, and reads a value back as the
 /// difference of two prefix sums. The integer types round-trip exactly, because their addition wraps modulo the
-/// type's width. Floating-point types do not. One infinite or NaN value makes the readback of other values NaN
-/// (<c>∞ − ∞</c>), and <see cref="Clear"/> is then the only way back. A finite value is lost to cancellation when
-/// it is small next to the prefix sums it is added into: with <c>1e20</c> at index <c>0</c> of a
+/// type's width. Floating-point types do not. One infinite or NaN value makes the readback of every value at a
+/// later index NaN (<c>∞ − ∞</c>), and <see cref="Clear"/> is then the only way back. A finite value is lost to
+/// cancellation when it is small next to the prefix sums it is added into: with <c>1e20</c> at index <c>0</c> of a
 /// <c>FenwickTree&lt;double&gt;</c>, setting index <c>1</c> to <c>5.0</c> reads back <c>0</c> and leaves every
 /// range sum unchanged. Keep floating-point values finite, and expect errors relative to the largest prefix sum
-/// rather than to each value. A checked type such as <see cref="decimal"/> throws
+/// rather than to each value. <see cref="decimal"/> cancels the same way once values differ by more than its
+/// 28–29 significant digits. A checked type such as <see cref="decimal"/> also throws
 /// <see cref="OverflowException"/> when a partial sum the tree builds or computes leaves the type's range, from
 /// the constructor, <see cref="Add(int, T)"/>, the indexer, <see cref="PrefixSum(int)"/>,
 /// <see cref="RangeSum(int, int)"/>, <see cref="Total"/> or enumeration. <see cref="Add(int, T)"/> and the indexer
