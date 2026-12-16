@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Celerity.Collections;
 
@@ -308,15 +309,13 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
             return;
 
         // A checked type (decimal, or a user INumber<T> whose addition throws) can overflow on any cell of the
-        // ascent. Writing as it goes would leave the cells below that one updated and the rest not — a tree no
-        // sequence of values produces, with no version bump to tell an enumerator. So for those types the walk
-        // runs twice: first computing every new cell value and discarding it, which throws before anything is
-        // written, then storing (which assumes the same addition gives the same result twice). The built-in types
-        // whose addition cannot throw skip the first walk, and the static readonly flag folds the test away.
+        // ascent, and writing as it goes would leave a tree no sequence of values produces. Those types take a
+        // path that computes every new cell before storing any. The built-in types whose addition cannot throw
+        // never reach it: the static readonly flag folds the test away, leaving their loop as it was.
         if (AdditionMayThrow)
         {
-            for (long k = index + 1; k <= _length; k += k & -k)
-                _ = _tree[(int)k] + delta;
+            AddCoreAtomic(index, delta);
+            return;
         }
 
         // The cursor is widened to long because the ascent adds the lowest set bit each step: at k == 1 << 30
@@ -328,6 +327,34 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
             _tree[(int)k] += delta;
 
         _version++;
+    }
+
+    // AddCore for a T whose addition can throw: every new cell value is computed into a buffer first and only then
+    // stored, so a throw leaves the tree and its version as they were. The stored values are the ones computed, not
+    // recomputed, so even an addition that would give a different answer (or throw) on a second call cannot split
+    // the update. The ascent visits at most 31 cells — each step at least doubles the lowest set bit of a cursor
+    // that stays below 2^31 — so the 32-slot buffer always holds them. Out of line so its buffer never widens the
+    // frame of the non-throwing path.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddCoreAtomic(int index, T delta)
+    {
+        AscentBuffer sums = default;
+        int count = 0;
+        for (long k = index + 1; k <= _length; k += k & -k)
+            sums[count++] = _tree[(int)k] + delta;
+
+        count = 0;
+        for (long k = index + 1; k <= _length; k += k & -k)
+            _tree[(int)k] = sums[count++];
+
+        _version++;
+    }
+
+    // Room for the new value of every cell one ascent touches (see AddCoreAtomic).
+    [InlineArray(32)]
+    private struct AscentBuffer
+    {
+        private T _element;
     }
 
     // The prefix walk, without validation — the single place the descending bit-strip is written, shared by
