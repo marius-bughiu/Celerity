@@ -473,4 +473,104 @@ public class FenwickTreeTests
         Assert.Equal(expected, tree.PrefixSum(n));
         Assert.Equal(45, tree.PrefixSum(10)); // 0+1+...+9
     }
+
+    // ---- numeric domain (#719) -------------------------------------------------------------------------------
+
+    [Fact]
+    public void Add_ShouldLeaveTreeUnchanged_WhenCheckedAdditionOverflowsPartWayUp()
+    {
+        // Adding 1 at index 0 walks cells 1 and 2. Cell 1 (holding 0) takes it; cell 2 (holding MaxValue) cannot.
+        // A walk that writes as it goes stores 1 in cell 1 before cell 2 throws, after which the tree reads
+        // [1, MaxValue - 1] — values nobody stored. The add must fail without writing anything.
+        var tree = new FenwickTree<decimal>(new[] { 0m, decimal.MaxValue });
+        var enumerator = tree.GetEnumerator();
+
+        Assert.Throws<OverflowException>(() => tree.Add(0, 1m));
+
+        Assert.Equal(0m, tree[0]);
+        Assert.Equal(decimal.MaxValue, tree[1]);
+        Assert.Equal(decimal.MaxValue, tree.Total);
+        Assert.True(enumerator.MoveNext()); // nothing changed, so the live enumerator is still valid
+        Assert.Equal(0m, enumerator.Current);
+    }
+
+    [Fact]
+    public void IndexerSet_ShouldLeaveTreeUnchanged_WhenCheckedAdditionOverflowsPartWayUp()
+    {
+        var tree = new FenwickTree<decimal>(new[] { 0m, decimal.MaxValue });
+
+        Assert.Throws<OverflowException>(() => tree[0] = 1m);
+
+        Assert.Equal(new[] { 0m, decimal.MaxValue }, tree.ToArray());
+    }
+
+    [Fact]
+    public void Add_ShouldUpdateEveryCell_WhenCheckedAdditionStaysInRange()
+    {
+        var tree = new FenwickTree<decimal>(new[] { 0.1m, 0.2m, 0.3m, 0.4m, 0.5m });
+
+        tree.Add(0, 1m);
+        tree[3] = 2m;
+
+        Assert.Equal(new[] { 1.1m, 0.2m, 0.3m, 2m, 0.5m }, tree.ToArray());
+        Assert.Equal(4.1m, tree.Total);
+        Assert.Equal(2.8m, tree.RangeSum(2, 5));
+    }
+
+    [Fact]
+    public void Add_ShouldWork_ForTypeOutsideTheNonThrowingList()
+    {
+        // BigInteger takes the check-before-write path too; its sums never overflow, so the add just lands.
+        var big = System.Numerics.BigInteger.Pow(2, 100);
+        var tree = new FenwickTree<System.Numerics.BigInteger>(new[] { big, big, big });
+
+        tree.Add(0, big);
+
+        Assert.Equal(new[] { 2 * big, big, big }, tree.ToArray());
+        Assert.Equal(4 * big, tree.Total);
+    }
+
+    [Fact]
+    public void Constructor_ShouldThrowOverflow_WhenCheckedPartialSumLeavesRange()
+    {
+        Assert.Throws<OverflowException>(() => new FenwickTree<decimal>(new[] { decimal.MaxValue, decimal.MaxValue }));
+    }
+
+    [Fact]
+    public void Add_ShouldWrap_ForIntegerTypes()
+    {
+        // Integer addition wraps instead of throwing, so values still round-trip exactly past the type's range.
+        var tree = new FenwickTree<int>(new[] { int.MaxValue, int.MaxValue, 1 });
+
+        tree.Add(0, 1);
+
+        Assert.Equal(new[] { int.MinValue, int.MaxValue, 1 }, tree.ToArray());
+    }
+
+    [Fact]
+    public void Double_ShouldReadBackNaN_ForOtherValues_WhenOneValueIsInfinite()
+    {
+        // The documented floating-point limit: a value is read back as a difference of prefix sums, and
+        // ∞ − ∞ is NaN, so one infinite value poisons the readback of the values after it in its subtree.
+        var tree = new FenwickTree<double>(new[] { double.PositiveInfinity, 1.0, 2.0 });
+
+        Assert.Equal(double.PositiveInfinity, tree[0]);
+        Assert.True(double.IsNaN(tree[1]));
+        Assert.True(double.IsNaN(tree.RangeSum(1, 3)));
+
+        tree.Clear();
+        Assert.Equal(new[] { 0.0, 0.0, 0.0 }, tree.ToArray());
+    }
+
+    [Fact]
+    public void Double_ShouldLoseSmallWrite_ToCancellation_AgainstLargePrefix()
+    {
+        // The documented example: next to a prefix sum of 1e20, a value of 5 is below one rounding step.
+        var tree = new FenwickTree<double>(new[] { 1e20, 1.0 });
+
+        Assert.Equal(0.0, tree[1]);
+        tree[1] = 5.0;
+        Assert.Equal(0.0, tree[1]);
+        Assert.Equal(0.0, tree.RangeSum(1, 2));
+    }
 }

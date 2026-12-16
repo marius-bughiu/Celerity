@@ -12,7 +12,9 @@ namespace Celerity.Collections;
 /// <typeparam name="T">
 /// The numeric element type. Constrained to <see cref="INumber{TSelf}"/>, so it works for <see cref="int"/>,
 /// <see cref="long"/>, <see cref="uint"/>, <see cref="ulong"/>, <see cref="double"/>, <see cref="decimal"/>,
-/// and any other value type that implements generic-math addition and subtraction.
+/// and any other value type that implements generic-math addition and subtraction. Integer types round-trip
+/// every value exactly; floating-point and checked types have the limits described under <b>Numeric domain</b>
+/// in the remarks.
 /// </typeparam>
 /// <remarks>
 /// <para>
@@ -40,6 +42,20 @@ namespace Celerity.Collections;
 /// whose values are already all zero. This type is not thread-safe; concurrent callers must synchronize
 /// externally.
 /// </para>
+/// <para>
+/// <b>Numeric domain.</b> The tree stores partial sums rather than the values, and reads a value back as the
+/// difference of two prefix sums. The integer types round-trip exactly, because their addition wraps modulo the
+/// type's width. Floating-point types do not. One infinite or NaN value makes the readback of other values NaN
+/// (<c>∞ − ∞</c>), and <see cref="Clear"/> is then the only way back. A finite value is lost to cancellation when
+/// it is small next to the prefix sums it is added into: with <c>1e20</c> at index <c>0</c> of a
+/// <c>FenwickTree&lt;double&gt;</c>, setting index <c>1</c> to <c>5.0</c> reads back <c>0</c> and leaves every
+/// range sum unchanged. Keep floating-point values finite, and expect errors relative to the largest prefix sum
+/// rather than to each value. A checked type such as <see cref="decimal"/> throws
+/// <see cref="OverflowException"/> when a partial sum the tree builds or computes leaves the type's range, from
+/// the constructor, <see cref="Add(int, T)"/>, the indexer, <see cref="PrefixSum(int)"/>,
+/// <see cref="RangeSum(int, int)"/>, <see cref="Total"/> or enumeration. <see cref="Add(int, T)"/> and the indexer
+/// setter throw before writing anything, so the tree keeps its previous values.
+/// </para>
 /// </remarks>
 public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     where T : struct, INumber<T>
@@ -59,6 +75,11 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     /// below <see cref="Array.MaxLength"/>.
     /// </summary>
     private static readonly int MaxLength = Array.MaxLength - 1;
+
+    // Whether T's addition can throw, so a point update has to find out before it writes (see AddCore). False
+    // for the built-in integer and binary floating-point types, which wrap or round instead; true for decimal,
+    // BigInteger and every type this list does not name, which is the safe default for a user INumber<T>.
+    private static readonly bool AdditionMayThrow = Array.IndexOf(NonThrowingAddition.Types, typeof(T)) < 0;
 
     /// <summary>
     /// Initializes a new Fenwick tree of <paramref name="length"/> logical elements, all zero.
@@ -90,6 +111,10 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     /// <exception cref="ArgumentNullException"><paramref name="values"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="values"/> holds more than <see cref="Array.MaxLength"/> minus one elements.
+    /// </exception>
+    /// <exception cref="OverflowException">
+    /// <typeparamref name="T"/> is a checked type such as <see cref="decimal"/>, and a partial sum of
+    /// <paramref name="values"/> leaves its range.
     /// </exception>
     public FenwickTree(IEnumerable<T> values)
     {
@@ -146,6 +171,9 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     /// <summary>
     /// Gets the sum of every logical element — equivalent to <see cref="PrefixSum(int)"/> with the full length.
     /// </summary>
+    /// <exception cref="OverflowException">
+    /// <typeparamref name="T"/> is a checked type such as <see cref="decimal"/>, and the sum leaves its range.
+    /// </exception>
     public T Total => PrefixSumCore(_length);
 
     /// <summary>
@@ -156,6 +184,10 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     /// <param name="index">The zero-based logical index. Must be in <c>[0, Count)</c>.</param>
     /// <returns>The current logical value at <paramref name="index"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is out of range.</exception>
+    /// <exception cref="OverflowException">
+    /// <typeparamref name="T"/> is a checked type such as <see cref="decimal"/>, and a sum the access computes
+    /// leaves its range. The setter throws before it writes, so the tree is unchanged.
+    /// </exception>
     public T this[int index]
     {
         get
@@ -183,6 +215,11 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     /// <param name="index">The zero-based logical index. Must be in <c>[0, Count)</c>.</param>
     /// <param name="delta">The amount to add to the current value.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is out of range.</exception>
+    /// <exception cref="OverflowException">
+    /// <typeparamref name="T"/> is a checked type such as <see cref="decimal"/>, and adding
+    /// <paramref name="delta"/> takes a partial sum out of its range. Nothing is written, so the tree is unchanged
+    /// and active enumerators stay valid.
+    /// </exception>
     public void Add(int index, T delta)
     {
         if ((uint)index >= (uint)_length)
@@ -198,6 +235,9 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     /// <param name="endExclusive">The exclusive upper bound of the prefix. Must be in <c>[0, Count]</c>.</param>
     /// <returns>The sum of the first <paramref name="endExclusive"/> logical elements.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="endExclusive"/> is out of range.</exception>
+    /// <exception cref="OverflowException">
+    /// <typeparamref name="T"/> is a checked type such as <see cref="decimal"/>, and the sum leaves its range.
+    /// </exception>
     public T PrefixSum(int endExclusive)
     {
         if ((uint)endExclusive > (uint)_length)
@@ -215,6 +255,9 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     /// <param name="endExclusive">The exclusive upper bound. Must be in <c>[start, Count]</c>.</param>
     /// <returns>The sum of the logical elements in the half-open range.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The range is invalid or out of bounds.</exception>
+    /// <exception cref="OverflowException">
+    /// <typeparamref name="T"/> is a checked type such as <see cref="decimal"/>, and the sum leaves its range.
+    /// </exception>
     public T RangeSum(int start, int endExclusive)
     {
         if ((uint)start > (uint)_length)
@@ -262,6 +305,18 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     {
         if (T.IsZero(delta))
             return;
+
+        // A checked type (decimal, or a user INumber<T> whose addition throws) can overflow on any cell of the
+        // ascent. Writing as it goes would leave the cells below that one updated and the rest not — a tree no
+        // sequence of values produces, with no version bump to tell an enumerator. So for those types the walk
+        // runs twice: first computing every new cell value and discarding it, which throws before anything is
+        // written, then storing (which assumes the same addition gives the same result twice). The built-in types
+        // whose addition cannot throw skip the first walk, and the static readonly flag folds the test away.
+        if (AdditionMayThrow)
+        {
+            for (long k = index + 1; k <= _length; k += k & -k)
+                _ = _tree[(int)k] + delta;
+        }
 
         // The cursor is widened to long because the ascent adds the lowest set bit each step: at k == 1 << 30
         // the next index is 1 << 31, which overflows a signed int and wraps to int.MinValue — a negative value
@@ -368,4 +423,17 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
         {
         }
     }
+}
+
+// The built-in INumber<T> types whose + operator never throws: the integers wrap (generic-math + is unchecked) and
+// the binary floating-point types round to ±∞. Kept outside the generic type so the array exists once.
+file static class NonThrowingAddition
+{
+    internal static readonly Type[] Types =
+    [
+        typeof(byte), typeof(sbyte), typeof(short), typeof(ushort), typeof(char),
+        typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(nint), typeof(nuint),
+        typeof(Int128), typeof(UInt128),
+        typeof(Half), typeof(float), typeof(double), typeof(System.Runtime.InteropServices.NFloat),
+    ];
 }
