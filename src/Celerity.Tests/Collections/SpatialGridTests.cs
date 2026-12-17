@@ -784,4 +784,36 @@ public class SpatialGridTests
         Assert.True(grid.TryFindNearest(0, 0, Radius, out _));
         Assert.Equal(1, grid.CountWithin(0, 0, Radius));
     }
+
+    // Regression for #727: the nearest search's ring floor assumed the query's cell index was exact, but it is
+    // computed from a rounded (x - minX) / cellSize, so a query a few ulps above a cell edge lands in the cell
+    // below. A point in ring r could then be closer than (r - 1) cells and the walk stopped before reaching
+    // it, returning the farther decoy that KdTree on the same points does not.
+    [Fact]
+    public void TryFindNearest_ShouldNotStopBeforeACloserPoint_WhenTheQuerySitsOnACellEdge()
+    {
+        var grid = new SpatialGrid<string>(0.123, 0, 6.123, 6, 0.3);
+        grid.Add(3.7229999999999994, 1, "target");
+        grid.Add(0.7230000000000001, 1, "decoy");
+
+        Assert.True(grid.TryFindNearest(2.223, 1, out SpatialPoint<string> nearest));
+        Assert.Equal("target", nearest.Value);
+        Assert.True(new KdTree<string>(grid).TryFindNearest(2.223, 1, out SpatialPoint<string> expected));
+        Assert.Equal(expected.Value, nearest.Value);
+    }
+
+    // #727 through the bounded overload: the point sits exactly at the bound, ContainsWithin with the same
+    // radius finds it, and on main the bounded nearest query broke out of the ring walk first and said false.
+    [Fact]
+    public void TryFindNearest_ShouldAgreeWithContainsWithin_WhenTheQuerySitsOnACellEdge()
+    {
+        const double QueryX = 2.1229999999999998, PointX = 3.456333333333333;
+        var grid = new SpatialGrid<int>(0.123, 0, 0.123 + (20.0 / 3), 20.0 / 3, 1.0 / 3);
+        grid.Add(PointX, 1, 1);
+        double distance = PointX - QueryX;
+
+        Assert.True(grid.ContainsWithin(QueryX, 1, distance));
+        Assert.True(grid.TryFindNearest(QueryX, 1, distance, out SpatialPoint<int> nearest));
+        Assert.Equal(1, nearest.Value);
+    }
 }

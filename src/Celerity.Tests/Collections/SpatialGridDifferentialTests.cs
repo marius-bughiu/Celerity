@@ -149,6 +149,50 @@ public class SpatialGridDifferentialTests
         }, iter: 200);
     }
 
+    // Issue #727: queries and points a few ulps either side of a cell edge, on a grid whose origin and cell
+    // size are not exactly representable, so a computed cell index can land one cell off. The ring walk must
+    // still reach the true nearest point, and the bounded overload must agree with ContainsWithin.
+    [Fact]
+    public void NearestQuery_ShouldMatchTheBruteForceScan_AtCellEdges()
+    {
+        Gen<double> genOffset = Gen.Int[-3, 3].Select(ulps => (double)ulps);
+        Gen.Select(Gen.OneOfConst(0.3, 1.0 / 3, 1.1, 0.7), Gen.Int[2, 18], genOffset, Gen.Int[1, 6], Gen.UInt).Sample(spec =>
+        {
+            (double cellSize, int queryEdge, double queryUlps, int pointCount, uint seed) = spec;
+            const double Origin = 0.123;
+            var grid = new SpatialGrid<int>(Origin, Origin, Origin + (20 * cellSize), Origin + (20 * cellSize), cellSize);
+            var rand = new Random((int)seed);
+
+            double x = Nudge(Origin + (queryEdge * cellSize), (int)queryUlps);
+            double y = Origin + (10.5 * cellSize);
+            var points = new List<(double X, double Y)>();
+            for (int i = 0; i < pointCount; i++)
+            {
+                int edge = rand.Next(0, 21);
+                double px = Nudge(Origin + (edge * cellSize), rand.Next(-3, 4));
+                double py = rand.Next(2) == 0 ? y : Nudge(Origin + (rand.Next(0, 21) * cellSize), rand.Next(-3, 4));
+                points.Add((px, py));
+                grid.Add(px, py, i);
+            }
+
+            double expected = points.Min(p => ((p.X - x) * (p.X - x)) + ((p.Y - y) * (p.Y - y)));
+            Assert.True(grid.TryFindNearest(x, y, out SpatialPoint<int> nearest));
+            Assert.Equal(expected, ((nearest.X - x) * (nearest.X - x)) + ((nearest.Y - y) * (nearest.Y - y)));
+
+            double bound = Math.Sqrt(expected);
+            Assert.Equal(grid.ContainsWithin(x, y, bound), grid.TryFindNearest(x, y, bound, out _));
+        }, iter: 20000);
+
+        static double Nudge(double value, int ulps)
+        {
+            for (; ulps > 0; ulps--)
+                value = Math.BitIncrement(value);
+            for (; ulps < 0; ulps++)
+                value = Math.BitDecrement(value);
+            return value;
+        }
+    }
+
     [Fact]
     public void RandomizedOperationSequence_ShouldMatchTheDictionaryOfListsOracle()
     {
