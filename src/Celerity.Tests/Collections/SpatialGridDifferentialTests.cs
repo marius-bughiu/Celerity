@@ -152,14 +152,18 @@ public class SpatialGridDifferentialTests
     // Issue #727: queries and points a few ulps either side of a cell edge, on a grid whose origin and cell
     // size are not exactly representable, so a computed cell index can land one cell off. The ring walk must
     // still reach the true nearest point, and the bounded overload must agree with ContainsWithin.
-    [Fact]
-    public void NearestQuery_ShouldMatchTheBruteForceScan_AtCellEdges()
+    // The 1e-158 scale makes the squared distances subnormal, where rounding is absolute rather than relative.
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1e-158)]
+    public void NearestQuery_ShouldMatchTheBruteForceScan_AtCellEdges(double scale)
     {
         Gen<double> genOffset = Gen.Int[-3, 3].Select(ulps => (double)ulps);
         Gen.Select(Gen.OneOfConst(0.3, 1.0 / 3, 1.1, 0.7), Gen.Int[2, 18], genOffset, Gen.Int[1, 6], Gen.UInt).Sample(spec =>
         {
             (double cellSize, int queryEdge, double queryUlps, int pointCount, uint seed) = spec;
-            const double Origin = 0.123;
+            cellSize *= scale;
+            double Origin = 0.123 * scale;
             var grid = new SpatialGrid<int>(Origin, Origin, Origin + (20 * cellSize), Origin + (20 * cellSize), cellSize);
             var rand = new Random((int)seed);
 
