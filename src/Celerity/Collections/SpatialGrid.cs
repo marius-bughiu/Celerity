@@ -654,7 +654,15 @@ public sealed class SpatialGrid<TValue> : IReadOnlyCollection<SpatialPoint<TValu
             // Once that floor beats the best distance so far, no further ring can improve the answer. (When
             // the query is outside the world its cell is clamped, which only makes the floor an
             // underestimate — more rings walked, never a missed point.)
-            double ringFloor = (ring - 1) * _cellSize;
+            //
+            // That holds for the true cells, not the computed ones: a cell index comes from a rounded
+            // (x - minX) * (1 / cellSize), so a query or a point a few ulps past a cell edge can be filed in
+            // the neighbouring cell, and a point in ring r can then be a hair closer than r - 1 cells (#727).
+            // Each index is off by at most a few ulps of itself, and no axis has more than Array.MaxLength
+            // cells, so the error is below 1e-6 of a cell per coordinate; RingFloorSlack takes far more than
+            // the two coordinates' worth off the floor, and costs a ring only when the best distance is
+            // within that sliver of a ring's floor.
+            double ringFloor = (ring - 1 - RingFloorSlack) * _cellSize;
             if (ringFloor > 0 && ringFloor * ringFloor > best)
                 break;
 
@@ -681,6 +689,10 @@ public sealed class SpatialGrid<TValue> : IReadOnlyCollection<SpatialPoint<TValu
     // The same domain SpatialPoint documents and KdTree enforces: past this magnitude a squared separation
     // overflows to infinity, and two far-apart points would compare equal rather than merely lose precision.
     private const double MaxMagnitude = 1e153;
+
+    // How many cells TryFindNearest takes off each ring's distance floor to absorb the rounding in a computed
+    // cell index. See the comment at its use for why 1/1024 of a cell is generous.
+    private const double RingFloorSlack = 1.0 / 1024;
 
     private static void ValidateEdge(double value, string paramName)
     {
