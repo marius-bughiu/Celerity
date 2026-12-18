@@ -83,8 +83,10 @@ public class MinMaxHeap<TElement, TPriority> : MinMaxHeap<TElement, TPriority, D
 /// exactly that case — use it there. Ties are broken arbitrarily, as in every binary heap, so two entries
 /// with equal priority come out in no guaranteed order; the enumerator walks the backing array in heap
 /// order, which is neither priority nor insertion order. A <c>null</c> priority is ordered wherever the
-/// comparer puts it (<see cref="DefaultComparer{T}"/> puts it first). This type is not thread-safe;
-/// concurrent callers must synchronize externally.
+/// comparer puts it (<see cref="DefaultComparer{T}"/> puts it first). A comparer that throws leaves the heap
+/// exactly as it was, with live enumerators still valid: an insertion compares before it moves anything, and
+/// a removal that is interrupted is undone. This type is not thread-safe; concurrent callers must synchronize
+/// externally.
 /// </para>
 /// </remarks>
 public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(TElement Element, TPriority Priority)>
@@ -177,7 +179,7 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
         // Floyd's bottom-up construction carries over to the min-max layout: trickling every internal node
         // down, last first, leaves each subtree a valid min-max heap before its root is visited.
         for (int i = (_count >> 1) - 1; i >= 0; i--)
-            TrickleDown(i);
+            TrickleDown(i, _nodes[i], _count);
     }
 
     /// <summary>Gets the number of entries in the heap.</summary>
@@ -197,7 +199,9 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
         if (_count == _nodes.Length)
             Grow();
 
-        BubbleUp(_count++, (element, priority));
+        // BubbleUp compares before it writes, so a throwing comparer leaves the count and the heap as they were.
+        BubbleUp(_count, (element, priority));
+        _count++;
         _version++;
     }
 
@@ -331,8 +335,7 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
             return element;
 
         TElement removed = _nodes[0].Element;
-        _nodes[0] = (element, priority);
-        TrickleDownMin(0);
+        TrickleDown(0, (element, priority), _count);
         _version++;
         return removed;
     }
@@ -359,15 +362,22 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
             return element;
 
         TElement removed = _nodes[slot].Element;
-        _nodes[slot] = (element, priority);
-        if (slot != 0)
+        if (slot == 0)
+        {
+            _nodes[0] = (element, priority);
+        }
+        else if (_comparer.Compare(priority, _nodes[0].Priority) < 0)
         {
             // A max-level trickle cannot repair a newcomer that undercuts the root: hand it the root slot and
-            // trickle the old minimum — no greater than anything below it — down the max level instead.
-            if (Compare(slot, 0) < 0)
-                Swap(slot, 0);
-
-            TrickleDownMax(slot);
+            // trickle the old minimum — no greater than anything below it — down the max level instead. The
+            // root is written only once the trickle, which never reads it, has finished, so a trickle the
+            // comparer interrupts leaves it alone.
+            TrickleDown(slot, _nodes[0], _count);
+            _nodes[0] = (element, priority);
+        }
+        else
+        {
+            TrickleDown(slot, (element, priority), _count);
         }
 
         _version++;
@@ -448,34 +458,32 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
         return Compare(1, 2) >= 0 ? 1 : 2;
     }
 
-    // Removes the entry at slot (the root, or the max slot) by moving the last leaf into it and trickling that
-    // leaf down. No bubble-up is needed: the leaf is no smaller than the root, so it is valid below a min
-    // level, and at the root it is the only thing that can be out of place. Bumps _version.
+    // Removes the entry at slot (the root, or the max slot) by trickling the last leaf down from it. No
+    // bubble-up is needed: the leaf is no smaller than the root, so it is valid below a min level, and at the
+    // root it is the only thing that can be out of place. A trickle that a throwing comparer interrupts is
+    // undone, so the heap, its count and _version are left as they were. Bumps _version.
     private void RemoveAt(int slot)
     {
-        int last = --_count;
+        int last = _count - 1;
         if (slot < last)
-        {
-            _nodes[slot] = _nodes[last];
-            ClearSlot(last);
-            TrickleDown(slot);
-        }
-        else
-        {
-            ClearSlot(last);
-        }
+            TrickleDown(slot, _nodes[last], last);
 
+        _count = last;
+        ClearSlot(last);
         _version++;
     }
 
     private static bool IsMinLevel(int slot) => (BitOperations.Log2((uint)slot + 1) & 1) == 0;
 
-    // Places a new entry that belongs at slot (the next free leaf) by moving a hole up rather than swapping.
-    // The entry first settles which ordering it belongs to by comparing with its parent — the parent sits on
-    // the opposite kind of level — then climbs that ordering's grandparent chain.
+    // Places a new entry that belongs at slot (the next free leaf). The entry first settles which ordering it
+    // belongs to by comparing with its parent — the parent sits on the opposite kind of level — then climbs
+    // that ordering's grandparent chain. Every comparison is made before the first write, so a comparer that
+    // throws leaves the array untouched; the climb reads only ancestors, which the writes never precede.
     private void BubbleUp(int slot, (TElement Element, TPriority Priority) entry)
     {
         (TElement Element, TPriority Priority)[] nodes = _nodes;
+        int start = slot;
+        bool fromParent = false;
         if (slot > 0)
         {
             bool minLevel = IsMinLevel(slot);
@@ -483,7 +491,7 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
             int order = _comparer.Compare(entry.Priority, nodes[parent].Priority);
             if (minLevel ? order > 0 : order < 0)
             {
-                nodes[slot] = nodes[parent];
+                fromParent = true;
                 slot = parent;
                 minLevel = !minLevel;
             }
@@ -496,34 +504,97 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
                 if (minLevel ? order >= 0 : order <= 0)
                     break;
 
-                nodes[slot] = nodes[grandparent];
                 slot = grandparent;
             }
+        }
+
+        // Move a hole from start up to the destination: the parent first if the entry changed orderings, then
+        // each grandparent on the way.
+        int hole = start;
+        if (fromParent)
+        {
+            int parent = (hole - 1) >> 1;
+            nodes[hole] = nodes[parent];
+            hole = parent;
+        }
+
+        while (hole != slot)
+        {
+            int grandparent = (((hole - 1) >> 1) - 1) >> 1;
+            nodes[hole] = nodes[grandparent];
+            hole = grandparent;
         }
 
         nodes[slot] = entry;
     }
 
-    private void TrickleDown(int slot)
+    // Trickles entry down from slot within the first count nodes, as if it had been written there. Whatever
+    // the array holds at slot is overwritten. The walks write as they go and record how far they got in a
+    // TrickleProgress; a comparer that throws is caught by the walk's guard and the walk undone, so the heap
+    // is left as it was. A guard costs little only with its walk inlined into it: around a walk it calls, or
+    // with one guard shared by both walks (only one of which the JIT then inlines), dequeues ran ~10% slower.
+    private void TrickleDown(int slot, (TElement Element, TPriority Priority) entry, int count)
     {
         if (IsMinLevel(slot))
-            TrickleDownMin(slot);
+            GuardedTrickleDownMin(slot, entry, count);
         else
-            TrickleDownMax(slot);
+            GuardedTrickleDownMax(slot, entry, count);
     }
 
-    // Pushes the entry at a min-level slot down, moving a hole instead of swapping. Each step finds the
+    private void GuardedTrickleDownMin(int slot, (TElement Element, TPriority Priority) entry, int count)
+    {
+        (TElement Element, TPriority Priority) displaced = _nodes[slot];
+        var progress = new TrickleProgress { Slot = slot };
+        try
+        {
+            TrickleDownMin(slot, entry, count, ref progress);
+        }
+        catch
+        {
+            UndoTrickle(slot, displaced, progress);
+            throw;
+        }
+    }
+
+    private void GuardedTrickleDownMax(int slot, (TElement Element, TPriority Priority) entry, int count)
+    {
+        (TElement Element, TPriority Priority) displaced = _nodes[slot];
+        var progress = new TrickleProgress { Slot = slot };
+        try
+        {
+            TrickleDownMax(slot, entry, count, ref progress);
+        }
+        catch
+        {
+            UndoTrickle(slot, displaced, progress);
+            throw;
+        }
+    }
+
+    // How far an interrupted trickle got: the hole's slot, the trades made on the way (bit d for the step
+    // that reached depth d) and the entry being carried after the last trade.
+    private struct TrickleProgress
+    {
+        public int Slot;
+        public uint Trades;
+        public (TElement Element, TPriority Priority) Entry;
+    }
+
+    // Pushes an entry down from a min-level slot, moving a hole instead of swapping. Each step finds the
     // smallest of the slot's children and grandchildren. When all four grandchildren exist both children have
     // descendants, and a max-level child is no smaller than any of its own children, so the smallest is
     // among the grandchildren alone — three comparisons, not five, on every step above the last two levels.
     // A grandchild winner moves up into the hole and the entry, now one min level lower, is checked against
-    // its new parent (a max level) before continuing; a child winner — which has no smaller descendant — ends
-    // the walk. Index arithmetic is done in long because 2i+1 overflows int for slots past 2^30.
-    private void TrickleDownMin(int slot)
+    // its new parent (a max level) and traded for it if larger before continuing; a child winner — which has
+    // no smaller descendant — ends the walk. Each move is recorded in progress, so that the guard can undo the
+    // walk if the comparer throws. Index arithmetic is done in long because 2i+1 overflows int for slots past
+    // 2^30.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void TrickleDownMin(
+        int slot, (TElement Element, TPriority Priority) entry, int count, ref TrickleProgress progress)
     {
         (TElement Element, TPriority Priority)[] nodes = _nodes;
-        int count = _count;
-        (TElement Element, TPriority Priority) entry = nodes[slot];
+        uint trades = 0;
         while (true)
         {
             long firstChild = 2L * slot + 1;
@@ -562,23 +633,30 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
 
             nodes[slot] = nodes[best];
             slot = best;
+            progress.Slot = best;
             if (best <= child + 1)
                 break;
 
             int parent = (best - 1) >> 1;
             if (_comparer.Compare(entry.Priority, nodes[parent].Priority) > 0)
+            {
+                trades |= 1u << BitOperations.Log2((uint)best + 1);
                 (entry, nodes[parent]) = (nodes[parent], entry);
+                progress.Trades = trades;
+                progress.Entry = entry;
+            }
         }
 
         nodes[slot] = entry;
     }
 
     // The max-level mirror of TrickleDownMin: finds the largest child or grandchild.
-    private void TrickleDownMax(int slot)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void TrickleDownMax(
+        int slot, (TElement Element, TPriority Priority) entry, int count, ref TrickleProgress progress)
     {
         (TElement Element, TPriority Priority)[] nodes = _nodes;
-        int count = _count;
-        (TElement Element, TPriority Priority) entry = nodes[slot];
+        uint trades = 0;
         while (true)
         {
             long firstChild = 2L * slot + 1;
@@ -617,22 +695,50 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
 
             nodes[slot] = nodes[best];
             slot = best;
+            progress.Slot = best;
             if (best <= child + 1)
                 break;
 
             int parent = (best - 1) >> 1;
             if (_comparer.Compare(entry.Priority, nodes[parent].Priority) < 0)
+            {
+                trades |= 1u << BitOperations.Log2((uint)best + 1);
                 (entry, nodes[parent]) = (nodes[parent], entry);
+                progress.Trades = trades;
+                progress.Entry = entry;
+            }
         }
 
         nodes[slot] = entry;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int Compare(int a, int b) => _comparer.Compare(_nodes[a].Priority, _nodes[b].Priority);
+    // Reverses a trickle that a throwing comparer interrupted with the hole at slot. Only grandchild steps
+    // can precede a comparison, so the hole sits on start's grandchild chain. Each node on that chain was
+    // copied one step up; walking back from the hole, every trade (bit d of trades for the step that reached
+    // depth d) is swapped back first, then each chain slot takes back the value copied above it, and start
+    // takes back what it held before the walk.
+    private void UndoTrickle(int start, (TElement Element, TPriority Priority) displaced, TrickleProgress progress)
+    {
+        (TElement Element, TPriority Priority)[] nodes = _nodes;
+        int slot = progress.Slot;
+        uint trades = progress.Trades;
+        (TElement Element, TPriority Priority) entry = progress.Entry;
+        while (slot != start)
+        {
+            if ((trades & (1u << BitOperations.Log2((uint)slot + 1))) != 0)
+            {
+                int parent = (slot - 1) >> 1;
+                (entry, nodes[parent]) = (nodes[parent], entry);
+            }
+
+            int above = (((slot - 1) >> 1) - 1) >> 1;
+            nodes[above] = above == start ? displaced : nodes[(((above - 1) >> 1) - 1) >> 1];
+            slot = above;
+        }
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void Swap(int a, int b) => (_nodes[a], _nodes[b]) = (_nodes[b], _nodes[a]);
+    private int Compare(int a, int b) => _comparer.Compare(_nodes[a].Priority, _nodes[b].Priority);
 
     // Clears a vacated slot so a removed element or priority is not pinned by the array.
     private void ClearSlot(int slot)
