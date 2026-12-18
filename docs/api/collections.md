@@ -9589,7 +9589,7 @@ An entry can only move down, so it moves at most 64 times over its life. Each mo
 
 A **large monotone queue**: a single-source shortest path over integer weights, an event simulation holding many pending events, or a priority-ordered drain of a big batch. The BCL `PriorityQueue<TElement, TPriority>` is a comparison-based 4-ary heap. It pays a full sift on every enqueue and dequeue and cannot use the monotonicity.
 
-Measured against `PriorityQueue<int, ulong>`, both constructed without a capacity (Apple M4, .NET 10, default BenchmarkDotNet job; re-measured with the fix for [#728](https://github.com/marius-bughiu/Celerity/issues/728)). The CI series on the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/?collection=RadixHeap) is the contract:
+Measured against `PriorityQueue<int, ulong>`, both constructed without a capacity (Apple M-series, .NET 10, default BenchmarkDotNet job). The CI series on the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/?collection=RadixHeap) is the contract:
 
 | Workload | n | `PriorityQueue` | `RadixHeap` | Speed-up | Allocated |
 |---|---|---|---|---|---|
