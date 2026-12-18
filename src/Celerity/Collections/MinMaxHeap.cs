@@ -196,10 +196,8 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
     /// <param name="priority">The priority to associate with <paramref name="element"/>.</param>
     public void Enqueue(TElement element, TPriority priority)
     {
-        if (_count == _nodes.Length)
-            Grow();
-
-        // BubbleUp compares before it writes, so a throwing comparer leaves the count and the heap as they were.
+        // BubbleUp compares before it grows the array or writes, so a throwing comparer leaves the count, the
+        // capacity and the heap as they were.
         BubbleUp(_count, (element, priority));
         _count++;
         _version++;
@@ -477,8 +475,9 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
 
     // Places a new entry that belongs at slot (the next free leaf). The entry first settles which ordering it
     // belongs to by comparing with its parent — the parent sits on the opposite kind of level — then climbs
-    // that ordering's grandparent chain. Every comparison is made before the first write, so a comparer that
-    // throws leaves the array untouched; the climb reads only ancestors, which the writes never precede.
+    // that ordering's grandparent chain. Every comparison is made before the array grows (when slot is past its
+    // end) and before the first write, so a comparer that throws leaves the array and its capacity untouched;
+    // the climb reads only ancestors, which the writes never precede.
     private void BubbleUp(int slot, (TElement Element, TPriority Priority) entry)
     {
         (TElement Element, TPriority Priority)[] nodes = _nodes;
@@ -506,6 +505,12 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
 
                 slot = grandparent;
             }
+        }
+
+        if (start == nodes.Length)
+        {
+            Grow();
+            nodes = _nodes;
         }
 
         // Move a hole from start up to the destination: the parent first if the entry changed orderings, then
@@ -749,7 +754,8 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
 
     private void Grow()
     {
-        // No _version bump: Grow() is only reached from Enqueue, whose own bump covers the operation.
+        // No _version bump: Grow() is only reached from Enqueue (via BubbleUp), whose own bump covers the
+        // operation.
         int current = _nodes.Length;
         int newCapacity = current == 0 ? DefaultCapacity : current * 2;
         Array.Resize(ref _nodes, ClampGrowth(newCapacity, current));

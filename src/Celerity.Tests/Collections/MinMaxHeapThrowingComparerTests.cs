@@ -15,7 +15,7 @@ namespace Celerity.Tests.Collections;
 /// <para>
 /// The comparer counts its calls and throws on a chosen one. For each heap shape and each mutator the tests
 /// first count how many comparisons the mutator makes, then throw at every one of them in turn, and check
-/// that the array, the count and a live enumerator are untouched — and that the same call, retried with the
+/// that the array, the count, the capacity and a live enumerator are untouched — and that the same call, retried with the
 /// comparer disarmed, still gives the right answer and a valid heap.
 /// </para>
 /// </summary>
@@ -119,6 +119,7 @@ public class MinMaxHeapThrowingComparerTests
                     counter = new Counter();
                     var heap = Build(priorities, counter, heapify);
                     (int, int)[] before = heap.ToArray();
+                    int capacity = heap.Capacity;
                     var enumerator = heap.GetEnumerator();
 
                     counter.Calls = 0;
@@ -129,6 +130,7 @@ public class MinMaxHeapThrowingComparerTests
 
                     string where = $"{name}, size {size}, heapify {heapify}, throw at {throwAt}/{comparisons}";
                     Assert.True(before.AsSpan().SequenceEqual(heap.ToArray()), where);
+                    Assert.Equal(capacity, heap.Capacity);
                     Assert.True(enumerator.MoveNext(), where);
 
                     // The retry behaves exactly like the call that never threw.
