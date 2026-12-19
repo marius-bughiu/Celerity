@@ -969,6 +969,46 @@ public class CelerityDictionary<TKey, TValue, THasher>
         }
     }
 
+    // For a caller that must find a key, then do work that can fail, and only then remove it
+    // (IndexedPriorityQueue.Remove, #729): finds the key as Remove would, changing nothing. index is the key's
+    // slot, or -1 for the out-of-band default key. Pass it to RemoveFound with no mutation in between.
+    internal bool TryFindForRemoval(TKey key, out int index, out TValue? value)
+    {
+        if (IsDefaultKey(key))
+        {
+            index = -1;
+            value = _defaultKeyValue;
+            return _hasDefaultKey;
+        }
+
+        index = ProbeForKey(key);
+        if (index < 0)
+        {
+            value = default;
+            return false;
+        }
+
+        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
+        return true;
+    }
+
+    // Removes the entry TryFindForRemoval just found, exactly as Remove would have.
+    internal void RemoveFound(int index)
+    {
+        if (index < 0)
+        {
+            _hasDefaultKey = false;
+            _defaultKeyValue = default;
+            _count--;
+            _version++;
+            return;
+        }
+
+        _version++;
+        BackwardShiftRemove(index);
+        _count--;
+    }
+
     // The hasher instance the span-lookup extension methods hand back to the probe below.
     // The field is private and the extension methods live outside the type, so they need a
     // way to reach it without the class itself carrying an ISpanHashProvider constraint —
