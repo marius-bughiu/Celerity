@@ -322,9 +322,10 @@ public class IndexedPriorityQueueThrowingHasherTests
     [Fact]
     public void RefusedGrowingEnqueue_InvalidatesALiveEnumerator()
     {
-        // A full queue grows before its element index takes the new element. When the index refuses it (here
-        // the hasher throws on its second call, inside the index's add), the queue still holds what it held,
-        // but its arrays were reallocated at a larger capacity, so a live enumerator must be invalidated.
+        // A full queue grows before its element index takes the new element. EnqueueOrUpdate looks the element
+        // up, grows, then adds it to the index; when the add fails (here the hasher throws on its second call,
+        // inside the index's add), the queue still holds what it held, but its arrays were reallocated at a
+        // larger capacity, so a live enumerator must be invalidated.
         var queue = new IndexedPriorityQueue<int, int, ArmableIntHasher>(4);
         for (int i = 0; i < 4; i++)
             queue.Enqueue(i * 6, i);
@@ -335,7 +336,7 @@ public class IndexedPriorityQueueThrowingHasherTests
         HasherCountdown.Arm(2);
         try
         {
-            Assert.Throws<ArmedHasherException>(() => queue.TryEnqueue(100, -1));
+            Assert.Throws<ArmedHasherException>(() => queue.EnqueueOrUpdate(100, -1));
         }
         finally
         {
