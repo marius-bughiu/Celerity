@@ -217,6 +217,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// </returns>
     public bool TryEnqueue(TElement element, TPriority priority)
     {
+        int handle;
         int target;
         if (_count == _elements.Length)
         {
@@ -228,15 +229,19 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
 
             target = PlanClimb(_count, priority);
             Grow();
+            handle = NextHandle();
+            _index.Add(element, handle);
         }
         else
         {
-            target = PlanClimb(_count, priority);
-        }
+            // Refuse a duplicate before any comparison, then plan; a comparer that throws makes the index
+            // forget the element again.
+            handle = NextHandle();
+            if (!_index.TryAdd(element, handle))
+                return false;
 
-        int handle = NextHandle();
-        if (!_index.TryAdd(element, handle))
-            return false;
+            target = PlanClimbOrForget(element, priority);
+        }
 
         Append(handle, element, priority, target);
         return true;
@@ -552,7 +557,9 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     //
     // The comparer is called only by the Plan* methods, which write nothing: every sift is planned in full
     // first and then carried out by Place, which calls neither. So a comparer that throws leaves the heap as
-    // it was too (#729). Each call plans before it tells the index to forget an element, too.
+    // it was too (#729). Each call plans before it tells the index to forget an element. TryEnqueue on a queue
+    // with room is the one call that plans after the index learns its element, so that a duplicate is refused
+    // without a comparison; if the comparer throws there, the index forgets the element again.
 
     // The handle the next new element takes: the most recently freed one, else the next never-used one.
     private int NextHandle() => _freeHandle < 0 ? _count : _freeHandle;
@@ -657,6 +664,21 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         }
 
         return new Placement(target, depth, path);
+    }
+
+    // PlanClimb for a new element the index has just accepted: if the comparer throws, the index forgets the
+    // element again, so the queue is as it was. The try lives here rather than in TryEnqueue.
+    private int PlanClimbOrForget(TElement element, TPriority priority)
+    {
+        try
+        {
+            return PlanClimb(_count, priority);
+        }
+        catch
+        {
+            _index.Remove(element);
+            throw;
+        }
     }
 
     // The slot an entry with `priority` placed at slot climbs to: the highest ancestor position it orders

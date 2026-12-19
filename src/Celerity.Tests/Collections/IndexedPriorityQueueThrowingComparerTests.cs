@@ -305,6 +305,28 @@ public class IndexedPriorityQueueThrowingComparerTests
     }
 
     [Fact]
+    public void DuplicateEnqueue_IsRefusedWithoutAComparison()
+    {
+        // A duplicate is refused before the comparer is consulted, so an armed comparer is never reached:
+        // TryEnqueue returns false and Enqueue throws ArgumentException, with room in the queue or without.
+        foreach (int capacity in new[] { 8, 4 })
+        {
+            var comparer = new ArmableComparer();
+            var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>(capacity, comparer);
+            for (int i = 0; i < 4; i++)
+                queue.Enqueue(i, i * 10);
+
+            comparer.Arm(1);
+            Assert.False(queue.TryEnqueue(2, -1));
+            Assert.Throws<ArgumentException>(() => queue.Enqueue(2, -1));
+            comparer.Disarm();
+
+            Assert.Equal(20, queue.GetPriority(2));
+            Assert.Equal(4, queue.Count);
+        }
+    }
+
+    [Fact]
     public void GrowingEnqueue_ComparerThrows_DoesNotGrow()
     {
         // The queue is full, so the enqueue would grow it; the comparer throws before the arrays are replaced,
