@@ -349,4 +349,32 @@ public class IndexedPriorityQueueThrowingHasherTests
         Assert.Equal(0, queue.Peek());
         Assert.Throws<InvalidOperationException>(() => live.MoveNext());
     }
+
+    [Fact]
+    public void FullQueue_TryEnqueue_HasherThrows_DoesNotGrow()
+    {
+        // TryEnqueue hashes the new element once, before it plans or grows, so a hasher that throws there leaves
+        // a full queue at its capacity and a live enumerator valid.
+        var queue = new IndexedPriorityQueue<int, int, ArmableIntHasher>(4);
+        for (int i = 0; i < 4; i++)
+            queue.Enqueue(i * 6, i);
+
+        var live = queue.GetEnumerator();
+        Assert.True(live.MoveNext());
+
+        HasherCountdown.Arm(1);
+        try
+        {
+            Assert.Throws<ArmedHasherException>(() => queue.TryEnqueue(100, -1));
+        }
+        finally
+        {
+            HasherCountdown.Disarm();
+        }
+
+        Assert.Equal(4, queue.Count);
+        Assert.Equal(4, queue.Capacity);
+        Assert.False(queue.Contains(100));
+        Assert.True(live.MoveNext());
+    }
 }
