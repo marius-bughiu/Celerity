@@ -11633,6 +11633,7 @@ Every member taking a range throws `ArgumentException` when `end` orders before 
 - **Adjacency is exact.** Two ranges merge only when one ends exactly where the next begins under `TComparer`. Over `int` keys, `[0, 5)` and `[5, 8)` merge but `[0, 5)` and `[6, 8)` do not, since key `5` is unmapped between them.
 - **The comparer defines everything.** `TComparer` orders the keys, decides which ranges are empty, and therefore decides what overlaps what — over a descending comparer, `[10, 0)` holds `10` down to `1`. A `null` key is legal wherever the comparer orders it. Use the two-parameter `RangeMap<TKey, TValue>` alias for the natural order.
 - **Merging needs a meaningful equality.** A reference-typed value without an `Equals` override merges only with the *same instance*, which is usually what you want for shared configuration objects and never what you want for freshly allocated ones; pass a value comparer when it is not — `new RangeMap<int, Config>(configComparer)`, or `new RangeMap<int, Config>(source, configComparer)` to seed it.
+- **A comparer that throws stays inside the range.** If `TComparer` or the value comparer throws during `Set` or `Remove`, every key outside `[start, end)` keeps its value and each key inside keeps its old value or is unmapped; the map stays canonical, and live enumerators fail fast if anything changed. A value comparer that throws changes nothing.
 
 ### Usage example
 

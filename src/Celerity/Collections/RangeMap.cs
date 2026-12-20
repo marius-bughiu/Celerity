@@ -323,6 +323,11 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
     /// An empty range (<paramref name="start"/> equal to <paramref name="end"/>) covers no key, so assigning
     /// it changes nothing. Neither does assigning a value to a range one stored range already covers with an
     /// equal value; in both cases the map, and every active enumerator, is left untouched.
+    /// <para>
+    /// If <typeparamref name="TComparer"/> or the value comparer throws, keys outside <c>[start, end)</c> keep
+    /// their values, and each key inside keeps its old value or is unmapped. A value comparer that throws
+    /// leaves the map unchanged. Active enumerators are invalidated once anything may have changed.
+    /// </para>
     /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="end"/> orders before <paramref name="start"/>.</exception>
     public void Set(TKey start, TKey end, TValue? value)
@@ -330,41 +335,102 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
         if (IsEmptyRange(start, end))
             return;
 
+        // Plan first: every key comparison and every call to the value comparer that decides the edit happens
+        // before the first write, so a comparer that throws here leaves the map untouched.
+        bool haveFirst = _segments.TryGetUpperBound(start, out KeyValuePair<TKey, Segment> first);
+        bool firstStraddlesStart = haveFirst && _comparer.Compare(first.Value.Start, start) < 0;
+        int firstEndOrder = haveFirst ? _comparer.Compare(first.Key, end) : -1;
+
         // The only no-op a non-empty assignment can be: in canonical form, a range already mapped to an equal
         // value throughout is necessarily a single stored range, since two adjacent equal ones would have been
-        // merged.
-        if (_segments.TryGetUpperBound(start, out KeyValuePair<TKey, Segment> covering)
-            && _comparer.Compare(covering.Value.Start, start) <= 0
-            && _comparer.Compare(covering.Key, end) >= 0
-            && _valueComparer.Equals(covering.Value.Value, value))
+        // merged. It is the first range ending after start, starting at or before start and ending at or after
+        // end.
+        bool firstCovers = haveFirst
+            && firstEndOrder >= 0
+            && (firstStraddlesStart || _comparer.Compare(first.Value.Start, start) == 0);
+        if (firstCovers && _valueComparer.Equals(first.Value.Value, value))
+            return;
+
+        if (firstStraddlesStart && firstEndOrder > 0)
         {
+            // One stored range runs past both edges: split it around the assignment, then fill the hole.
+            _version++;
+            SplitAround(first.Key, first.Value, start, end);
+            _segments.Add(end, new Segment(start, value));
             return;
         }
 
-        ClearRange(start, end);
-
-        // Merge left with a range ending exactly at start — it is keyed by start — when its value is equal.
-        TKey mergedStart = start;
-        if (_segments.TryGetValue(start, out Segment left) && _valueComparer.Equals(left.Value, value))
+        // The left neighbour X: the range straddling start, or else the one ending exactly at start (keyed by
+        // start). Either merges with the assignment when its value is equal.
+        bool haveLeft = firstStraddlesStart;
+        KeyValuePair<TKey, Segment> left = first;
+        if (!haveLeft && _segments.TryGetValue(start, out Segment adjacentLeft))
         {
-            _segments.Remove(start);
-            mergedStart = left.Start;
+            haveLeft = true;
+            left = new KeyValuePair<TKey, Segment>(start, adjacentLeft);
         }
 
-        // Merge right with the range beginning exactly at end. Its key is its own end, which the merged range
-        // shares, so the merge is an in-place overwrite rather than a remove and an insert.
-        if (_segments.TryGetUpperBound(end, out KeyValuePair<TKey, Segment> right)
-            && _comparer.Compare(right.Value.Start, end) == 0
-            && _valueComparer.Equals(right.Value.Value, value))
-        {
-            _segments[right.Key] = new Segment(mergedStart, value);
-        }
-        else
-        {
-            _segments.Add(end, new Segment(mergedStart, value));
-        }
+        // The right neighbour Y: the first range ending after end, when it starts at or before end — straddling
+        // end, or beginning exactly there. Ranges keyed after end are untouched by the clearing below.
+        KeyValuePair<TKey, Segment> right = first;
+        bool haveRight = haveFirst
+            && (firstEndOrder > 0 || _segments.TryGetUpperBound(end, out right))
+            && _comparer.Compare(right.Value.Start, end) <= 0;
 
+        bool mergeLeft = haveLeft && _valueComparer.Equals(left.Value.Value, value);
+        bool mergeRight = haveRight && _valueComparer.Equals(right.Value.Value, value);
+
+        // Apply. Each removal below is all-or-nothing on its own, and the writes after it change keys and
+        // values in place, so a throw part-way can only leave keys inside [start, end) unmapped.
         _version++;
+        if (haveFirst && firstEndOrder <= 0)
+            RemoveInside(firstStraddlesStart ? first.Key : start, end);
+
+        if (mergeLeft && mergeRight)
+        {
+            // Both neighbours carry the value: the right one grows to cover the left one, which goes. The
+            // removal searches before it changes anything, so a throw there can be undone exactly.
+            BTreeDictionary<TKey, Segment, TComparer>.EntryRef y = _segments.GetEntryRef(right.Key);
+            Segment oldRight = y.Value;
+            y.Value = new Segment(left.Value.Start, value);
+            try
+            {
+                _segments.RemovePresent(left.Key);
+            }
+            catch
+            {
+                y.Value = oldRight;
+                throw;
+            }
+
+            return;
+        }
+
+        // Look both neighbours up before writing to either: the references stay valid until the tree changes
+        // shape, and nothing below changes its shape until the final Add.
+        BTreeDictionary<TKey, Segment, TComparer>.EntryRef x = haveLeft ? _segments.GetEntryRef(left.Key) : default;
+        BTreeDictionary<TKey, Segment, TComparer>.EntryRef r = haveRight ? _segments.GetEntryRef(right.Key) : default;
+
+        if (mergeLeft)
+        {
+            // Nothing is keyed in (left.Key, end] any more, so moving the left range's key to end keeps the
+            // order. It takes the new value: a merged range carries the value most recently stored in it.
+            x.Key = end;
+            x.Value = new Segment(left.Value.Start, value);
+        }
+        else if (haveLeft)
+        {
+            x.Key = start;
+        }
+
+        // Merging both ways returned above, so a right merge here starts at start.
+        if (mergeRight)
+            r.Value = new Segment(start, value);
+        else if (haveRight)
+            r.Value = new Segment(end, right.Value.Value);
+
+        if (!mergeLeft && !mergeRight)
+            _segments.Add(end, new Segment(start, value));
     }
 
     /// <summary>
@@ -378,13 +444,50 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
     /// <c>true</c> if any key in the range was mapped; <c>false</c> if the range held nothing, in which case
     /// the map and every active enumerator are left untouched.
     /// </returns>
+    /// <remarks>
+    /// If <typeparamref name="TComparer"/> throws, keys outside <c>[start, end)</c> keep their values, and
+    /// each key inside keeps its value or is unmapped. Active enumerators are invalidated once anything may
+    /// have changed.
+    /// </remarks>
     /// <exception cref="ArgumentException"><paramref name="end"/> orders before <paramref name="start"/>.</exception>
     public bool Remove(TKey start, TKey end)
     {
-        if (IsEmptyRange(start, end) || !ClearRange(start, end))
+        if (IsEmptyRange(start, end)
+            || !_segments.TryGetUpperBound(start, out KeyValuePair<TKey, Segment> first)
+            || _comparer.Compare(first.Value.Start, end) >= 0)
+        {
             return false;
+        }
+
+        bool firstStraddlesStart = _comparer.Compare(first.Value.Start, start) < 0;
+        int firstEndOrder = _comparer.Compare(first.Key, end);
+
+        if (firstStraddlesStart && firstEndOrder > 0)
+        {
+            _version++;
+            SplitAround(first.Key, first.Value, start, end);
+            return true;
+        }
+
+        KeyValuePair<TKey, Segment> right = first;
+        bool trimRight = firstEndOrder > 0
+            || (_segments.TryGetUpperBound(end, out right) && _comparer.Compare(right.Value.Start, end) < 0);
 
         _version++;
+        if (firstEndOrder <= 0)
+            RemoveInside(firstStraddlesStart ? first.Key : start, end);
+
+        BTreeDictionary<TKey, Segment, TComparer>.EntryRef x =
+            firstStraddlesStart ? _segments.GetEntryRef(first.Key) : default;
+        BTreeDictionary<TKey, Segment, TComparer>.EntryRef r = trimRight ? _segments.GetEntryRef(right.Key) : default;
+
+        // A range straddling start ends there now; nothing is keyed in [start, its old end), so the order holds.
+        if (firstStraddlesStart)
+            x.Key = start;
+
+        if (trimRight)
+            r.Value = new Segment(end, right.Value.Value);
+
         return true;
     }
 
@@ -465,47 +568,34 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
     private static void ThrowEndBeforeStart() =>
         throw new ArgumentException("end must not order before start.", "end");
 
-    // Unmaps the non-empty range [start, end), splitting a straddler at either edge, and reports whether
-    // anything was mapped there. Does not bump the version: Set calls it as one step of a larger write.
-    private bool ClearRange(TKey start, TKey end)
+    // Removes every stored range lying wholly inside [after, end] whose key orders after `after`: the ranges a
+    // write to [start, end) overwrites outright, once the range straddling start (if any) is stepped over.
+    // Each removal is all-or-nothing, so a comparer that throws part-way leaves only some of them removed.
+    private void RemoveInside(TKey after, TKey end)
     {
-        bool changed = false;
-
-        // Each pass takes the first range ending after start. Removing it (or trimming it to end at start)
-        // makes the next overlapping range the first one again, so the loop never needs a cursor that a
-        // structural edit could invalidate.
-        while (_segments.TryGetUpperBound(start, out KeyValuePair<TKey, Segment> entry))
+        while (_segments.TryGetUpperBound(after, out KeyValuePair<TKey, Segment> next)
+            && _comparer.Compare(next.Key, end) <= 0)
         {
-            TKey segmentEnd = entry.Key;
-            Segment segment = entry.Value;
-            if (_comparer.Compare(segment.Start, end) >= 0)
-                break;
-
-            changed = true;
-            bool keepsLeft = _comparer.Compare(segment.Start, start) < 0;
-            int endOrder = _comparer.Compare(segmentEnd, end);
-
-            if (endOrder > 0)
-            {
-                // It runs past end, so its key survives and only its start moves up to end. Nothing later can
-                // overlap.
-                _segments[segmentEnd] = new Segment(end, segment.Value);
-                if (keepsLeft)
-                    _segments.Add(start, new Segment(segment.Start, segment.Value));
-
-                break;
-            }
-
-            _segments.Remove(segmentEnd);
-            if (keepsLeft)
-                _segments.Add(start, new Segment(segment.Start, segment.Value));
-
-            // Ending exactly at end, it was the last range the window could reach.
-            if (endOrder == 0)
-                break;
+            _segments.Remove(next.Key);
         }
+    }
 
-        return changed;
+    // Cuts [start, end) out of the stored range keyed `key`, which runs past both edges, leaving its parts
+    // before start and after end. The range is re-keyed to start in place — no key orders between them — and
+    // its tail is added back; if that Add throws, which it does before changing the tree, the re-key is undone.
+    private void SplitAround(TKey key, Segment segment, TKey start, TKey end)
+    {
+        BTreeDictionary<TKey, Segment, TComparer>.EntryRef slot = _segments.GetEntryRef(key);
+        slot.Key = start;
+        try
+        {
+            _segments.Add(key, new Segment(end, segment.Value));
+        }
+        catch
+        {
+            slot.Key = key;
+            throw;
+        }
     }
 
     /// <summary>

@@ -593,6 +593,83 @@ public class BTreeDictionary<TKey, TValue, TComparer>
         return Remove(item.Key);
     }
 
+    // ---- in-place access for RangeMap ---------------------------------------------------------------
+
+    // References to one entry's key and value slots. They stay valid only until the next structural change
+    // (an insert or a removal), which can move entries between nodes.
+    internal ref struct EntryRef
+    {
+        internal ref TKey Key;
+        internal ref TValue? Value;
+
+        internal EntryRef(ref TKey key, ref TValue? value)
+        {
+            Key = ref key;
+            Value = ref value;
+        }
+    }
+
+    // Finds `key`, which the caller guarantees is present, and returns references to its slots. RangeMap uses
+    // them to rewrite an entry without a second search, so a comparer that throws can only throw here, before
+    // anything is written. Writing a new key through the reference is the caller's promise that the key still
+    // orders strictly between its neighbours.
+    internal EntryRef GetEntryRef(TKey key)
+    {
+        Node node = _root!;
+        while (true)
+        {
+            int index = Find(node, key, out bool found);
+            if (found)
+                return new EntryRef(ref node.Keys[index], ref node.Values[index]);
+
+            node = node.Children![index]!;
+        }
+    }
+
+    // Removes `key`, which the caller guarantees is present, in two passes. The first finds it and records the
+    // child index taken at each level; the second walks that path, tops each child up as RemoveFrom does, and
+    // corrects the recorded indices for what each Fill moved. Only the first pass calls the comparer, so a
+    // comparer that throws leaves the tree, and any EntryRef into it, exactly as it was.
+    internal void RemovePresent(TKey key)
+    {
+        IndexBuffer path = default;
+        Node node = _root!;
+        int depth = 0;
+        while (true)
+        {
+            int index = Find(node, key, out bool found);
+            path[depth] = index;
+            if (found)
+                break;
+
+            node = node.Children![index]!;
+            depth++;
+        }
+
+        node = _root!;
+        for (int level = 0; level < depth; level++)
+        {
+            int index = path[level];
+            if (node.Children![index]!.Count == MinKeys)
+            {
+                index = Fill(node, index, out int shift);
+                path[level + 1] += shift;
+            }
+
+            node = node.Children![index]!;
+        }
+
+        RemoveAt(node, path[depth]);
+
+        // Only the root can empty, and only by a merge of its two children, either on the way down or in the
+        // final removal; either way that merged child, which holds more than one key, becomes the root.
+        if (_root!.Count == 0)
+            _root = _root.Children![0];
+
+        _count--;
+        _version++;
+    }
+
     // ---- internals ---------------------------------------------------------------------------------
 
     // Binary search for `key` among a node's Count keys. Returns the index of the match when `found`, and
@@ -812,7 +889,7 @@ public class BTreeDictionary<TKey, TValue, TComparer>
                 knownPresent = true;
             }
 
-            Fill(node, index);
+            Fill(node, index, out _);
 
             // The comparer still runs on the way down, and a comparer that throws would leave this rebalance in
             // place. Invalidate live enumerators now rather than after the removal completes, and drop an
@@ -888,7 +965,7 @@ public class BTreeDictionary<TKey, TValue, TComparer>
             // Fill borrows from the left sibling or merges into it; either way the rightmost child afterwards
             // sits at Children[node.Count].
             if (node.Children![node.Count]!.Count == MinKeys)
-                Fill(node, node.Count);
+                Fill(node, node.Count, out _);
 
             node = node.Children![node.Count]!;
         }
@@ -909,7 +986,7 @@ public class BTreeDictionary<TKey, TValue, TComparer>
         while (!node.IsLeaf)
         {
             if (node.Children![0]!.Count == MinKeys)
-                Fill(node, 0);
+                Fill(node, 0, out _);
 
             node = node.Children![0]!;
         }
@@ -920,17 +997,34 @@ public class BTreeDictionary<TKey, TValue, TComparer>
         return min;
     }
 
-    // Grows Children[index] past MinKeys by borrowing one key from a sibling, or by merging with one.
-    private static void Fill(Node node, int index)
+    // Grows Children[index] past MinKeys by borrowing one key from a sibling, or by merging with one. Returns
+    // the index of the child that now holds the old child's keys, and reports in `shift` how far those keys
+    // (and, in an internal child, its children) moved right within it: one after a borrow from the left, the
+    // left sibling's old count plus the separator after a merge into the left sibling, and zero otherwise.
+    private static int Fill(Node node, int index, out int shift)
     {
+        shift = 0;
         if (index > 0 && node.Children![index - 1]!.Count > MinKeys)
+        {
             BorrowFromPrevious(node, index);
+            shift = 1;
+        }
         else if (index < node.Count && node.Children![index + 1]!.Count > MinKeys)
+        {
             BorrowFromNext(node, index);
+        }
         else if (index < node.Count)
+        {
             Merge(node, index);
+        }
         else
+        {
+            shift = node.Children![index - 1]!.Count + 1;
             Merge(node, index - 1);
+            index--;
+        }
+
+        return index;
     }
 
     // Rotates right: the parent's separator drops into the child's front, and the left sibling's last key
