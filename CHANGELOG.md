@@ -4,6 +4,8 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-20
+
 ### Added
 
 - **`IpPrefixTable<TValue>`** maps IP prefixes (`IPNetwork`, IPv4 and IPv6 in one table) to values and answers longest-prefix match: the value of the most specific prefix covering an address, for routing tables, GeoIP lookup and allow/block lists with exceptions. .NET tests one prefix at a time with `IPNetwork.Contains`. On an Apple M4, in a 100,000-prefix BGP-like table, it looked up IPv4 addresses 6.7x and IPv6 7.0x faster than one `Dictionary` per prefix length, though with one to three distinct lengths the dictionaries can be faster. It is build-once, and at that size takes 1.16–1.19x the pre-sized dictionaries' memory when prefixes cluster, ~2x scattered and up to 9.8x for host routes. Closes #701.
@@ -972,7 +974,8 @@ First successful 1.1.x publish. Tags `v1.1.0` and `v1.1.1` exist on the reposito
 
 Initial public versions, including `CelerityDictionary<TKey, TValue, THasher>`, `IntDictionary<TValue>`, the `Int32WangNaiveHasher`, `Int64Murmur3Hasher`, and `StringFnV1AHasher` hash providers, and the BenchmarkDotNet benchmark suite comparing `CelerityDictionary` against the BCL `Dictionary<int, int>`. See the git history under tags `v0.1.*` for specifics.
 
-[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.4.0
 [4.3.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.3.0
 [4.2.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.2.0
 [4.1.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.1.0
