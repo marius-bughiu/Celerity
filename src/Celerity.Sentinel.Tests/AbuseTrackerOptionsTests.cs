@@ -119,6 +119,22 @@ public class AbuseTrackerOptionsTests
         AssertRejected(new AbuseTrackerOptions { OffenderCapacity = capacity }, nameof(AbuseTrackerOptions.OffenderCapacity));
 
     [Theory]
+    [InlineData(805_306_369)]
+    [InlineData(int.MaxValue)]
+    public void Constructor_ShouldThrowArgumentOutOfRange_WhenOffenderCapacityIsAboveTheSketchMaximum(int capacity) =>
+        // Regression for #733: TopKSketch rejects these before allocating, but under its own name `capacity`.
+        AssertRejected(new AbuseTrackerOptions { OffenderCapacity = capacity }, nameof(AbuseTrackerOptions.OffenderCapacity));
+
+    [Fact]
+    public void OffenderCapacityCeiling_ShouldMatchTheTopKSketchCeiling()
+    {
+        // The tracker restates TopKSketch's private ceiling. Its first rejected value must be one the sketch
+        // rejects too (checked here without allocating), or the tracker would refuse a capacity the sketch takes.
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => new TopKSketch<string, StringXxHash3Hasher>(805_306_369));
+        Assert.Equal("capacity", ex.ParamName);
+    }
+
+    [Theory]
     [InlineData(HyperLogLog<string, StringXxHash3Hasher>.MinPrecision - 1)]
     [InlineData(HyperLogLog<string, StringXxHash3Hasher>.MaxPrecision + 1)]
     [InlineData(0)]
