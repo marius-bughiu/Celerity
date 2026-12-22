@@ -472,7 +472,8 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
             // No handle is free, so the queued elements hold exactly the handles 0.._count-1 and every array
             // can be cut to _count as it stands. The index trims first: it rehashes, if it needs to at all,
             // into a table it builds off to the side, so a hasher that throws there leaves the queue as it was.
-            // It trims even if the arrays fit, since an enqueue that the comparer refused may have grown it.
+            // It trims even if the arrays fit: a small queue has a larger index than it needs from the start, and
+            // an enqueue that the comparer refused may have grown it.
             _index.TrimExcess();
             if (version != _version)
                 ThrowModified();
@@ -593,7 +594,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     private void UpdateAt(int slot, TPriority priority)
     {
         int target = Plan(slot, priority, _count);
-        Place(slot, target, _elements[slot], priority, _handles[slot]);
+        if (target == slot)
+            _priorities[slot] = priority;
+        else
+            Place(slot, target, _elements[slot], priority, _handles[slot]);
+
         _version++;
     }
 

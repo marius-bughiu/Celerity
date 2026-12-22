@@ -444,21 +444,28 @@ public class IndexedPriorityQueueMeddlingElementTests
     [InlineData(20)]
     public void Dequeue_StillReturnsTheRoot_WhenItsHashChangedWhileItWasQueued(int count)
     {
-        // The index can no longer find it. That must not make the queue give up on it, nor drop another entry instead.
+        // The index can no longer find it. That must not make the queue give up on it, nor drop another entry instead,
+        // such as the one with handle 0, which goes to the first element enqueued.
         var queue = new IndexedPriorityQueue<ElementWithSettableHash?, int, DefaultHasher<ElementWithSettableHash?>>();
         var elements = new ElementWithSettableHash[count];
+        queue.Enqueue(null, count);
         for (int i = 0; i < count; i++)
         {
             elements[i] = new ElementWithSettableHash { Hash = i + 1 };
             queue.Enqueue(elements[i], i);
         }
 
-        queue.Enqueue(null, count);
         elements[0].Hash = 1000;
 
         Assert.Same(elements[0], queue.Dequeue());
         Assert.Equal(count, queue.Count);
+
+        // The next element takes over the handle that this freed, and must not share it.
+        var next = new ElementWithSettableHash { Hash = 500 };
+        queue.Enqueue(next, -1);
+        Assert.Equal(-1, queue.GetPriority(next));
         Assert.Equal(count, queue.GetPriority(null));
+        Assert.Same(next, queue.Dequeue());
         for (int i = 1; i < count; i++)
         {
             Assert.Equal(i, queue.GetPriority(elements[i]));

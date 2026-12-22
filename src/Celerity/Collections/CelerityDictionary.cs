@@ -17,6 +17,10 @@ namespace Celerity.Collections;
 /// The hasher used to compute key hashes. Must be a value type implementing
 /// <see cref="IHashProvider{T}"/> so the JIT can devirtualize and inline it.
 /// </typeparam>
+/// <remarks>
+/// Neither the hasher nor a key's <c>Equals</c> may add or remove entries of the dictionary that is calling it. A call
+/// that resizes the table throws <see cref="InvalidOperationException"/> if one does so meanwhile.
+/// </remarks>
 public class CelerityDictionary<TKey, TValue, THasher>
     : IDictionary<TKey, TValue?>, IReadOnlyDictionary<TKey, TValue?>
     where THasher : struct, IHashProvider<TKey>

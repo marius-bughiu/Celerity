@@ -34,6 +34,8 @@ public class CelerityDictionary<TKey, TValue, THasher>
 
 The `where THasher : struct, IHashProvider<TKey>` constraint lets the JIT devirtualize and inline the `Hash()` call. This is a deliberate design choice; passing hash providers as interfaces or classes would add a virtual-dispatch cost on every probe.
 
+Neither the hasher nor a key's `Equals` may add or remove entries of the dictionary that is calling it. A call that resizes the table throws `InvalidOperationException` if one does so meanwhile.
+
 ### Constructors
 
 ```csharp

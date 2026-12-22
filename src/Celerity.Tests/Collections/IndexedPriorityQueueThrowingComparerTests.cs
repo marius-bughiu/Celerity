@@ -450,18 +450,22 @@ public class IndexedPriorityQueueThrowingComparerTests
         }
     }
 
-    [Fact]
-    public void ComparerThatModifiesTheQueue_MakesTheCallThrow_AndLeavesOnlyItsOwnChange()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(737)]
+    public void ComparerThatModifiesTheQueue_MakesTheCallThrow_AndLeavesOnlyItsOwnChange(int seed)
     {
         // An index entry found before the comparer ran may lie outside the index's arrays once the comparer has
         // trimmed the queue, so using it would write into other memory.
         var comparer = new MeddlingComparer();
         var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>(comparer);
         var twin = new IndexedPriorityQueue<int, int, Int32WangHasher>();
-        var random = new Random(737);
+        var random = new Random(seed);
         int refused = 0, unaffected = 0;
 
-        for (int step = 0; step < 20_000; step++)
+        for (int step = 0; step < 10_000; step++)
         {
             // Clearing keeps the queue small, so refill it now and then.
             if (queue.Count < 3)
@@ -479,7 +483,13 @@ public class IndexedPriorityQueueThrowingComparerTests
             int at = random.Next(1, 6);
             string context = $"step {step}: {what}, whose comparer call {at} did {meddling}";
 
-            comparer.Arm(at, () => meddle(queue));
+            // Trimming a queue whose arrays are full can shrink its index, which no enumerator shows. The call may notice.
+            bool mayTrimOnlyTheIndex = false;
+            comparer.Arm(at, () =>
+            {
+                mayTrimOnlyTheIndex = meddling == "TrimExcess()" && queue.Count == queue.Capacity;
+                meddle(queue);
+            });
             bool threw = false;
             try
             {
@@ -505,7 +515,7 @@ public class IndexedPriorityQueueThrowingComparerTests
                 }
             }
 
-            Assert.True(threw == changed, $"{context}: {(threw ? "threw" : "completed")}");
+            Assert.True(threw ? changed || mayTrimOnlyTheIndex : !changed, $"{context}: {(threw ? "threw" : "completed")}");
             if (threw)
             {
                 refused++;
@@ -519,7 +529,33 @@ public class IndexedPriorityQueueThrowingComparerTests
             AssertSameAsTwin(queue, twin, context);
         }
 
-        Assert.True(refused > 2000 && unaffected > 2000, $"{refused} calls refused, {unaffected} unaffected");
+        Assert.True(refused > 1000 && unaffected > 1000, $"{refused} calls refused, {unaffected} unaffected");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ComparerThatTrimsOnlyTheIndex_MakesAnEnqueueThrow(bool orUpdate)
+    {
+        // Four elements fill a new queue's arrays, so the trim changes nothing but the index, from 16 slots to 8. The
+        // entry the enqueue found before may lie in the half that is gone.
+        for (int element = 5; element < 100; element++)
+        {
+            var comparer = new MeddlingComparer();
+            var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>(comparer);
+            for (int i = 1; i <= 4; i++)
+                queue.Enqueue(i, i * 10);
+
+            comparer.Arm(1, queue.TrimExcess);
+            Assert.Throws<InvalidOperationException>(
+                () => orUpdate ? queue.EnqueueOrUpdate(element, 5) : queue.TryEnqueue(element, 5));
+
+            Assert.False(queue.Contains(element));
+            Assert.True(queue.TryEnqueue(element, 5));
+            Assert.Equal(element, queue.Dequeue());
+            for (int i = 1; i <= 4; i++)
+                Assert.Equal(i, queue.Dequeue());
+        }
     }
 
     private sealed record Rank(int Value);
@@ -643,6 +679,9 @@ public class IndexedPriorityQueueThrowingComparerTests
                 }
                 catch (InvalidOperationException)
                 {
+                    // An enqueue that needs a larger index has grown it before the comparer runs, so the comparer's own
+                    // enqueue finds room.
+                    Assert.True(remove);
                     refused++;
                 }
 
