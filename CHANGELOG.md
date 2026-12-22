@@ -7,6 +7,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 ### Fixed
 
 - `AbuseTracker` and `StripedAbuseTracker`: an `Observe` whose hasher or key comparison throws no longer leaves the key counted in some of the tracker's sketches and missing from the others. `Observe` also hashes each key once instead of up to six times, and no longer allocates for string keys. Closes #734.
+- `AbuseTracker` and `StripedAbuseTracker`: an `OffenderCapacity` above 805,306,368 now throws with `ParamName` `options` and a message naming `OffenderCapacity`, like every other out-of-range option, instead of under the inner sketch's `capacity`. Closes #733.
 
 ## [4.4.0] - 2026-12-20
 

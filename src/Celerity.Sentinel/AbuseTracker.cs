@@ -69,6 +69,10 @@ public class AbuseTracker<TKey, THasher>
     // 2^-54: the largest RateConfidence for which the Count-Min delta, 1 - RateConfidence, rounds to exactly 1.
     private const double MinRateConfidence = 5.5511151231257827E-17;
 
+    // TopKSketch's capacity ceiling, three quarters of 2^30 (its own constant is private to Celerity.Collections).
+    // Checked here so an OffenderCapacity above it is reported against `options`, not the sketch's `capacity` (#733).
+    private const int MaxOffenderCapacity = (1 << 30) / 4 * 3;
+
     /// <summary>
     /// Initializes a new <see cref="AbuseTracker{TKey, THasher}"/> with the specified options.
     /// </summary>
@@ -79,8 +83,9 @@ public class AbuseTracker<TKey, THasher>
     /// An option is out of range. The exception's <see cref="ArgumentException.ParamName"/> is <c>options</c> and
     /// its message names the option. The rejected values are: <see cref="AbuseTrackerOptions.RateEpsilon"/> outside
     /// <c>(0, 1)</c>; <see cref="AbuseTrackerOptions.RateConfidence"/> outside <c>(0, 1)</c> or at most
-    /// <c>2^-54</c> (about <c>5.55e-17</c>), where <c>1 − RateConfidence</c> rounds to 1; a non-positive
-    /// <see cref="AbuseTrackerOptions.OffenderCapacity"/>; a
+    /// <c>2^-54</c> (about <c>5.55e-17</c>), where <c>1 − RateConfidence</c> rounds to 1; an
+    /// <see cref="AbuseTrackerOptions.OffenderCapacity"/> below 1 or above 805,306,368 (the offender sketch's
+    /// maximum); a
     /// <see cref="AbuseTrackerOptions.DistinctPrecision"/> outside the supported range; a non-positive
     /// <see cref="AbuseTrackerOptions.ExpectedDistinctKeys"/> or a
     /// <see cref="AbuseTrackerOptions.FirstSeenFalsePositiveRate"/> outside <c>(0, 1)</c> while
@@ -159,6 +164,10 @@ public class AbuseTracker<TKey, THasher>
 
         if (options.OffenderCapacity < 1)
             throw new ArgumentOutOfRangeException(nameof(options), options.OffenderCapacity, "OffenderCapacity must be at least 1.");
+
+        if (options.OffenderCapacity > MaxOffenderCapacity)
+            throw new ArgumentOutOfRangeException(nameof(options), options.OffenderCapacity,
+                $"OffenderCapacity must be at most {MaxOffenderCapacity}, the offender sketch's maximum.");
 
         if (options.DistinctPrecision < HyperLogLog<TKey, THasher>.MinPrecision || options.DistinctPrecision > HyperLogLog<TKey, THasher>.MaxPrecision)
             throw new ArgumentOutOfRangeException(nameof(options), options.DistinctPrecision,
