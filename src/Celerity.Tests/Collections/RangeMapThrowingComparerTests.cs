@@ -10,10 +10,14 @@ namespace Celerity.Tests.Collections;
 /// <para>
 /// Both writes are several tree operations, and they used to remove a range lying outside the request (a left
 /// neighbour about to merge, or the part of a straddler left of <c>start</c>) before an operation that could
-/// still throw. Each test below counts the comparer calls an operation makes and then replays it once per
-/// call, throwing at that call. After each throw the map must be in canonical form, every key outside the
-/// range must keep its value, every key inside must keep its value or be unmapped, a throwing value comparer
-/// must change nothing, and an enumerator must notice any change. The map must then go on working.
+/// still throw. <see cref="AssertEveryThrowIsContained"/> counts the comparer calls an operation makes and then
+/// replays it once per call, throwing at that call. After each throw the map must be in canonical form, every key
+/// outside the range must keep its value, every key inside must keep its value or be unmapped, a throwing value
+/// comparer must change nothing, and an enumerator must notice any change. The map must then go on working.
+/// </para>
+/// <para>
+/// The other tests pin the outcome of the writes the fix reordered: which value a merge keeps, which bounds a write
+/// may touch, and the removals that shrink a deep tree.
 /// </para>
 /// </summary>
 public class RangeMapThrowingComparerTests
@@ -70,6 +74,11 @@ public class RangeMapThrowingComparerTests
         }
 
         public int GetHashCode(string obj) => obj.GetHashCode(StringComparison.Ordinal);
+    }
+
+    private readonly struct IgnoreCaseComparer : IComparer<string>
+    {
+        public int Compare(string? x, string? y) => string.Compare(x, y, StringComparison.OrdinalIgnoreCase);
     }
 
     private readonly record struct Op(bool IsSet, int Start, int End, string? Value);
@@ -131,6 +140,19 @@ public class RangeMapThrowingComparerTests
     }
 
     [Fact]
+    public void MergingBothNeighbours_InATwoLevelTree_EveryThrowIsContained()
+    {
+        // 33 alternating ranges make a two-level tree whose leaves sit at the minimum once the middle range is
+        // removed, so removing the merged neighbour has to rebalance before it reaches the key.
+        var build = new List<Op>();
+        for (int i = 0; i < 33; i++)
+            build.Add(new Op(true, i * 2, (i * 2) + 2, (i & 1) == 0 ? "A" : "B"));
+
+        for (int i = 1; i < 32; i++)
+            AssertEveryThrowIsContained(build, new Op(true, i * 2, (i * 2) + 2, (i & 1) == 0 ? "B" : "A"), domain: 66);
+    }
+
+    [Fact]
     public void RandomWrites_EveryThrowIsContained()
     {
         var random = new Random(20261220);
@@ -146,6 +168,55 @@ public class RangeMapThrowingComparerTests
 
             AssertEveryThrowIsContained(build, RandomOp(random, values, Domain), Domain);
         }
+    }
+
+    [Theory]
+    [InlineData(32)]
+    [InlineData(700)]
+    public void FillingTheGapsBetweenEqualRanges_MergesDownToOne(int ranges)
+    {
+        // Every fill merges both neighbours and has nothing to clear, so the two-pass removal alone shrinks the tree,
+        // through each level it has to lose.
+        var map = new RangeMap<int, string>();
+        for (int i = 0; i < ranges; i++)
+            map.Set(i * 4, (i * 4) + 2, "a");
+
+        var random = new Random(730);
+        int left = ranges;
+        foreach (int i in Enumerable.Range(0, ranges - 1).OrderBy(_ => random.Next()))
+        {
+            map.Set((i * 4) + 2, (i * 4) + 4, "a");
+            Assert.Equal(--left, map.Count);
+        }
+
+        Assert.Equal(new Interval<int, string>(0, ((ranges - 1) * 4) + 2, "a"), Assert.Single(map));
+    }
+
+    [Fact]
+    public void Set_LeavesTheBoundsOfATouchingRangeAlone()
+    {
+        // "M" and "T" order equal to the stored "m" and "t". Neither neighbour overlaps the write or merges with it, so
+        // neither may change, down to the key instance it holds.
+        var map = new RangeMap<string, int, IgnoreCaseComparer>();
+        map.Set("a", "m", 1);
+        map.Set("t", "z", 2);
+        map.Set("M", "T", 3);
+
+        Assert.Equal(
+            new[] { new Interval<string, int>("a", "m", 1), new("M", "T", 3), new("t", "z", 2) }, map.ToArray());
+    }
+
+    [Fact]
+    public void Set_ThatMergesOneNeighbour_StoresTheNewValue()
+    {
+        // The documented rule: a merged range carries the value most recently stored in it.
+        var map = new RangeMap<int, string>(StringComparer.OrdinalIgnoreCase);
+        map.Set(10, 20, "a");
+        map.Set(5, 10, "A");
+        Assert.Equal(new Interval<int, string>(5, 20, "A"), Assert.Single(map));
+
+        map.Set(20, 25, "a");
+        Assert.Equal(new Interval<int, string>(5, 25, "a"), Assert.Single(map));
     }
 
     [Fact]

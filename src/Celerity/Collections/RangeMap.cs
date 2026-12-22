@@ -125,8 +125,8 @@ public sealed class RangeMap<TKey, TValue> : RangeMap<TKey, TValue, DefaultCompa
 /// </para>
 /// <para>
 /// A <c>null</c> key is legal wherever <typeparamref name="TComparer"/> orders it, as in
-/// <see cref="BTreeDictionary{TKey, TValue, TComparer}"/>. This type is not thread-safe; concurrent callers
-/// must synchronize externally.
+/// <see cref="BTreeDictionary{TKey, TValue, TComparer}"/>. Neither the key comparer nor the value comparer may
+/// modify the map it serves. This type is not thread-safe; concurrent callers must synchronize externally.
 /// </para>
 /// </remarks>
 public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TKey, TValue>>
@@ -152,8 +152,9 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
     // put a copy on every comparison. Matches BTreeDictionary's comparer field.
     private TComparer _comparer;
 
-    // Bumped by every write that changes what the map holds, and by nothing else. The tree has a version of
-    // its own, but checking this one first is what lets an enumerator report the map, not its storage.
+    // Bumped by every write that changes what the map holds, and by one that a comparer cuts short once it has started
+    // to apply, whether or not it had changed anything yet. The tree has a version of its own, but checking this one
+    // first is what lets an enumerator report the map, not its storage.
     private int _version;
 
     /// <summary>Initializes a new, empty map ordered by <c>default(TComparer)</c>.</summary>
@@ -373,9 +374,10 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
         // The right neighbour Y: the first range ending after end, when it starts at or before end — straddling
         // end, or beginning exactly there. Ranges keyed after end are untouched by the clearing below.
         KeyValuePair<TKey, Segment> right = first;
-        bool haveRight = haveFirst
-            && (firstEndOrder > 0 || _segments.TryGetUpperBound(end, out right))
-            && _comparer.Compare(right.Value.Start, end) <= 0;
+        int rightStartOrder = haveFirst && (firstEndOrder > 0 || _segments.TryGetUpperBound(end, out right))
+            ? _comparer.Compare(right.Value.Start, end)
+            : 1;
+        bool haveRight = rightStartOrder <= 0;
 
         bool mergeLeft = haveLeft && _valueComparer.Equals(left.Value.Value, value);
         bool mergeRight = haveRight && _valueComparer.Equals(right.Value.Value, value);
@@ -384,7 +386,7 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
         // values in place, so a throw part-way can only leave keys inside [start, end) unmapped.
         _version++;
         if (haveFirst && firstEndOrder <= 0)
-            RemoveInside(firstStraddlesStart ? first.Key : start, end);
+            RemoveInside(first.Key, firstStraddlesStart, firstEndOrder, start, end);
 
         if (mergeLeft && mergeRight)
         {
@@ -408,8 +410,11 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
 
         // Look both neighbours up before writing to either: the references stay valid until the tree changes
         // shape, and nothing below changes its shape until the final Add.
-        BTreeDictionary<TKey, Segment, TComparer>.EntryRef x = haveLeft ? _segments.GetEntryRef(left.Key) : default;
-        BTreeDictionary<TKey, Segment, TComparer>.EntryRef r = haveRight ? _segments.GetEntryRef(right.Key) : default;
+        // A neighbour that only touches the assignment and does not merge with it is outside it: leave it alone.
+        BTreeDictionary<TKey, Segment, TComparer>.EntryRef x =
+            firstStraddlesStart || mergeLeft ? _segments.GetEntryRef(left.Key) : default;
+        BTreeDictionary<TKey, Segment, TComparer>.EntryRef r =
+            rightStartOrder < 0 || mergeRight ? _segments.GetEntryRef(right.Key) : default;
 
         if (mergeLeft)
         {
@@ -418,7 +423,7 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
             x.Key = end;
             x.Value = new Segment(left.Value.Start, value);
         }
-        else if (haveLeft)
+        else if (firstStraddlesStart)
         {
             x.Key = start;
         }
@@ -426,7 +431,7 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
         // Merging both ways returned above, so a right merge here starts at start.
         if (mergeRight)
             r.Value = new Segment(start, value);
-        else if (haveRight)
+        else if (rightStartOrder < 0)
             r.Value = new Segment(end, right.Value.Value);
 
         if (!mergeLeft && !mergeRight)
@@ -471,11 +476,12 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
 
         KeyValuePair<TKey, Segment> right = first;
         bool trimRight = firstEndOrder > 0
-            || (_segments.TryGetUpperBound(end, out right) && _comparer.Compare(right.Value.Start, end) < 0);
+            || (firstEndOrder < 0
+                && _segments.TryGetUpperBound(end, out right) && _comparer.Compare(right.Value.Start, end) < 0);
 
         _version++;
         if (firstEndOrder <= 0)
-            RemoveInside(firstStraddlesStart ? first.Key : start, end);
+            RemoveInside(first.Key, firstStraddlesStart, firstEndOrder, start, end);
 
         BTreeDictionary<TKey, Segment, TComparer>.EntryRef x =
             firstStraddlesStart ? _segments.GetEntryRef(first.Key) : default;
@@ -568,13 +574,20 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
     private static void ThrowEndBeforeStart() =>
         throw new ArgumentException("end must not order before start.", "end");
 
-    // Removes every stored range lying wholly inside [after, end] whose key orders after `after`: the ranges a
-    // write to [start, end) overwrites outright, once the range straddling start (if any) is stepped over.
-    // Each removal is all-or-nothing, so a comparer that throws part-way leaves only some of them removed.
-    private void RemoveInside(TKey after, TKey end)
+    // Removes every stored range lying wholly inside [start, end): the ranges a write overwrites outright. The caller
+    // passes what it knows about the first range ending after start: its key, whether it straddles start (and so
+    // stays), and how that key orders against end, which is never after it. Each removal is all-or-nothing, so a
+    // comparer that throws part-way leaves only some of them removed.
+    private void RemoveInside(TKey firstKey, bool firstStraddlesStart, int endOrder, TKey start, TKey end)
     {
-        while (_segments.TryGetUpperBound(after, out KeyValuePair<TKey, Segment> next)
-            && _comparer.Compare(next.Key, end) <= 0)
+        if (!firstStraddlesStart)
+            _segments.Remove(firstKey);
+
+        // A range ending exactly at end is the last one that can lie inside.
+        TKey after = firstStraddlesStart ? firstKey : start;
+        while (endOrder < 0
+            && _segments.TryGetUpperBound(after, out KeyValuePair<TKey, Segment> next)
+            && (endOrder = _comparer.Compare(next.Key, end)) <= 0)
         {
             _segments.Remove(next.Key);
         }

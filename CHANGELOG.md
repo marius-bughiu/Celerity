@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `RangeMap`: a key comparer or value comparer that threw during `Set` or `Remove` could delete a range outside the one being written, such as a neighbour about to merge or the part of a range left of `start`, without invalidating enumerators. Now a throw leaves keys outside `[start, end)` as they were and the map canonical; a value comparer that throws changes nothing. Closes #730.
+- `RangeMap`: a key comparer or value comparer that threw during `Set` or `Remove` could delete a range outside the one being written, such as a neighbour about to merge or the part of a range left of `start`. Now a throw leaves keys outside `[start, end)` as they were and the map canonical; a value comparer that throws changes nothing. Closes #730.
 
 ## [4.4.0] - 2026-12-20
 
