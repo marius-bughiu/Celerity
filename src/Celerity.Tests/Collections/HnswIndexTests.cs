@@ -1,4 +1,6 @@
+using System.Reflection;
 using Celerity.Collections;
+using Celerity.Primitives;
 
 namespace Celerity.Tests.Collections;
 
@@ -545,6 +547,39 @@ public class HnswIndexTests
             oneHot[i] = 1;
             Assert.Equal(i, index.Search(oneHot, 1)[0].Value);
         }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(16)]
+    public void Add_ShouldDrawEachTopLayerFromTheSeededGenerator(int m)
+    {
+        // Replays the documented draw. An add that did not move the generator on would give every node the same top
+        // layer, which leaves the answers right and only makes a search slower.
+        const ulong Seed = 5;
+        var index = HnswTestData.Build<SquaredEuclideanDistance>(
+            HnswTestData.Uniform(300, 3, seed: 1), m: m, efConstruction: 8, seed: Seed);
+        FieldInfo field = index.GetType().GetField("_upper", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var upper = (int[]?[])field.GetValue(index)!;
+
+        var generator = new SplitMix64(Seed);
+        for (int id = 0; id < index.Count; id++)
+        {
+            // An upper row holds its length and up to M links.
+            int layers = (upper[id]?.Length ?? 0) / (m + 1);
+            Assert.Equal((int)(-Math.Log(1.0 - generator.NextDouble()) * (1.0 / Math.Log(m))), layers);
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldFillRows_WhenTheConstructionWidthIsNoWiderThanM()
+    {
+        // Re-selecting a full base row ranks 2M + 1 candidates, more than a search this narrow ever returned.
+        float[][] vectors = HnswTestData.Uniform(300, 8, seed: 1);
+        var index = HnswTestData.Build<SquaredEuclideanDistance>(vectors, m: 64, efConstruction: 64);
+
+        index.EfSearch = index.Count;
+        Assert.Equal(7, index.Search(vectors[7], 1)[0].Id);
     }
 
     [Fact]

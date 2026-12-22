@@ -153,8 +153,9 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     private int[] _reselected;
     private int _reselectedLength;
 
-    // Set while an add computes distances. The distance is caller code, and a call from it into Add, Search or Clear
-    // would overwrite the slots and scratch buffers that the add is still using, so those throw instead.
+    // Set while an add computes distances. The distance is caller code. A call from it into Add or Search would
+    // overwrite the slots and scratch buffers that the add is still using, and Clear would drop the rows it is walking,
+    // so those throw instead.
     private bool _adding;
 
     private SplitMix64 _rng;
