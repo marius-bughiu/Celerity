@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Celerity.Hashing;
 
 namespace Celerity.Collections;
@@ -415,9 +416,9 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         if (_count == 0)
             return;
 
-        if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<TElement>())
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TElement>())
             Array.Clear(_elements, 0, _count);
-        if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>())
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>())
             Array.Clear(_priorities, 0, _count);
 
         _index.Clear();
@@ -648,7 +649,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         while (target > 0)
         {
             int parent = Parent(target);
-            if (_comparer.Compare(priority, priorities[parent]) >= 0)
+            if (Compare(priority, priorities[parent], stamp) >= 0)
                 break;
 
             target = parent;
@@ -663,8 +664,8 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
                     break;
 
                 int right = left + 1;
-                int child = right < count && _comparer.Compare(priorities[right], priorities[left]) < 0 ? right : left;
-                if (_comparer.Compare(priorities[child], priority) >= 0)
+                int child = right < count && Compare(priorities[right], priorities[left], stamp) < 0 ? right : left;
+                if (Compare(priorities[child], priority, stamp) >= 0)
                     break;
 
                 target = child;
@@ -675,6 +676,18 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
             ThrowModified();
 
         return target;
+    }
+
+    // Compares two priorities for Plan. Removing an element releases its priority, so a comparer that does so leaves a
+    // null in the array Plan is reading. Stops at once then, before the comparer is given that null to compare.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Compare(TPriority x, TPriority y, long stamp)
+    {
+        int order = _comparer.Compare(x, y);
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>() && stamp != Stamp())
+            ThrowModified();
+
+        return order;
     }
 
     // Carries out a plan for the entry at slot, whose storage it overwrites: writes the given entry at target,
@@ -726,9 +739,9 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     // Clears reference-bearing storage in a slot so a removed element/priority is not pinned by the array.
     private void ClearSlot(int slot)
     {
-        if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<TElement>())
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TElement>())
             _elements[slot] = default!;
-        if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>())
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>())
             _priorities[slot] = default!;
     }
 

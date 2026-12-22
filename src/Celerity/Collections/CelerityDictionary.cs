@@ -1196,7 +1196,8 @@ public class CelerityDictionary<TKey, TValue, THasher>
             Unsafe.Add(ref newValuesRef, (nint)(uint)index) = Unsafe.Add(ref oldValuesRef, (nint)(uint)i);
         }
 
-        // Putting the copy in place would undo whatever the hasher changed while it was made.
+        // Putting the copy in place would undo what the hasher added or removed while it was made. (A value it
+        // overwrote is lost: like an enumerator, this does not see that.)
         if (version != _version)
             ThrowModifiedByCallback();
 

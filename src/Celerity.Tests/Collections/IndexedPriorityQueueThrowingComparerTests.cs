@@ -522,6 +522,90 @@ public class IndexedPriorityQueueThrowingComparerTests
         Assert.True(refused > 2000 && unaffected > 2000, $"{refused} calls refused, {unaffected} unaffected");
     }
 
+    private sealed record Rank(int Value);
+
+    // Orders ranks by value, and reads both, so a null fails here. When armed, runs an action during its Nth call.
+    private sealed class MeddlingRankComparer : IComparer<Rank>
+    {
+        private int _remaining;
+        private Action? _action;
+
+        public void Arm(int n, Action action) => (_remaining, _action) = (n, action);
+
+        // Returns whether the action ran.
+        public bool Disarm()
+        {
+            bool ran = _remaining == 0;
+            _remaining = 0;
+            return ran;
+        }
+
+        public int Compare(Rank? x, Rank? y)
+        {
+            int order = x!.Value.CompareTo(y!.Value);
+            if (_remaining > 0 && --_remaining == 0)
+                _action!();
+
+            return order;
+        }
+    }
+
+    [Theory]
+    [InlineData("Clear")]
+    [InlineData("Dequeue")]
+    [InlineData("Remove")]
+    public void ComparerThatReleasesPriorities_IsNotGivenANullToCompare(string meddling)
+    {
+        // Removing an element clears its slot in the array of priorities, which the call that is comparing still reads.
+        // The queue never held a null, so its comparer must not meet one: the call throws for the change instead.
+        int refused = 0;
+        foreach (string call in new[] { "Enqueue", "Update", "Remove", "Dequeue" })
+        {
+            for (int count = 2; count <= 12; count++)
+            {
+                for (int n = 1; ; n++)
+                {
+                    var comparer = new MeddlingRankComparer();
+                    var queue = new IndexedPriorityQueue<int, Rank, Int32WangHasher>(comparer);
+                    for (int i = 0; i < count; i++)
+                        queue.Enqueue(i, new Rank(i));
+
+                    comparer.Arm(n, () =>
+                    {
+                        switch (meddling)
+                        {
+                            case "Clear": queue.Clear(); break;
+                            case "Dequeue": queue.Dequeue(); break;
+                            default: queue.Remove(count - 1); break;
+                        }
+                    });
+                    Exception? thrown = Record.Exception(() =>
+                    {
+                        switch (call)
+                        {
+                            case "Enqueue": queue.Enqueue(100, new Rank(-1)); break;
+                            case "Update": queue.Update(0, new Rank(100)); break;
+                            case "Remove": queue.Remove(0); break;
+                            default: queue.Dequeue(); break;
+                        }
+                    });
+
+                    if (!comparer.Disarm())
+                    {
+                        Assert.Null(thrown);
+                        break;
+                    }
+
+                    Assert.IsType<InvalidOperationException>(thrown);
+                    Assert.Equal(meddling == "Clear" ? 0 : count - 1, queue.Count);
+                    refused++;
+                }
+            }
+        }
+
+        Assert.True(refused > 100, $"only {refused} calls were interfered with");
+    }
+
     [Fact]
     public void ComparerWhoseOwnEnqueueFails_CannotMisplaceTheElementInTheIndex()
     {
