@@ -6236,15 +6236,68 @@ internal static class Differential
     // MinMaxHeap — double-ended priority queue. The oracle is a sorted list of the live priorities (each
     // element is its own priority, so a returned element is checked directly). Both ends are drained and
     // the fused push-pops are interleaved over a narrow priority range, so ties are constant; occasionally
-    // the heap is rebuilt through the O(n) heapify constructor from the oracle's contents.
+    // the heap is rebuilt through the O(n) heapify constructor from the oracle's contents. Half the cases
+    // order the heap by a caller's comparer, which runs other code than the default comparer over a
+    // primitive does, and make some of its comparisons throw: the heap must then be as it was. Cases start
+    // with up to 200 entries and rarely clear them, since a walk that trades twice needs a deep heap.
     private static void MinMaxHeapCase(Random rng)
     {
+        if (rng.Next(0, 2) == 0)
+        {
+            MinMaxHeapCase<DefaultComparer<int>>(rng, default, fuse: null);
+        }
+        else
+        {
+            var fuse = new ComparerFuse();
+            MinMaxHeapCase(rng, new FusedComparer(fuse), fuse);
+        }
+    }
+
+    private static void MinMaxHeapCase<TComparer>(Random rng, TComparer comparer, ComparerFuse? fuse)
+        where TComparer : struct, IComparer<int>
+    {
         int range = rng.Next(1, 64);
-        var sut = new MinMaxHeap<int, int>(rng.Next(0, 4));
+        var sut = new MinMaxHeap<int, int, TComparer>(rng.Next(0, 4), comparer);
         var model = new List<int>();
+        for (int entries = rng.Next(0, 200); entries > 0; entries--)
+        {
+            int p = rng.Next(0, range);
+            sut.Enqueue(p, p);
+            Insert(model, p);
+        }
 
         int ops = OrderedOpCount(rng);
         for (int op = 0; op < ops; op++)
+        {
+            if (fuse is not null && rng.Next(0, 4) == 0)
+            {
+                (int, int)[] entries = sut.ToArray();
+                int[] priorities = model.ToArray();
+                fuse.Remaining = rng.Next(1, 16);
+                try
+                {
+                    Step();
+                }
+                catch (ComparerFuseException)
+                {
+                    Check(entries.AsSpan().SequenceEqual(sut.ToArray()), "MinMaxHeap changed although its comparer threw");
+                    model.Clear();
+                    model.AddRange(priorities);
+                }
+
+                fuse.Remaining = 0;
+            }
+            else
+            {
+                Step();
+            }
+
+            Check(sut.Count == model.Count, "MinMaxHeap Count disagreed");
+            if (model.Count > 0)
+                Check(sut.PeekMin() == model[0] && sut.PeekMax() == model[^1], "MinMaxHeap Peek disagreed");
+        }
+
+        void Step()
         {
             int p = rng.Next(0, range);
             switch (rng.Next(0, 20))
@@ -6292,23 +6345,42 @@ internal static class Differential
                     for (int k = 0; k < model.Count; k++)
                         entries[k] = (model[k], model[k]);
                     rng.Shuffle(entries);
-                    sut = new MinMaxHeap<int, int>(entries);
+                    sut = new MinMaxHeap<int, int, TComparer>(entries, comparer);
                     break;
                 default:
-                    sut.Clear();
-                    model.Clear();
+                    if (rng.Next(0, 10) == 0)
+                    {
+                        sut.Clear();
+                        model.Clear();
+                    }
+
                     break;
             }
-
-            Check(sut.Count == model.Count, "MinMaxHeap Count disagreed");
-            if (model.Count > 0)
-                Check(sut.PeekMin() == model[0] && sut.PeekMax() == model[^1], "MinMaxHeap Peek disagreed");
         }
 
         static void Insert(List<int> sorted, int value)
         {
             int at = sorted.BinarySearch(value);
             sorted.Insert(at < 0 ? ~at : at, value);
+        }
+    }
+
+    // Which comparison from now on throws: 1 fails the next. 0 never throws.
+    private sealed class ComparerFuse
+    {
+        public int Remaining;
+    }
+
+    private sealed class ComparerFuseException : Exception;
+
+    private readonly struct FusedComparer(ComparerFuse fuse) : IComparer<int>
+    {
+        public int Compare(int x, int y)
+        {
+            if (fuse.Remaining > 0 && --fuse.Remaining == 0)
+                throw new ComparerFuseException();
+
+            return x.CompareTo(y);
         }
     }
 
