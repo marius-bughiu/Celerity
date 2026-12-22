@@ -4,6 +4,12 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- `SpatialGrid.TryFindNearest` could stop searching before it reached the nearest point when the query or a point sat within a few ulps of a cell edge, on grids whose origin or cell size is not exactly representable. It then returned a farther point, or `false` from the bounded overload where `ContainsWithin` with the same distance returned `true`. It now finds the same nearest distance as `KdTree` and agrees with `ContainsWithin`. Closes #727.
+
+## [4.4.0] - 2026-12-20
+
 ### Added
 
 - **`IpPrefixTable<TValue>`** maps IP prefixes (`IPNetwork`, IPv4 and IPv6 in one table) to values and answers longest-prefix match: the value of the most specific prefix covering an address, for routing tables, GeoIP lookup and allow/block lists with exceptions. .NET tests one prefix at a time with `IPNetwork.Contains`. On an Apple M4, in a 100,000-prefix BGP-like table, it looked up IPv4 addresses 6.7x and IPv6 7.0x faster than one `Dictionary` per prefix length, though with one to three distinct lengths the dictionaries can be faster. It is build-once, and at that size takes 1.16–1.19x the pre-sized dictionaries' memory when prefixes cluster, ~2x scattered and up to 9.8x for host routes. Closes #701.
@@ -18,7 +24,6 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 - A hasher that throws on a key it has already hashed no longer corrupts `LruCache`, `SieveCache`, `LfuCache`, `IndexedPriorityQueue` or `TopKSketch`: a cache could count a key it could not find, `IndexedPriorityQueue` hold one element twice and lose another, and `TopKSketch.TotalCount` count an unrecorded observation. A throw now leaves each holding exactly what it held. `IndexedPriorityQueue` no longer rehashes elements as it reorders them. On an Apple M4 its enqueue and decrease-key benchmarks took 8–27% less time at 1,000–100,000 elements, at 8 more bytes per element of capacity; with a million elements a priority lookup or `Update` takes 1.2–1.3x as long, and `TrimExcess` on a queue below its peak count rehashes every element. On the M4, `TopKSketch.Add` and Sentinel's `AbuseTracker` ran 2–3x faster on evicting streams, at up to 1.5x the memory per `int` monitor. Found in review of #720.
 - `BTreeSet` and `BTreeDictionary`: a comparer that threw during `Remove` could lose the removed element, duplicate its neighbour and leave `Count` one too high, even if it throws for only one pair of values. Once the element is found, `Remove` no longer calls the comparer. A throw while still searching now leaves the contents unchanged and invalidates live enumerators if the tree was rebalanced. Closes #716.
 - `SpatialGrid` and `KdTree` radius queries (`ContainsWithin`, `CountWithin`, `CopyWithin`, `GetWithin`) could drop a point that sits on the circle's edge to within the last bit, even though `TryFindNearest` with the same distance found it. The two inclusive members now agree on every input. Closes #710.
-- `SpatialGrid.TryFindNearest` could stop searching before it reached the nearest point when the query or a point sat within a few ulps of a cell edge, on grids whose origin or cell size is not exactly representable. It then returned a farther point, or `false` from the bounded overload where `ContainsWithin` with the same distance returned `true`. It now finds the same nearest distance as `KdTree` and agrees with `ContainsWithin`. Closes #727.
 - `SwissDictionary` and `SwissSet`: `TrimExcess` kept every tombstone when the table stayed the same size, `Clear` kept them in a table that removals had emptied, and `EnsureCapacity(n)` ignored the room they take, so adding entries could rebuild the table before the count reached `n`. `TrimExcess` and `Clear` now drop them, and `EnsureCapacity` rebuilds when they are in the way (growing the table instead, as an add would, when it is at least half full or `n` would leave less than a quarter of its room spare) and returns the room it guarantees. Found in review of #720.
 
 ## [4.3.0] - 2026-12-13
@@ -973,7 +978,8 @@ First successful 1.1.x publish. Tags `v1.1.0` and `v1.1.1` exist on the reposito
 
 Initial public versions, including `CelerityDictionary<TKey, TValue, THasher>`, `IntDictionary<TValue>`, the `Int32WangNaiveHasher`, `Int64Murmur3Hasher`, and `StringFnV1AHasher` hash providers, and the BenchmarkDotNet benchmark suite comparing `CelerityDictionary` against the BCL `Dictionary<int, int>`. See the git history under tags `v0.1.*` for specifics.
 
-[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.4.0
 [4.3.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.3.0
 [4.2.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.2.0
 [4.1.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.1.0
