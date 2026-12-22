@@ -61,7 +61,8 @@ namespace Celerity.Collections;
 /// <item><description>
 /// One infinite or NaN value makes every value at a later index read back NaN (<c>∞ − ∞</c>). Overwriting it makes
 /// that element read back NaN too, and only <see cref="Clear"/> recovers. Finite values whose running sum overflows
-/// to infinity can do the same.
+/// to infinity can do the same. Assigning NaN always counts as a change, because an element that reads back NaN may
+/// hold another value.
 /// </description></item>
 /// <item><description>
 /// A checked type such as <see cref="decimal"/> throws <see cref="OverflowException"/> when a sum formed along the
@@ -214,7 +215,7 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     /// <summary>
     /// Gets or sets the logical value at <paramref name="index"/>. Both accessors are <c>O(log n)</c>: the
     /// getter is <c>RangeSum(index, index + 1)</c>; the setter applies the delta needed to reach the new value.
-    /// Assigning the value already stored is a no-op and does not invalidate active enumerators.
+    /// Assigning the value already stored, unless it is NaN, is a no-op and does not invalidate active enumerators.
     /// </summary>
     /// <param name="index">The zero-based logical index. Must be in <c>[0, Count)</c>.</param>
     /// <returns>The current logical value at <paramref name="index"/>.</returns>

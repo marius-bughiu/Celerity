@@ -651,6 +651,22 @@ public class FenwickTreeTests
     }
 
     [Fact]
+    public void IndexerSet_ShouldNotSkipNaN_WhereTheElementAlreadyReadsBackNaN()
+    {
+        // The second element is 5.0 and only reads back NaN, because of the infinity before it. Skipping the write
+        // because "NaN is stored already" would lose it: the total would still say infinity.
+        var tree = new FenwickTree<double>(new[] { double.PositiveInfinity, 5.0 });
+        Assert.True(double.IsNaN(tree[1]));
+        Assert.Equal(double.PositiveInfinity, tree.Total);
+        var enumerator = tree.GetEnumerator();
+
+        tree[1] = double.NaN;
+
+        Assert.True(double.IsNaN(tree.Total));
+        Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
+    }
+
+    [Fact]
     public void Double_ShouldLoseSmallWrite_ToCancellation_AgainstLargePrefix()
     {
         // The documented example: next to a prefix sum of 1e20, a value of 5 is below one rounding step.
