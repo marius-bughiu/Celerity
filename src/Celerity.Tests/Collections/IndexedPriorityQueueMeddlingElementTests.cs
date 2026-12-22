@@ -152,7 +152,10 @@ public class IndexedPriorityQueueMeddlingElementTests
 
         // An index that shrank in place must be noticed by the lookup itself: by the time the queue checks, it would
         // have read an entry past the end of the new table, and gone wrong or not depending on what lies there.
-        Assert.Contains(withFreeHandle ? "The priority queue was modified" : "The collection was modified", thrown.Message);
+        // Contains reads no entry, so there the queue's own check is enough.
+        Assert.Contains(
+            withFreeHandle || call == Call.Contains ? "The priority queue was modified" : "The collection was modified",
+            thrown.Message);
         Assert.True(Disarm());
         Assert.Equal(6, queue.Capacity);
         Assert.False(queue.Contains(new Element(99, 5 * 600)));

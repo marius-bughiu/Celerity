@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `IndexedPriorityQueue`: a priority comparer that throws no longer corrupts the queue. A throw during `Enqueue` left the element queued out of order, one during `Dequeue` or `Remove` lost the element, and one during `Update` broke the heap order, so later dequeues came out wrong. Now a throw leaves the queue, its capacity and live enumerators as they were, and a comparer or hasher that modifies the queue it serves makes the call throw `InvalidOperationException`. Resizing a `CelerityDictionary` also throws if its hasher adds or removes entries meanwhile, instead of undoing that. Closes #729.
+- `IndexedPriorityQueue`: a priority comparer that throws no longer corrupts the queue. A throw during `Enqueue` left the element queued out of order, one during `Dequeue` or `Remove` lost the element, and one during `Update` broke the heap order, so later dequeues came out wrong. Now a throw leaves the queue, its capacity and live enumerators as they were, and a comparer or hasher that modifies the queue it serves makes the call throw `InvalidOperationException`. Resizing a `CelerityDictionary` also throws if its hasher adds or removes entries meanwhile, instead of undoing that. The queue also got faster for numbers, dates and enums in their default order; with any other comparer, dequeues got faster but an `Enqueue` can take 1.2x as long. Closes #729.
 
 ## [4.4.0] - 2026-12-20
 

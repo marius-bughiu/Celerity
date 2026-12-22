@@ -141,6 +141,7 @@ public class IndexedPriorityQueueThrowingComparerTests
     [Fact]
     public void ThrowingComparer_LeavesTheQueueAsItWas()
     {
+        // The twin's default comparer cannot throw, so the twin sifts in one pass. That must build the same heap as a plan.
         var comparer = new ArmableComparer();
         var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>(comparer);
         var twin = new IndexedPriorityQueue<int, int, Int32WangHasher>();
@@ -229,6 +230,132 @@ public class IndexedPriorityQueueThrowingComparerTests
         Assert.Equal(0, twin.Count);
         Assert.True(drained.Select(e => e.Value).SequenceEqual(drained.Select(e => e.Value).Order()),
             $"drained out of order: [{Show(drained)}]");
+    }
+
+    private sealed class ForwardingComparer<T> : IComparer<T>
+    {
+        public int Compare(T? x, T? y) => Comparer<T>.Default.Compare(x, y);
+    }
+
+    [Fact]
+    public void DefaultOrder_BuildsTheSameHeap_WhetherItIsPlannedOrNot()
+    {
+        Run(r => r.Next(40));
+        Run(r => r.Next(8) == 0 ? double.NaN : r.Next(40) / 4.0);
+        Run(r => r.Next(40) / 10m);
+        Run(r => new DateTime(r.Next(40)));
+        Run(r => (DayOfWeek)r.Next(7));
+
+        static void Run<TPriority>(Func<Random, TPriority> next)
+        {
+            var queue = new IndexedPriorityQueue<int, TPriority, Int32WangHasher>();
+            var planned = new IndexedPriorityQueue<int, TPriority, Int32WangHasher>(new ForwardingComparer<TPriority>());
+            var random = new Random(729);
+            for (int step = 0; step < 2000; step++)
+            {
+                int key = random.Next(60);
+                TPriority priority = next(random);
+                Func<IndexedPriorityQueue<int, TPriority, Int32WangHasher>, bool> act = random.Next(5) switch
+                {
+                    0 or 1 => q => q.EnqueueOrUpdate(key, priority),
+                    2 => q => q.TryUpdate(key, priority),
+                    3 => q => q.Remove(key),
+                    _ => q => q.TryDequeue(out _, out _),
+                };
+
+                Assert.Equal(act(planned), act(queue));
+                Assert.True(planned.SequenceEqual(queue), $"{typeof(TPriority).Name}, step {step}");
+            }
+        }
+    }
+
+    [Fact]
+    public void Plan_IsSkipped_ExactlyWhereNoComparisonCanThrow()
+    {
+        AssertSkipped<byte>();
+        AssertSkipped<sbyte>();
+        AssertSkipped<short>();
+        AssertSkipped<ushort>();
+        AssertSkipped<int>();
+        AssertSkipped<uint>();
+        AssertSkipped<long>();
+        AssertSkipped<ulong>();
+        AssertSkipped<nint>();
+        AssertSkipped<nuint>();
+        AssertSkipped<float>();
+        AssertSkipped<double>();
+        AssertSkipped<char>();
+        AssertSkipped<bool>();
+        AssertSkipped<decimal>();
+        AssertSkipped<Half>();
+        AssertSkipped<Int128>();
+        AssertSkipped<UInt128>();
+        AssertSkipped<TimeSpan>();
+        AssertSkipped<DateTime>();
+        AssertSkipped<DateTimeOffset>();
+        AssertSkipped<DateOnly>();
+        AssertSkipped<TimeOnly>();
+        AssertSkipped<DayOfWeek>();
+
+        Assert.False(SkipsThePlan(new ArmableComparer()));
+        Assert.False(SkipsThePlan<string>(null));
+        Assert.False(SkipsThePlan<TouchyPriority>(null));
+        Assert.False(SkipsThePlan<TouchyPriority?>(null));
+
+        static void AssertSkipped<T>()
+        {
+            Assert.True(SkipsThePlan<T>(null), typeof(T).Name);
+            Assert.True(SkipsThePlan<T>(Comparer<T>.Default), typeof(T).Name);
+            Assert.False(SkipsThePlan(new ForwardingComparer<T>()), typeof(T).Name);
+        }
+
+        static bool SkipsThePlan<T>(IComparer<T>? comparer)
+        {
+            var queue = new IndexedPriorityQueue<int, T, Int32WangHasher>(comparer);
+            Assert.Same(comparer ?? Comparer<T>.Default, queue.Comparer);
+            FieldInfo? field = queue.GetType().GetField("_comparer", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.NotNull(field);
+            return field.GetValue(queue) is null;
+        }
+    }
+
+    // A priority whose own CompareTo throws while it is armed. Comparer<T>.Default calls that.
+    private readonly struct TouchyPriority(int value, ArmableComparer comparer) : IComparable<TouchyPriority>
+    {
+        public int Value { get; } = value;
+
+        public int CompareTo(TouchyPriority other) => comparer.Compare(Value, other.Value);
+    }
+
+    [Fact]
+    public void DefaultComparer_ThrowsBecauseThePriorityDoes_LeavesTheQueueAsItWas()
+    {
+        var comparer = new ArmableComparer();
+        TouchyPriority Priority(int value) => new(value, comparer);
+        var queue = new IndexedPriorityQueue<int, TouchyPriority, Int32WangHasher>();
+        for (int i = 0; i < 20; i++)
+            queue.Enqueue(i, Priority((i * 7) % 20));
+
+        List<(int, int)> Entries() => queue.Select(e => (e.Key, e.Value.Value)).ToList();
+        List<(int, int)> before = Entries();
+
+        foreach (Action act in new Action[]
+        {
+            () => queue.Enqueue(99, Priority(-1)),
+            () => queue.EnqueueOrUpdate(99, Priority(-1)),
+            () => queue.Update(19, Priority(-1)),
+            () => queue.Update(0, Priority(50)),
+            () => queue.Remove(3),
+            () => queue.Dequeue(),
+        })
+        {
+            comparer.Arm(2);
+            Assert.Throws<ArmedComparerException>(act);
+            comparer.Disarm();
+            Assert.Equal(before, Entries());
+            Assert.False(queue.Contains(99));
+            Assert.All(before, e => Assert.Equal(e.Item2, queue.GetPriority(e.Item1).Value));
+        }
     }
 
     // a:10, b:20, c:30, d:40, with the comparer that the test arms.
