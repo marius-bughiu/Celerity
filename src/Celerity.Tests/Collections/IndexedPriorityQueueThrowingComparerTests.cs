@@ -270,7 +270,7 @@ public class IndexedPriorityQueueThrowingComparerTests
     }
 
     [Fact]
-    public void Plan_IsSkipped_ExactlyWhereNoComparisonCanThrow()
+    public void Plan_IsSkipped_OnlyForBuiltInPrioritiesInDefaultOrder()
     {
         AssertSkipped<byte>();
         AssertSkipped<sbyte>();

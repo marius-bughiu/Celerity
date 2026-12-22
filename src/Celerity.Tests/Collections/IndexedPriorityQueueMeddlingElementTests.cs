@@ -134,25 +134,12 @@ public class IndexedPriorityQueueMeddlingElementTests
         bool isNew = call is Call.TryEnqueue or Call.EnqueueOrUpdateNew;
         var element = new Element(isNew ? 99 : id, id * 600);
         Arm(inEquals, 1, queue.TrimExcess);
-        Action act = call switch
-        {
-            Call.TryEnqueue => () => queue.TryEnqueue(element, 5),
-            Call.EnqueueOrUpdateNew or Call.EnqueueOrUpdateQueued => () => queue.EnqueueOrUpdate(element, 5),
-            Call.Update => () => queue.Update(element, 5),
-            Call.TryUpdate => () => queue.TryUpdate(element, 5),
-            Call.Dequeue => () => queue.Dequeue(),
-            Call.TryDequeue => () => queue.TryDequeue(out _, out _),
-            Call.Contains => () => queue.Contains(element),
-            Call.GetPriority => () => queue.GetPriority(element),
-            Call.TryGetPriority => () => queue.TryGetPriority(element, out _),
-            _ => () => queue.Remove(element),
-        };
 
-        var thrown = Assert.Throws<InvalidOperationException>(act);
+        var thrown = Assert.Throws<InvalidOperationException>(() => LookUp(queue, call, element));
 
         // An index that shrank in place must be noticed by the lookup itself: by the time the queue checks, it would
         // have read an entry past the end of the new table, and gone wrong or not depending on what lies there.
-        // Contains reads no entry, so there the queue's own check is enough.
+        // Contains reads no entry, and leaves the check to the queue.
         Assert.Contains(
             withFreeHandle || call == Call.Contains ? "The priority queue was modified" : "The collection was modified",
             thrown.Message);
@@ -162,6 +149,64 @@ public class IndexedPriorityQueueMeddlingElementTests
         for (int i = 1; i <= 6; i++)
             Assert.Equal(i * 10, queue.GetPriority(new Element(i, i * 600)));
         for (int i = 1; i <= 6; i++)
+            Assert.Equal(i, queue.Dequeue().Id);
+    }
+
+    // Makes a call that has to find this element in the index first.
+    private static void LookUp(IndexedPriorityQueue<Element, int, DefaultHasher<Element>> queue, Call call, Element element)
+    {
+        switch (call)
+        {
+            case Call.TryEnqueue: queue.TryEnqueue(element, 5); break;
+            case Call.EnqueueOrUpdateNew or Call.EnqueueOrUpdateQueued: queue.EnqueueOrUpdate(element, 5); break;
+            case Call.Update: queue.Update(element, 5); break;
+            case Call.TryUpdate: queue.TryUpdate(element, 5); break;
+            case Call.Remove or Call.RemoveLastInTheHeap: queue.Remove(element); break;
+            case Call.Dequeue: queue.Dequeue(); break;
+            case Call.TryDequeue: queue.TryDequeue(out _, out _); break;
+            case Call.Contains: queue.Contains(element); break;
+            case Call.GetPriority: queue.GetPriority(element); break;
+            default: queue.TryGetPriority(element, out _); break;
+        }
+    }
+
+    [Theory]
+    [InlineData(Call.TryEnqueue)]
+    [InlineData(Call.EnqueueOrUpdateNew)]
+    [InlineData(Call.EnqueueOrUpdateQueued)]
+    [InlineData(Call.Update)]
+    [InlineData(Call.TryUpdate)]
+    [InlineData(Call.Remove)]
+    [InlineData(Call.RemoveLastInTheHeap)]
+    [InlineData(Call.Dequeue)]
+    [InlineData(Call.TryDequeue)]
+    [InlineData(Call.Contains)]
+    [InlineData(Call.GetPriority)]
+    [InlineData(Call.TryGetPriority)]
+    public void ElementWhoseOwnRemovalFails_WhileItIsLookedUp_MakesTheCallThrow(Call call)
+    {
+        var queue = new IndexedPriorityQueue<Element, int, DefaultHasher<Element>>();
+        for (int i = 1; i <= 3; i++)
+            queue.Enqueue(new Element(i, 0), i);
+
+        // The first Equals call, on element 1, tries to remove that element and fails at the third hash: after its own,
+        // and that of element 2, which has taken its place in the index by then. A lookup that went on from there would
+        // not come across element 2 any more. The queue has not changed, only its index has.
+        Arm(inEquals: true, 1, () =>
+        {
+            Arm(inEquals: false, 3, () => throw new NotSupportedException());
+            Assert.Throws<NotSupportedException>(() => queue.Remove(new Element(1, 0)));
+        });
+        bool isNew = call is Call.TryEnqueue or Call.EnqueueOrUpdateNew;
+        var element = new Element(isNew ? 99 : call == Call.RemoveLastInTheHeap ? 3 : 2, 0);
+
+        Assert.Throws<InvalidOperationException>(() => LookUp(queue, call, element));
+
+        Assert.True(Disarm());
+        Assert.False(queue.Contains(new Element(99, 0)));
+        for (int i = 1; i <= 3; i++)
+            Assert.Equal(i, queue.GetPriority(new Element(i, 0)));
+        for (int i = 1; i <= 3; i++)
             Assert.Equal(i, queue.Dequeue().Id);
     }
 

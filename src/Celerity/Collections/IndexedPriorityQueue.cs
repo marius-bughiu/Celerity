@@ -57,7 +57,8 @@ namespace Celerity.Collections;
 /// changes any element, priority or <see cref="Count"/>, so a hasher that throws leaves every element and
 /// priority where it was. Likewise every call works out where each moving element comes to rest using the
 /// priority comparer alone, before it moves any, so a comparer that throws leaves the queue as it was too.
-/// Numbers, dates and enums in their default order cannot throw, so those queues compare and move in one pass.
+/// The built-in numeric types, dates and enums in their default order cannot throw, so those queues compare and move
+/// in one pass.
 /// Neither the comparer, the hasher nor an element's <c>Equals</c> may modify the queue that is calling it: if one
 /// does, the call throws <see cref="InvalidOperationException"/> and makes no change of its own.
 /// This type is not thread-safe; concurrent callers must synchronize externally.
@@ -323,11 +324,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <returns><c>true</c> if the element is present; otherwise <c>false</c>.</returns>
     public bool Contains(TElement element)
     {
-        // TryFind without the entry, which is what makes the index check itself: ContainsKey returns nothing that a
-        // change to the index could make wrong.
-        int version = _version;
+        // TryFind without the entry, which nobody needs here. ContainsKey does not check that the index stayed the same,
+        // and a removal that the hasher breaks off moves entries without changing the queue's version. Hence the stamp.
+        long stamp = Stamp();
         bool found = _index.ContainsKey(element);
-        if (version != _version)
+        if (stamp != Stamp())
             ThrowModified();
 
         return found;

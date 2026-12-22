@@ -19,7 +19,8 @@ namespace Celerity.Collections;
 /// </typeparam>
 /// <remarks>
 /// Neither the hasher nor a key's <c>Equals</c> may add or remove entries of the dictionary that is calling it. A call
-/// that resizes the table throws <see cref="InvalidOperationException"/> if one does so meanwhile.
+/// that resizes the table throws <see cref="InvalidOperationException"/> if one does so while the entries are being
+/// rehashed.
 /// </remarks>
 public class CelerityDictionary<TKey, TValue, THasher>
     : IDictionary<TKey, TValue?>, IReadOnlyDictionary<TKey, TValue?>
