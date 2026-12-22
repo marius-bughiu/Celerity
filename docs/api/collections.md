@@ -34,6 +34,8 @@ public class CelerityDictionary<TKey, TValue, THasher>
 
 The `where THasher : struct, IHashProvider<TKey>` constraint lets the JIT devirtualize and inline the `Hash()` call. This is a deliberate design choice; passing hash providers as interfaces or classes would add a virtual-dispatch cost on every probe.
 
+Neither the hasher nor a key's `Equals` may add or remove entries of the dictionary that is calling it. A call that resizes the table throws `InvalidOperationException` if one does so while the entries are being rehashed.
+
 ### Constructors
 
 ```csharp
@@ -9343,7 +9345,7 @@ The BCL `PriorityQueue<TElement, TPriority>` is a plain binary heap with no hand
 
 ### How it works
 
-Parallel arrays hold the heap (`_elements[i]` / `_priorities[i]`, a 0-based binary heap: node `i`'s children are `2i+1` and `2i+2`). Each queued element also has a **handle**, a small integer that stays with it while it moves: a dogfooded `CelerityDictionary<TElement, int, THasher>` maps the element to its handle, and a handle→heap-slot array records where it currently sits. A sift/swap updates that array, never the dictionary, so `Update` and `Remove` locate their element in `O(1)` and then restore the heap invariant in `O(log n)` by sifting the affected slot up or down without hashing anything again. Every call makes all of its hasher calls before it changes any element, priority or `Count`, so a hasher that throws leaves every element and priority where it was. Because the index is a `CelerityDictionary`, the out-of-band `default(TElement)` / `null` element is handled for free, exactly as in the rest of the family.
+Parallel arrays hold the heap (`_elements[i]` / `_priorities[i]`, a 0-based binary heap: node `i`'s children are `2i+1` and `2i+2`). Each queued element also has a **handle**, a small integer that stays with it while it moves: a dogfooded `CelerityDictionary<TElement, int, THasher>` maps the element to its handle, and a handle→heap-slot array records where it currently sits. A sift updates that array, never the dictionary, so `Update` and `Remove` locate their element in `O(1)` and then restore the heap invariant in `O(log n)` by sifting the affected slot up or down without hashing anything again. Every call makes all of its hasher calls before it changes any element, priority or `Count`, so a hasher that throws leaves every element and priority where it was. Each sift is planned with the priority comparer alone before any entry moves, so a comparer that throws leaves the queue as it was too. (The built-in numeric types, dates and enums in their default order cannot throw, so those queues compare and move in one pass.) Neither the comparer, the hasher nor an element's `Equals` may modify the queue that is calling it: if one does, the call throws `InvalidOperationException` and makes no change of its own. Because the index is a `CelerityDictionary`, the out-of-band `default(TElement)` / `null` element is handled for free, exactly as in the rest of the family.
 
 It is a **min-heap** by default (`Comparer<TPriority>.Default`): `Peek` and `Dequeue` return the element with the smallest priority. Pass a custom `IComparer<TPriority>` to invert the order (a max-heap) or to order by any other key.
 

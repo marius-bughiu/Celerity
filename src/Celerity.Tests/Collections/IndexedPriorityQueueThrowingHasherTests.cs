@@ -319,23 +319,33 @@ public class IndexedPriorityQueueThrowingHasherTests
         Assert.Equal(7, queue.Dequeue());
     }
 
-    [Fact]
-    public void RefusedGrowingEnqueue_InvalidatesALiveEnumerator()
+    private static int HasherCalls(Action call)
     {
-        // A full queue grows before its element index takes the new element. When the index refuses it (here
-        // the hasher throws on its second call, inside the index's add), the queue still holds what it held,
-        // but its arrays were reallocated at a larger capacity, so a live enumerator must be invalidated.
+        HasherCountdown.Arm(int.MaxValue);
+        call();
+        return HasherCountdown.Disarm();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullQueue_HashesTheNewElementOnce_BeforeItGrows(bool orUpdate)
+    {
+        // The one lookup finds where the element goes in the index, so nothing is hashed again after it unless the
+        // index itself has to grow. A hasher that throws there leaves a full queue at its capacity and a live
+        // enumerator valid.
         var queue = new IndexedPriorityQueue<int, int, ArmableIntHasher>(4);
         for (int i = 0; i < 4; i++)
             queue.Enqueue(i * 6, i);
+        Action enqueue = () => Assert.True(orUpdate ? queue.EnqueueOrUpdate(100, -1) : queue.TryEnqueue(100, -1));
 
         var live = queue.GetEnumerator();
         Assert.True(live.MoveNext());
 
-        HasherCountdown.Arm(2);
+        HasherCountdown.Arm(1);
         try
         {
-            Assert.Throws<ArmedHasherException>(() => queue.TryEnqueue(100, -1));
+            Assert.Throws<ArmedHasherException>(enqueue);
         }
         finally
         {
@@ -343,9 +353,51 @@ public class IndexedPriorityQueueThrowingHasherTests
         }
 
         Assert.Equal(4, queue.Count);
-        Assert.Equal(8, queue.Capacity);
+        Assert.Equal(4, queue.Capacity);
         Assert.False(queue.Contains(100));
-        Assert.Equal(0, queue.Peek());
-        Assert.Throws<InvalidOperationException>(() => live.MoveNext());
+        Assert.True(live.MoveNext());
+
+        Assert.Equal(1, HasherCalls(enqueue));
+        Assert.Equal(8, queue.Capacity);
+        Assert.Equal(100, queue.Peek());
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(0)] // the index keeps its default key out of the table
+    public void EnqueueThenRemove_NeverRehashesTheIndex(int element)
+    {
+        var queue = new IndexedPriorityQueue<int, int, ArmableIntHasher>(8);
+        for (int i = 1; i <= 4; i++)
+            queue.Enqueue(i * 6, i);
+
+        // The queue holds four or five elements throughout, so every round costs what the first one did. An index
+        // that kept counting removed elements would grow, and hash every element again, over and over.
+        void Round()
+        {
+            queue.Enqueue(element, -1);
+            Assert.True(queue.Remove(element));
+        }
+
+        int first = HasherCalls(Round);
+        for (int round = 1; round < 100; round++)
+            Assert.Equal(first, HasherCalls(Round));
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(0)]
+    public void EnqueueThenRemove_LeavesRoomForTheNextElement(int element)
+    {
+        var queue = new IndexedPriorityQueue<int, int, ArmableIntHasher>(8);
+        for (int i = 0; i < 100; i++)
+        {
+            queue.Enqueue(element, -1);
+            Assert.True(queue.Remove(element));
+        }
+
+        // Seven elements fit the index that a queue of eight starts with, so none of them grows it.
+        for (int i = 1; i <= 7; i++)
+            Assert.Equal(1, HasherCalls(() => queue.Enqueue((i * 1000) + 1, i)));
     }
 }

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Celerity.Hashing;
 
 namespace Celerity.Collections;
@@ -54,7 +55,13 @@ namespace Celerity.Collections;
 /// <c>default(TElement)</c> / <c>null</c> element is handled by the dogfooded index exactly as in the rest of
 /// the family. Only the dictionary calls the hasher, and every call makes all of its hasher calls before it
 /// changes any element, priority or <see cref="Count"/>, so a hasher that throws leaves every element and
-/// priority where it was. This type is not thread-safe; concurrent callers must synchronize externally.
+/// priority where it was. Likewise every call works out where each moving element comes to rest using the
+/// priority comparer alone, before it moves any, so a comparer that throws leaves the queue as it was too.
+/// The built-in numeric types, dates and enums in their default order cannot throw, so those queues compare and move
+/// in one pass.
+/// Neither the comparer, the hasher nor an element's <c>Equals</c> may modify the queue that is calling it: if one
+/// does, the call throws <see cref="InvalidOperationException"/> and makes no change of its own.
+/// This type is not thread-safe; concurrent callers must synchronize externally.
 /// </para>
 /// </remarks>
 public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
@@ -84,7 +91,9 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     // with none free every handle below _count is in use and the next new one is _count.
     private int _freeHandle = -1;
 
-    private readonly IComparer<TPriority> _comparer;
+    // Null stands for Comparer<TPriority>.Default where that comparer can neither throw nor change the queue. Such a
+    // queue needs no plan before it moves entries: it sifts in one pass.
+    private readonly IComparer<TPriority>? _comparer;
     private int _count;
 
     // Bumped on every observable mutation (enqueue, dequeue, update, remove, clear, and any capacity change
@@ -152,7 +161,8 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         _priorities = initial == 0 ? Array.Empty<TPriority>() : new TPriority[initial];
         _handles = initial == 0 ? Array.Empty<int>() : new int[initial];
         _positions = initial == 0 ? Array.Empty<int>() : new int[initial];
-        _comparer = comparer ?? Comparer<TPriority>.Default;
+        comparer ??= Comparer<TPriority>.Default;
+        _comparer = DefaultComparerCannotThrow && ReferenceEquals(comparer, Comparer<TPriority>.Default) ? null : comparer;
     }
 
     /// <summary>
@@ -191,7 +201,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     public int Capacity => _elements.Length;
 
     /// <summary>Gets the comparer used to order priorities.</summary>
-    public IComparer<TPriority> Comparer => _comparer;
+    public IComparer<TPriority> Comparer => _comparer ?? Comparer<TPriority>.Default;
 
     /// <summary>
     /// Adds <paramref name="element"/> with the given <paramref name="priority"/>.
@@ -215,21 +225,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// </returns>
     public bool TryEnqueue(TElement element, TPriority priority)
     {
-        if (_count == _elements.Length)
-        {
-            // Grow before the index learns the element, so a failed allocation cannot leave it indexed but not
-            // queued; and look for a duplicate first, so refusing one does not grow the queue.
-            if (_index.ContainsKey(element))
-                return false;
-
-            Grow();
-        }
-
-        int handle = NextHandle();
-        if (!_index.TryAdd(element, handle))
+        // A duplicate is refused before any comparison.
+        if (!TryFindForInsertion(element, out int entry, out _))
             return false;
 
-        Append(handle, element, priority);
+        Append(entry, element, priority);
         return true;
     }
 
@@ -244,19 +244,13 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// </returns>
     public bool EnqueueOrUpdate(TElement element, TPriority priority)
     {
-        if (_index.TryGetValue(element, out int handle))
+        if (!TryFindForInsertion(element, out int entry, out int handle))
         {
             UpdateAt(_positions[handle], priority);
             return false;
         }
 
-        // Known absent: grow first, as TryEnqueue does, then file it under a handle.
-        if (_count == _elements.Length)
-            Grow();
-
-        handle = NextHandle();
-        _index.Add(element, handle);
-        Append(handle, element, priority);
+        Append(entry, element, priority);
         return true;
     }
 
@@ -300,9 +294,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
             throw new InvalidOperationException("The priority queue is empty.");
 
         TElement element = _elements[0];
-        _index.Remove(element);
-        RemoveAt(0);
-        _version++;
+        RemoveRoot(element);
         return element;
     }
 
@@ -323,16 +315,24 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
 
         element = _elements[0];
         priority = _priorities[0];
-        _index.Remove(element);
-        RemoveAt(0);
-        _version++;
+        RemoveRoot(element);
         return true;
     }
 
     /// <summary>Determines whether <paramref name="element"/> is currently in the queue.</summary>
     /// <param name="element">The element to locate.</param>
     /// <returns><c>true</c> if the element is present; otherwise <c>false</c>.</returns>
-    public bool Contains(TElement element) => _index.ContainsKey(element);
+    public bool Contains(TElement element)
+    {
+        // TryFind without the entry, which nobody needs here. ContainsKey does not check that the index stayed the same,
+        // and a removal that the hasher breaks off moves entries without changing the queue's version. Hence the stamp.
+        long stamp = Stamp();
+        bool found = _index.ContainsKey(element);
+        if (stamp != Stamp())
+            ThrowModified();
+
+        return found;
+    }
 
     /// <summary>Returns the current priority of <paramref name="element"/>.</summary>
     /// <param name="element">The element whose priority to return.</param>
@@ -340,7 +340,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <exception cref="KeyNotFoundException"><paramref name="element"/> is not present.</exception>
     public TPriority GetPriority(TElement element)
     {
-        if (!_index.TryGetValue(element, out int handle))
+        if (!TryFind(element, out _, out int handle))
             throw new KeyNotFoundException("The element is not present in the priority queue.");
 
         return _priorities[_positions[handle]];
@@ -354,7 +354,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <returns><c>true</c> if the element is present; otherwise <c>false</c>.</returns>
     public bool TryGetPriority(TElement element, out TPriority priority)
     {
-        if (!_index.TryGetValue(element, out int handle))
+        if (!TryFind(element, out _, out int handle))
         {
             priority = default!;
             return false;
@@ -373,7 +373,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <exception cref="KeyNotFoundException"><paramref name="element"/> is not present.</exception>
     public void Update(TElement element, TPriority priority)
     {
-        if (!_index.TryGetValue(element, out int handle))
+        if (!TryFind(element, out _, out int handle))
             throw new KeyNotFoundException("The element is not present in the priority queue.");
 
         UpdateAt(_positions[handle], priority);
@@ -387,7 +387,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <returns><c>true</c> if the element was present and updated; otherwise <c>false</c>.</returns>
     public bool TryUpdate(TElement element, TPriority priority)
     {
-        if (!_index.TryGetValue(element, out int handle))
+        if (!TryFind(element, out _, out int handle))
             return false;
 
         UpdateAt(_positions[handle], priority);
@@ -409,7 +409,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <returns><c>true</c> if the element was present and removed; otherwise <c>false</c>.</returns>
     public bool Remove(TElement element, out TPriority priority)
     {
-        if (!_index.Remove(element, out int handle))
+        if (!TryFind(element, out int entry, out int handle))
         {
             priority = default!;
             return false;
@@ -417,8 +417,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
 
         int slot = _positions[handle];
         priority = _priorities[slot];
-        RemoveAt(slot);
-        _version++;
+        RemoveAt(slot, isIndexed: true, entry);
         return true;
     }
 
@@ -431,9 +430,9 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         if (_count == 0)
             return;
 
-        if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<TElement>())
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TElement>())
             Array.Clear(_elements, 0, _count);
-        if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>())
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>())
             Array.Clear(_priorities, 0, _count);
 
         _index.Clear();
@@ -460,7 +459,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         {
             // The index first: if it rejects the capacity (#570), or the hasher throws while it rehashes, the
             // heap arrays are still untouched.
+            int version = _version;
             _index.EnsureCapacity(capacity);
+            if (version != _version)
+                ThrowModified();
+
             Resize(capacity);
             _version++;
         }
@@ -478,17 +481,24 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// </remarks>
     public void TrimExcess()
     {
-        if (_elements.Length == _count)
-            return;
-
+        int version = _version;
         if (_freeHandle < 0)
         {
             // No handle is free, so the queued elements hold exactly the handles 0.._count-1 and every array
             // can be cut to _count as it stands. The index trims first: it rehashes, if it needs to at all,
             // into a table it builds off to the side, so a hasher that throws there leaves the queue as it was.
+            // It trims even if the arrays fit: a small queue has a larger index than it needs from the start, and
+            // an enqueue that the comparer refused may have grown it.
             _index.TrimExcess();
-            Resize(_count);
-            _version++;
+            if (version != _version)
+                ThrowModified();
+
+            if (_elements.Length != _count)
+            {
+                Resize(_count);
+                _version++;
+            }
+
             return;
         }
 
@@ -496,16 +506,20 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         // to its heap slot, so the handles fit the shorter arrays. The new index and arrays are all built
         // before any old one is replaced: if the hasher throws while the index fills, or an allocation fails,
         // the queue keeps what it had.
+        int count = _count;
         var index = new CelerityDictionary<TElement, int, THasher>(0);
-        index.TrimExcess(_count);
-        for (int slot = 0; slot < _count; slot++)
+        index.TrimExcess(count);
+        for (int slot = 0; slot < count && version == _version; slot++)
             index.Add(_elements[slot], slot);
 
-        TElement[] elements = _elements.AsSpan(0, _count).ToArray();
-        TPriority[] priorities = _priorities.AsSpan(0, _count).ToArray();
-        int[] handles = new int[_count];
-        int[] positions = new int[_count];
-        for (int slot = 0; slot < _count; slot++)
+        if (version != _version)
+            ThrowModified();
+
+        TElement[] elements = _elements.AsSpan(0, count).ToArray();
+        TPriority[] priorities = _priorities.AsSpan(0, count).ToArray();
+        int[] handles = new int[count];
+        int[] positions = new int[count];
+        for (int slot = 0; slot < count; slot++)
         {
             handles[slot] = slot;
             positions[slot] = slot;
@@ -535,136 +549,250 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
 
     // ---- internals ---------------------------------------------------------------------------------
     //
-    // Nothing below calls the hasher. Each public call makes all of its hasher calls, through the index,
-    // before it changes any element, priority or _count; and an index add or remove that throws leaves the
-    // index's contents as they were (#720). So a hasher that throws cannot leave the two out of step (#718).
+    // Each public call runs all of its user code before it changes any element, priority or _count: the hasher and
+    // the elements' Equals inside the index (TryFind, TryFindForInsertion, and PrepareRemoval, which hashes a removed
+    // element's neighbours), and the comparer inside Plan, which writes nothing. The rest only copies: Grow, the
+    // index's InsertFound and RemoveFound, and Place. So a hasher (#718) or a comparer (#729) that throws leaves the
+    // queue as it was, and the heap and the index in step. Without a comparer that could throw there is nothing to
+    // plan: Sift then compares while it copies.
+    //
+    // User code can also change this queue instead of throwing. What a call has worked out does not fit the queue any
+    // more then, and an index entry it found may lie outside the index's arrays, which are used unchecked. So every
+    // step that runs user code makes sure afterwards that nothing changed, and throws otherwise.
 
-    // The handle the next new element takes: the most recently freed one, else the next never-used one.
-    private int NextHandle() => _freeHandle < 0 ? _count : _freeHandle;
-
-    // Files an element the index has just accepted under `handle` (NextHandle's answer) as a fresh leaf and
-    // sifts it up into place. The caller has already grown the arrays if they were full.
-    private void Append(int handle, TElement element, TPriority priority)
+    // Finds a queued element's index entry and its handle.
+    private bool TryFind(TElement element, out int entry, out int handle)
     {
-        if (handle == _freeHandle)
+        int version = _version;
+        bool found = _index.TryFind(element, out entry, out handle);
+        if (version != _version)
+            ThrowModified();
+
+        return found;
+    }
+
+    // Finds the vacant index entry for a new element, or returns false with the handle of a queued one.
+    private bool TryFindForInsertion(TElement element, out int entry, out int handle)
+    {
+        int version = _version;
+        bool isNew = _index.TryFindForInsertion(element, out entry, out handle);
+        if (version != _version)
+            ThrowModified();
+
+        return isNew;
+    }
+
+    // Adds an element the index does not hold, given the vacant index entry found for it. Finds the new leaf's resting
+    // slot first, so a comparer that throws changes nothing; then grows, before the index learns the element, so a
+    // failed allocation cannot leave it indexed but not queued.
+    private void Append(int entry, TElement element, TPriority priority)
+    {
+        int slot = _count;
+        int target = Plan(slot, priority, slot);
+        if (slot == _elements.Length)
+            Grow();
+
+        // Take the most recently freed handle, else the next never-used one.
+        int handle = _freeHandle;
+        if (handle < 0)
+            handle = slot;
+        else
             _freeHandle = _positions[handle];
 
-        int slot = _count;
-        _elements[slot] = element;
-        _priorities[slot] = priority;
-        _handles[slot] = handle;
-        _positions[handle] = slot;
+        _index.InsertFound(entry, element, handle);
         _count = slot + 1;
-        SiftUp(slot);
+        Settle(slot, target, element, priority, handle);
         _version++;
     }
 
-    // Changes the priority at a known slot and re-heapifies from there. Setting a priority is an observable
-    // mutation (even when the element does not move), so this always bumps _version to invalidate enumerators.
+    // Changes the priority at a slot and re-heapifies from there. Setting a priority is an observable mutation (even
+    // when the element does not move), so this always bumps _version to invalidate enumerators.
     private void UpdateAt(int slot, TPriority priority)
     {
-        _priorities[slot] = priority;
-        SiftUpOrDown(slot);
+        int target = Plan(slot, priority, _count);
+        Settle(slot, target, _elements[slot], priority, _handles[slot]);
         _version++;
     }
 
-    // Removes the element occupying slot, which the caller has already dropped from the index: free its handle,
-    // overwrite the slot with the last heap element, drop the tail, and restore the heap property at slot (the
-    // moved element may need to travel up or down). Caller bumps _version.
-    private void RemoveAt(int slot)
+    // Removes the root, the element Dequeue is returning. An element whose hash changed while it was queued has no
+    // index entry to find; it is still the root, so it is dequeued all the same.
+    private void RemoveRoot(TElement element)
     {
+        bool isIndexed = TryFind(element, out int entry, out _);
+        RemoveAt(0, isIndexed, entry);
+    }
+
+    // Removes the element at slot, given the index entry just found for it, if it has one. Plans where the last heap
+    // entry lands when it takes the slot over, then lets the index close the gap the element will leave there. Only
+    // then drops the element from both and frees its handle.
+    private void RemoveAt(int slot, bool isIndexed, int entry)
+    {
+        int last = _count - 1;
+        int target = slot == last ? slot : Plan(slot, _priorities[last], last);
+        if (isIndexed)
+        {
+            int version = _version;
+            entry = _index.PrepareRemoval(entry);
+            if (version != _version)
+                ThrowModified();
+
+            _index.RemoveFound(entry);
+        }
+
         int handle = _handles[slot];
         _positions[handle] = _freeHandle;
         _freeHandle = handle;
-
-        int last = --_count;
+        _count = last;
         if (slot != last)
+            Settle(slot, target, _elements[last], _priorities[last], _handles[last]);
+
+        ClearSlot(last);
+        _version++;
+    }
+
+    // Changes whenever the queue or its index does. The index counts separately because an enqueue the comparer
+    // refuses can have grown the index and changed nothing else.
+    private long Stamp() => ((long)_version << 32) | (uint)_index.Version;
+
+    // Where an entry with this priority comes to rest when it is put at slot in a heap of `count` entries: up while it
+    // orders before its parent, otherwise down while a child orders before it. A queue that needs no plan gets slot.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Plan(int slot, TPriority priority, int count) =>
+        _comparer is null ? slot : Plan(_comparer, slot, priority, count);
+
+    // Calls only the comparer and changes nothing. Reads the array it started with, so it stays in bounds even if the
+    // comparer makes the queue replace it. Out of line, like Grow, so that callers which never plan do not pay for it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int Plan(IComparer<TPriority> comparer, int slot, TPriority priority, int count)
+    {
+        long stamp = Stamp();
+        TPriority[] priorities = _priorities;
+        int target = slot;
+        while (target > 0)
         {
-            MoveInto(slot, last);
-            ClearSlot(last);
-            SiftUpOrDown(slot);
+            int parent = Parent(target);
+            if (Compare(comparer, priority, priorities[parent], stamp) >= 0)
+                break;
+
+            target = parent;
         }
+
+        if (target == slot)
+        {
+            while (true)
+            {
+                int left = (target << 1) + 1;
+                if (left >= count)
+                    break;
+
+                int right = left + 1;
+                int child = right < count && Compare(comparer, priorities[right], priorities[left], stamp) < 0
+                    ? right
+                    : left;
+                if (Compare(comparer, priorities[child], priority, stamp) >= 0)
+                    break;
+
+                target = child;
+            }
+        }
+
+        if (stamp != Stamp())
+            ThrowModified();
+
+        return target;
+    }
+
+    // Compares two priorities for Plan. Removing an element releases its priority, so a comparer that does so leaves a
+    // null in the array Plan is reading. Stops at once then, before the comparer is given that null to compare.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int Compare(IComparer<TPriority> comparer, TPriority x, TPriority y, long stamp)
+    {
+        int order = comparer.Compare(x, y);
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>() && stamp != Stamp())
+            ThrowModified();
+
+        return order;
+    }
+
+    // Puts an entry at slot, whose storage it overwrites, and restores the heap order from there: by the plan, or in one
+    // pass for a queue that needs none. Calls nothing that could fail part-way.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Settle(int slot, int target, TElement element, TPriority priority, int handle)
+    {
+        if (_comparer is null)
+            Sift(slot, element, priority, handle);
         else
-        {
-            ClearSlot(last);
-        }
+            Place(slot, target, element, priority, handle);
     }
 
-    // Restores the min-heap invariant at slot after its priority changed or it was overwritten. Sifts up when
-    // the element is smaller than its parent, otherwise down. Returns whether it moved.
-    private bool SiftUpOrDown(int slot)
+    // Plan and Place at once, with the same comparisons: each entry passed moves one level towards slot straight away.
+    private void Sift(int slot, TElement element, TPriority priority, int handle)
     {
-        if (slot > 0 && Less(slot, Parent(slot)))
-            return SiftUp(slot);
-
-        return SiftDown(slot);
-    }
-
-    // Bubbles the element at slot toward the root while it is smaller than its parent. Returns whether it moved.
-    private bool SiftUp(int slot)
-    {
-        bool moved = false;
+        int start = slot;
         while (slot > 0)
         {
             int parent = Parent(slot);
-            if (!Less(slot, parent))
+            if (Comparer<TPriority>.Default.Compare(priority, _priorities[parent]) >= 0)
                 break;
 
-            Swap(slot, parent);
+            Move(parent, slot);
             slot = parent;
-            moved = true;
         }
 
-        return moved;
-    }
-
-    // Pushes the element at slot toward the leaves while a child is smaller than it. Returns whether it moved.
-    private bool SiftDown(int slot)
-    {
-        bool moved = false;
-        while (true)
+        if (slot == start)
         {
-            int left = (slot << 1) + 1;
-            if (left >= _count)
-                break;
+            int count = _count;
+            while (true)
+            {
+                int child = (slot << 1) + 1;
+                if (child >= count)
+                    break;
 
-            int smallest = left;
-            int right = left + 1;
-            if (right < _count && Less(right, left))
-                smallest = right;
+                int right = child + 1;
+                if (right < count && Comparer<TPriority>.Default.Compare(_priorities[right], _priorities[child]) < 0)
+                    child = right;
+                if (Comparer<TPriority>.Default.Compare(_priorities[child], priority) >= 0)
+                    break;
 
-            if (!Less(smallest, slot))
-                break;
-
-            Swap(slot, smallest);
-            slot = smallest;
-            moved = true;
+                Move(child, slot);
+                slot = child;
+            }
         }
 
-        return moved;
+        Write(slot, element, priority, handle);
     }
 
-    private static int Parent(int slot) => (slot - 1) >> 1;
-
-    // True when the priority at slot a orders before the priority at slot b under the comparer.
-    private bool Less(int a, int b) => _comparer.Compare(_priorities[a], _priorities[b]) < 0;
-
-    // Swaps two heap slots and repoints both elements' handles. The index is untouched: a handle does not change
-    // when its element moves.
-    private void Swap(int a, int b)
+    // Carries out a plan: writes the given entry at target, an ancestor or a descendant of slot, and moves each entry on
+    // the way one level towards slot.
+    private void Place(int slot, int target, TElement element, TPriority priority, int handle)
     {
-        (_elements[a], _elements[b]) = (_elements[b], _elements[a]);
-        (_priorities[a], _priorities[b]) = (_priorities[b], _priorities[a]);
-        int toA = _handles[b];
-        int toB = _handles[a];
-        _handles[a] = toA;
-        _handles[b] = toB;
-        _positions[toA] = a;
-        _positions[toB] = b;
+        // Upwards: each ancestor passed moves down into the gap.
+        while (slot > target)
+        {
+            int parent = Parent(slot);
+            Move(parent, slot);
+            slot = parent;
+        }
+
+        // Downwards, from the far end: the entry takes target's place, the one it displaces takes its parent's,
+        // and so on up to slot.
+        while (target > slot)
+        {
+            TElement displacedElement = _elements[target];
+            TPriority displacedPriority = _priorities[target];
+            int displacedHandle = _handles[target];
+            Write(target, element, priority, handle);
+            element = displacedElement;
+            priority = displacedPriority;
+            handle = displacedHandle;
+            target = Parent(target);
+        }
+
+        Write(slot, element, priority, handle);
     }
 
-    // Copies the element at slot `from` into slot `to` and repoints its handle. Does not touch `from`.
-    private void MoveInto(int to, int from)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Move(int from, int to)
     {
         _elements[to] = _elements[from];
         _priorities[to] = _priorities[from];
@@ -673,15 +801,39 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         _positions[handle] = to;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Write(int slot, TElement element, TPriority priority, int handle)
+    {
+        _elements[slot] = element;
+        _priorities[slot] = priority;
+        _handles[slot] = handle;
+        _positions[handle] = slot;
+    }
+
+    [DoesNotReturn]
+    private static void ThrowModified() => throw new InvalidOperationException(
+        "The priority queue was modified by its own comparer or hasher, or by an element's Equals.");
+
+    private static int Parent(int slot) => (slot - 1) >> 1;
+
+    // Whether TPriority's default comparer runs only the runtime's own code, which cannot throw or reach this queue.
+    private static bool DefaultComparerCannotThrow => typeof(TPriority).IsPrimitive || typeof(TPriority).IsEnum
+        || typeof(TPriority) == typeof(decimal) || typeof(TPriority) == typeof(Half)
+        || typeof(TPriority) == typeof(Int128) || typeof(TPriority) == typeof(UInt128)
+        || typeof(TPriority) == typeof(TimeSpan) || typeof(TPriority) == typeof(DateTime)
+        || typeof(TPriority) == typeof(DateTimeOffset) || typeof(TPriority) == typeof(DateOnly)
+        || typeof(TPriority) == typeof(TimeOnly);
+
     // Clears reference-bearing storage in a slot so a removed element/priority is not pinned by the array.
     private void ClearSlot(int slot)
     {
-        if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<TElement>())
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TElement>())
             _elements[slot] = default!;
-        if (System.Runtime.CompilerServices.RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>())
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<TPriority>())
             _priorities[slot] = default!;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Grow()
     {
         // Double the capacity, but clamp to Array.MaxLength and guard the int overflow that a naive `* 2`
@@ -691,10 +843,8 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         int newCapacity = current == 0 ? DefaultCapacity : current * 2;
         newCapacity = ClampGrowth(newCapacity, current);
 
-        // The enqueue that grows the queue can still be refused after this, by a hasher that throws inside the
-        // index's add, so the reallocation bumps _version itself rather than leaving it to the enqueue.
+        // Nothing can refuse the enqueue any more, so the version bump is left to it.
         Resize(newCapacity);
-        _version++;
     }
 
     // The growth ceiling, split out because neither arm is reachable from the public API. Grow() runs only
