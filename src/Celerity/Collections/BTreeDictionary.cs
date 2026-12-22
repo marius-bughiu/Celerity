@@ -652,8 +652,11 @@ public class BTreeDictionary<TKey, TValue, TComparer>
             int index = path[level];
             if (node.Children![index]!.Count == MinKeys)
             {
-                index = Fill(node, index, out int shift);
-                path[level + 1] += shift;
+                path[level + 1] += Fill(node, index);
+
+                // Merged into its left sibling, as in RemoveFrom.
+                if (index > node.Count)
+                    index--;
             }
 
             node = node.Children![index]!;
@@ -889,7 +892,7 @@ public class BTreeDictionary<TKey, TValue, TComparer>
                 knownPresent = true;
             }
 
-            Fill(node, index, out _);
+            Fill(node, index);
 
             // The comparer still runs on the way down, and a comparer that throws would leave this rebalance in
             // place. Invalidate live enumerators now rather than after the removal completes, and drop an
@@ -965,7 +968,7 @@ public class BTreeDictionary<TKey, TValue, TComparer>
             // Fill borrows from the left sibling or merges into it; either way the rightmost child afterwards
             // sits at Children[node.Count].
             if (node.Children![node.Count]!.Count == MinKeys)
-                Fill(node, node.Count, out _);
+                Fill(node, node.Count);
 
             node = node.Children![node.Count]!;
         }
@@ -986,7 +989,7 @@ public class BTreeDictionary<TKey, TValue, TComparer>
         while (!node.IsLeaf)
         {
             if (node.Children![0]!.Count == MinKeys)
-                Fill(node, 0, out _);
+                Fill(node, 0);
 
             node = node.Children![0]!;
         }
@@ -998,33 +1001,31 @@ public class BTreeDictionary<TKey, TValue, TComparer>
     }
 
     // Grows Children[index] past MinKeys by borrowing one key from a sibling, or by merging with one. Returns
-    // the index of the child that now holds the old child's keys, and reports in `shift` how far those keys
-    // (and, in an internal child, its children) moved right within it: one after a borrow from the left, the
-    // left sibling's old count plus the separator after a merge into the left sibling, and zero otherwise.
-    private static int Fill(Node node, int index, out int shift)
+    // how far that moved the child's own keys (and, in an internal child, its children) to the right. An out
+    // parameter instead would keep the JIT from turning RemoveFrom's recursion into a loop.
+    private static int Fill(Node node, int index)
     {
-        shift = 0;
         if (index > 0 && node.Children![index - 1]!.Count > MinKeys)
         {
             BorrowFromPrevious(node, index);
-            shift = 1;
-        }
-        else if (index < node.Count && node.Children![index + 1]!.Count > MinKeys)
-        {
-            BorrowFromNext(node, index);
-        }
-        else if (index < node.Count)
-        {
-            Merge(node, index);
-        }
-        else
-        {
-            shift = node.Children![index - 1]!.Count + 1;
-            Merge(node, index - 1);
-            index--;
+            return 1;
         }
 
-        return index;
+        if (index < node.Count && node.Children![index + 1]!.Count > MinKeys)
+        {
+            BorrowFromNext(node, index);
+            return 0;
+        }
+
+        if (index < node.Count)
+        {
+            Merge(node, index);
+            return 0;
+        }
+
+        // The keys now follow the left sibling's, of which there were MinKeys, and the separator.
+        Merge(node, index - 1);
+        return MinKeys + 1;
     }
 
     // Rotates right: the parent's separator drops into the child's front, and the left sibling's last key

@@ -142,8 +142,9 @@ public class RangeMapThrowingComparerTests
     [Fact]
     public void MergingBothNeighbours_InATwoLevelTree_EveryThrowIsContained()
     {
-        // 33 alternating ranges make a two-level tree whose leaves sit at the minimum once the middle range is
-        // removed, so removing the merged neighbour has to rebalance before it reaches the key.
+        // 33 alternating ranges make a two-level tree. Removing the middle range leaves its leaf at the minimum, so
+        // removing the merged neighbour borrows from the other leaf before it reaches the key, unless the neighbour
+        // is the root's own key.
         var build = new List<Op>();
         for (int i = 0; i < 33; i++)
             build.Add(new Op(true, i * 2, (i * 2) + 2, (i & 1) == 0 ? "A" : "B"));

@@ -340,16 +340,15 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
         // settled before the first write, so a throw up to there leaves the map untouched. Applying the plan still
         // searches the tree, but a key comparer that throws then costs only keys inside [start, end) their values.
         bool haveFirst = _segments.TryGetUpperBound(start, out KeyValuePair<TKey, Segment> first);
-        bool firstStraddlesStart = haveFirst && _comparer.Compare(first.Value.Start, start) < 0;
+        int firstStartOrder = haveFirst ? _comparer.Compare(first.Value.Start, start) : 1;
         int firstEndOrder = haveFirst ? _comparer.Compare(first.Key, end) : -1;
+        bool firstStraddlesStart = firstStartOrder < 0;
 
         // The only no-op a non-empty assignment can be: in canonical form, a range already mapped to an equal
         // value throughout is necessarily a single stored range, since two adjacent equal ones would have been
         // merged. It is the first range ending after start, starting at or before start and ending at or after
         // end.
-        bool firstCovers = haveFirst
-            && firstEndOrder >= 0
-            && (firstStraddlesStart || _comparer.Compare(first.Value.Start, start) == 0);
+        bool firstCovers = firstStartOrder <= 0 && firstEndOrder >= 0;
         if (firstCovers && _valueComparer.Equals(first.Value.Value, value))
             return;
 
@@ -476,7 +475,7 @@ public class RangeMap<TKey, TValue, TComparer> : IReadOnlyCollection<Interval<TK
         }
 
         // The first range ending after end keeps only what lies past end. Unless that is the first range itself, it is
-        // the one where the removals stop, so it takes no search of its own.
+        // the one where the removals stop, so only its slot is still to be looked up.
         _version++;
         KeyValuePair<TKey, Segment> right = first;
         bool trimRight = firstEndOrder > 0
