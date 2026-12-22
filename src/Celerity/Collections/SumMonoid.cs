@@ -10,8 +10,8 @@ namespace Celerity.Collections;
 /// A <see cref="SegmentTree{T, TMonoid}"/> over this monoid answers range <b>sums</b>, which
 /// <see cref="FenwickTree{T}"/> also does — in half the memory and with a shorter constant, because addition
 /// has an inverse and a Fenwick tree exploits that. Prefer <see cref="FenwickTree{T}"/> for sums. This monoid is
-/// for floating-point and <see cref="decimal"/> values outside that tree's numeric domain (see its remarks), and
-/// for a tree that has to be switchable between a sum fold and a non-invertible one.
+/// for floating-point and <see cref="decimal"/> values that must read back exactly (see <b>Numeric domain</b> in that
+/// tree's remarks), and for a tree that has to be switchable between a sum fold and a non-invertible one.
 /// <para>
 /// This is the one shipped fold that is <b>not</b> idempotent — <c>a + a</c> is not <c>a</c> — so it
 /// deliberately does not implement <see cref="IIdempotentMonoid{T}"/> and cannot fold a

@@ -58,18 +58,22 @@ namespace Celerity.Collections;
 /// at index <c>0</c>, <c>1m / 3m</c> at index <c>1</c> reads back one digit short.
 /// </description></item>
 /// <item><description>
-/// One infinite or NaN value makes every value at a later index read back NaN (<c>∞ − ∞</c>), and only
-/// <see cref="Clear"/> recovers. Finite values whose running sum overflows to infinity can do the same.
+/// One infinite or NaN value makes every value at a later index read back NaN (<c>∞ − ∞</c>). Overwriting it makes
+/// that element read back NaN too, and only <see cref="Clear"/> recovers. Finite values whose running sum overflows
+/// to infinity can do the same.
 /// </description></item>
 /// <item><description>
 /// A checked type such as <see cref="decimal"/> throws <see cref="OverflowException"/> when a sum formed along the
 /// way leaves its range, even if the result would fit. So a read can throw on values that were stored without error.
 /// <see cref="Add(int, T)"/> and the indexer setter throw before they write anything, so the tree keeps its values.
+/// They compute the new sums in a scratch array of at most 31 elements first.
 /// </description></item>
 /// </list>
 /// <para>
-/// Where those limits matter, a <see cref="SegmentTree{T, TMonoid}"/> with <see cref="SumMonoid{T}"/> stores the
-/// values themselves: each reads back exactly, and an infinity affects only the ranges that contain it.
+/// Where rounding or an infinity matters, a <see cref="SegmentTree{T, TMonoid}"/> with <see cref="SumMonoid{T}"/>
+/// stores the values themselves: each reads back exactly, and an infinity affects only the ranges that contain it. It
+/// does not help with overflow, because it stores sums as well; that takes a type with more range, such as
+/// <see cref="BigInteger"/>. The addition of a number type of your own must not modify the tree.
 /// </para>
 /// </remarks>
 public sealed class FenwickTree<T> : IReadOnlyCollection<T>
@@ -183,12 +187,9 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
 
         // Linear-time build: every cell now holds its own logical value; one ascending pass pushes each into
         // its parent, after which each holds its correct range sum — O(n), not O(n log n) point-inserts.
-        // `parent` is widened to long for the same reason as the ascent in AddCore: at k == 1 << 30 the parent
-        // index is 1 << 31, which overflows a signed int and wraps negative, passing the `<= _length` guard and
-        // then indexing out of bounds. The guard keeps the cast back in range.
         for (int k = 1; k <= _length; k++)
         {
-            long parent = k + (long)(k & -k);
+            long parent = NextCell(k);
             if (parent <= _length)
                 _tree[(int)parent] += _tree[k];
         }
@@ -235,8 +236,10 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
             if ((uint)index >= (uint)_length)
                 ThrowIndexOutOfRange(index);
 
+            // Compared, not only subtracted: assigning a stored infinity again would subtract to NaN, not zero.
             T current = RangeSumCore(index, index + 1);
-            AddCore(index, value - current);
+            if (value != current)
+                AddCore(index, value - current);
         }
     }
 
@@ -341,8 +344,7 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     //
     // A zero delta is a no-op: it leaves every cell unchanged, so it skips both the walk and the version bump
     // (matching the rest of the library, where an operation that does not change the observable state does not
-    // invalidate active enumerators). This also covers the indexer setter, which reaches here with
-    // `value - current` — zero exactly when the assigned value is the one already stored.
+    // invalidate active enumerators).
     private void AddCore(int index, T delta)
     {
         if (T.IsZero(delta))
@@ -357,12 +359,7 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
             return;
         }
 
-        // The cursor is widened to long because the ascent adds the lowest set bit each step: at k == 1 << 30
-        // the next index is 1 << 31, which overflows a signed int and wraps to int.MinValue — a negative value
-        // that would still pass a `<= _length` test and then index the array out of bounds. Lengths that large
-        // are permitted (the ceiling is Array.MaxLength - 1), so the widening is a correctness fix, not a
-        // theoretical one. The loop still terminates at _length, so the cast back is always in range.
-        for (long k = index + 1; k <= _length; k += k & -k)
+        for (long k = index + 1; k <= _length; k = NextCell(k))
             _tree[(int)k] += delta;
 
         _version++;
@@ -378,11 +375,11 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
         int count = 0;
         try
         {
-            for (long k = index + 1; k <= _length; k += k & -k)
+            for (long k = index + 1; k <= _length; k = NextCell(k))
                 pending[count++] = _tree[(int)k] + delta;
 
             count = 0;
-            for (long k = index + 1; k <= _length; k += k & -k)
+            for (long k = index + 1; k <= _length; k = NextCell(k))
                 _tree[(int)k] = pending[count++];
         }
         finally
@@ -394,6 +391,13 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
 
         _version++;
     }
+
+    // The next cell on an ascent: the cursor plus its lowest set bit. A long, because the step from 1 << 30 lands on
+    // 1 << 31, which wraps an int to int.MinValue — a negative value that would still pass a `<= _length` test and then
+    // index the array out of bounds. Lengths that large are permitted (the ceiling is Array.MaxLength - 1), so this is a
+    // correctness fix, not a theoretical one. Every ascent stops at _length, so casting a cursor back is always in range.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long NextCell(long k) => k + (k & -k);
 
     // An ascent visits at most one cell per bit position of the length, because each step at least doubles the lowest
     // set bit of the cursor.
@@ -456,6 +460,9 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
         /// <summary>Advances the enumerator to the next logical value.</summary>
         /// <returns><c>true</c> if there is a next value; otherwise <c>false</c>.</returns>
         /// <exception cref="InvalidOperationException">The tree was modified during enumeration.</exception>
+        /// <exception cref="OverflowException">
+        /// The tree holds a checked type such as <see cref="decimal"/>, and a sum formed along the way leaves its range.
+        /// </exception>
         public bool MoveNext()
         {
             if (_version != _tree._version)

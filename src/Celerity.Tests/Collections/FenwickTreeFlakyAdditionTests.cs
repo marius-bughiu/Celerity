@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Celerity.Collections;
 
 namespace Celerity.Tests.Collections;
@@ -81,11 +82,42 @@ public class FenwickTreeFlakyAdditionTests
     }
 
     [Fact]
+    public void Update_ShouldComputeBeforeItWrites_ExactlyForTypesWhoseAdditionCanThrow()
+    {
+        // The built-in types that wrap or round keep the one-pass update. Everything else gets the scratch cells.
+        AssertWritesDirectly<byte>();
+        AssertWritesDirectly<sbyte>();
+        AssertWritesDirectly<short>();
+        AssertWritesDirectly<ushort>();
+        AssertWritesDirectly<char>();
+        AssertWritesDirectly<int>();
+        AssertWritesDirectly<uint>();
+        AssertWritesDirectly<long>();
+        AssertWritesDirectly<ulong>();
+        AssertWritesDirectly<nint>();
+        AssertWritesDirectly<nuint>();
+        AssertWritesDirectly<Int128>();
+        AssertWritesDirectly<UInt128>();
+        AssertWritesDirectly<Half>();
+        AssertWritesDirectly<float>();
+        AssertWritesDirectly<double>();
+        AssertWritesDirectly<NFloat>();
+
+        Assert.NotNull(PendingOf(new FenwickTree<decimal>(4)));
+        Assert.NotNull(PendingOf(new FenwickTree<BigInteger>(4)));
+        Assert.NotNull(PendingOf(new FenwickTree<FlakyNumber>(4)));
+
+        static void AssertWritesDirectly<T>() where T : struct, INumber<T> => Assert.Null(PendingOf(new FenwickTree<T>(4)));
+    }
+
+    private static T[]? PendingOf<T>(FenwickTree<T> tree) where T : struct, INumber<T> =>
+        (T[]?)typeof(FenwickTree<T>).GetField("_pending", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(tree);
+
+    [Fact]
     public void Add_ShouldNotRetainTheValuesItComputed_WhetherOrNotItThrows()
     {
         var tree = new FenwickTree<FlakyNumber>(8);
-        FieldInfo field = typeof(FenwickTree<FlakyNumber>).GetField("_pending", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var pending = Assert.IsType<FlakyNumber[]>(field.GetValue(tree));
+        FlakyNumber[] pending = PendingOf(tree)!;
 
         // Adding at index 0 touches cells 1, 2, 4 and 8. Fail each of the four additions in turn, then none.
         for (int failOn = 1; failOn <= 5; failOn++)

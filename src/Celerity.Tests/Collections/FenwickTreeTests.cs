@@ -419,8 +419,8 @@ public class FenwickTreeTests
         Assert.Equal(new object?[] { 2, 4, 6 }, result);
     }
 
-    // Regression for the index-overflow fix. Both Fenwick ascents advance by adding the lowest set bit, so at
-    // k == 1 << 30 the next index is 1 << 31 — which overflows a signed int and wraps to int.MinValue, a
+    // Regression for the index-overflow fix. Every Fenwick ascent advances by adding the lowest set bit (NextCell),
+    // so at k == 1 << 30 the next index is 1 << 31 — which overflows a signed int and wraps to int.MinValue, a
     // negative value that still passes the `<= _length` bound and then indexes the array out of range. Lengths
     // that large are permitted (the ceiling is Array.MaxLength - 1), so this is reachable rather than
     // theoretical: the smallest INumber<T> is one byte, making a 2^30-element tree about 1 GiB.
@@ -628,8 +628,26 @@ public class FenwickTreeTests
         Assert.True(double.IsNaN(tree[1]));
         Assert.True(double.IsNaN(tree.RangeSum(1, 3)));
 
+        // Overwriting it does not help: its own readback is now a difference that involves ∞ as well.
+        tree[0] = 5.0;
+        Assert.True(double.IsNaN(tree[0]));
+        Assert.True(double.IsNaN(tree[1]));
+
         tree.Clear();
         Assert.Equal(new[] { 0.0, 0.0, 0.0 }, tree.ToArray());
+    }
+
+    [Fact]
+    public void IndexerSet_ShouldBeANoOp_WhenAStoredInfinityIsAssignedAgain()
+    {
+        // ∞ − ∞ is NaN, so a setter that only looked at the difference would turn the element itself into NaN.
+        var tree = new FenwickTree<double>(new[] { 1.0, double.PositiveInfinity });
+        var enumerator = tree.GetEnumerator();
+
+        tree[1] = double.PositiveInfinity;
+
+        Assert.Equal(new[] { 1.0, double.PositiveInfinity }, tree.ToArray());
+        Assert.True(enumerator.MoveNext());
     }
 
     [Fact]
@@ -656,6 +674,10 @@ public class FenwickTreeTests
 
         Assert.Equal(0.3333333333333333333333333333m, 1m / 3m);
         Assert.Equal(0.333333333333333333333333333m, tree[1]);
+
+        // And the extreme: 1e28 leaves a decimal no digit for a tenth.
+        tree = new FenwickTree<decimal>(new[] { 1e28m, 0.1m });
+        Assert.Equal(0m, tree[1]);
     }
 
     [Fact]
@@ -684,7 +706,7 @@ public class FenwickTreeTests
     [Fact]
     public void SegmentTreeWithSumMonoid_ShouldReadBackExactly_WhereAFenwickTreeCannot()
     {
-        // The alternative the docs name for data outside the numeric domain.
+        // The alternative the docs name for values that must read back exactly.
         var absorbed = new SegmentTree<double, SumMonoid<double>>(new[] { 1e20, 1.0, 2.0 });
         var infinite = new SegmentTree<double, SumMonoid<double>>(new[] { double.PositiveInfinity, 1.0, 2.0 });
 
@@ -692,5 +714,10 @@ public class FenwickTreeTests
         Assert.Equal(3.0, absorbed.Query(1, 3));
         Assert.Equal(1.0, infinite[1]);
         Assert.Equal(3.0, infinite.Query(1, 3));
+
+        // It is no way out of an overflow, as the docs say: it stores sums as well. This one the Fenwick tree can hold.
+        var values = new[] { 0m, decimal.MaxValue, decimal.MaxValue };
+        Assert.Equal(decimal.MaxValue, new FenwickTree<decimal>(values)[1]);
+        Assert.Throws<OverflowException>(() => new SegmentTree<decimal, SumMonoid<decimal>>(values));
     }
 }
