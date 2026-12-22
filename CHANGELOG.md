@@ -4,6 +4,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- `AbuseTracker` and `StripedAbuseTracker`: an `Observe` whose hasher or key comparison throws no longer leaves the key counted in some of the tracker's sketches and missing from the others. `Observe` also hashes each key once instead of up to six times, and no longer allocates for string keys. Closes #734.
+
 ## [4.4.0] - 2026-12-20
 
 ### Added
