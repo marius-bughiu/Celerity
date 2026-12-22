@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
+using System.Reflection;
 using Celerity.Collections;
 
 namespace Celerity.Tests.Collections;
@@ -79,9 +80,38 @@ public class FenwickTreeFlakyAdditionTests
         Assert.Equal(new[] { 1m, 2m, 3m, 4m }, tree.Select(n => n.Value).ToArray());
     }
 
+    [Fact]
+    public void Add_ShouldNotRetainTheValuesItComputed_WhetherOrNotItThrows()
+    {
+        var tree = new FenwickTree<FlakyNumber>(8);
+        FieldInfo field = typeof(FenwickTree<FlakyNumber>).GetField("_pending", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var pending = Assert.IsType<FlakyNumber[]>(field.GetValue(tree));
+
+        // Adding at index 0 touches cells 1, 2, 4 and 8. Fail each of the four additions in turn, then none.
+        for (int failOn = 1; failOn <= 5; failOn++)
+        {
+            FlakyNumber.ArmFailureOnCall(failOn);
+            try
+            {
+                if (failOn <= 4)
+                    Assert.Throws<InvalidOperationException>(() => tree.Add(0, new FlakyNumber(1m)));
+                else
+                    tree.Add(0, new FlakyNumber(1m));
+            }
+            finally
+            {
+                FlakyNumber.Disarm();
+            }
+
+            Assert.All(pending, cell => Assert.False(cell.HoldsReference));
+        }
+
+        Assert.Equal(1m, tree.Total.Value);
+    }
+
     /// <summary>
-    /// A decimal-backed number whose <c>+</c> throws on the armed call. The counter is per thread so tests running
-    /// in parallel do not see each other's additions.
+    /// A number whose <c>+</c> throws on the armed call. The counter is per thread so tests running in parallel do not
+    /// see each other's additions. It keeps its <see cref="decimal"/> in a box, so that it holds a reference.
     /// </summary>
     private readonly struct FlakyNumber(decimal value) : INumber<FlakyNumber>
     {
@@ -89,7 +119,11 @@ public class FenwickTreeFlakyAdditionTests
         [ThreadStatic] private static int s_failOn;
         [ThreadStatic] private static bool s_counting;
 
-        public decimal Value { get; } = value;
+        private readonly object? _value = value;
+
+        public decimal Value => _value is decimal number ? number : 0m;
+
+        public bool HoldsReference => _value is not null;
 
         public static void ArmFailureOnCall(int call) { s_calls = 0; s_failOn = call; s_counting = true; }
 

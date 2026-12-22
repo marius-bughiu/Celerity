@@ -376,15 +376,21 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
     {
         T[] pending = _pending!;
         int count = 0;
-        for (long k = index + 1; k <= _length; k += k & -k)
-            pending[count++] = _tree[(int)k] + delta;
+        try
+        {
+            for (long k = index + 1; k <= _length; k += k & -k)
+                pending[count++] = _tree[(int)k] + delta;
 
-        count = 0;
-        for (long k = index + 1; k <= _length; k += k & -k)
-            _tree[(int)k] = pending[count++];
-
-        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
-            Array.Clear(pending, 0, count);
+            count = 0;
+            for (long k = index + 1; k <= _length; k += k & -k)
+                _tree[(int)k] = pending[count++];
+        }
+        finally
+        {
+            // After a throw as well: values the tree rejected must not stay reachable from it.
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+                Array.Clear(pending, 0, count);
+        }
 
         _version++;
     }
