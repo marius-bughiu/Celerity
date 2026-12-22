@@ -128,10 +128,20 @@ public class AbuseTrackerOptionsTests
     [Fact]
     public void OffenderCapacityCeiling_ShouldMatchTheTopKSketchCeiling()
     {
-        // The tracker restates TopKSketch's private ceiling. Its first rejected value must be one the sketch
-        // rejects too (checked here without allocating), or the tracker would refuse a capacity the sketch takes.
-        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => new TopKSketch<string, StringXxHash3Hasher>(805_306_369));
-        Assert.Equal("capacity", ex.ParamName);
+        // The tracker restates TopKSketch's private ceiling, so pin both to the same value. A sketch that large takes
+        // tens of gigabytes, so neither side can be checked by building one.
+        const int Ceiling = 805_306_368;
+
+        var rejected = Assert.Throws<ArgumentOutOfRangeException>(() => new TopKSketch<string, StringXxHash3Hasher>(Ceiling + 1));
+        Assert.Equal("capacity", rejected.ParamName);
+        Assert.Contains($"{Ceiling}", rejected.Message);
+
+        // The tracker checks its options in order and before it allocates, so a bad DistinctPrecision is reported only
+        // when the OffenderCapacity ahead of it was accepted.
+        var ex = AssertRejected(
+            new AbuseTrackerOptions { OffenderCapacity = Ceiling, DistinctPrecision = 0 },
+            nameof(AbuseTrackerOptions.DistinctPrecision));
+        Assert.DoesNotContain(nameof(AbuseTrackerOptions.OffenderCapacity), ex.Message);
     }
 
     [Theory]
