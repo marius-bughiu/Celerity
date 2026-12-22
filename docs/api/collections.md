@@ -10112,7 +10112,7 @@ public FenwickTree(int length)                 // length logical elements, all z
 public FenwickTree(IEnumerable<T> values)      // O(n) build seeded with values, in order
 ```
 
-`length` must be non-negative and at most `Array.MaxLength - 1` — the 1-based Fenwick layout reserves one array slot (`ArgumentOutOfRangeException` otherwise). The length is **fixed** at construction — the tree does not grow; `Clear` resets the values to zero but keeps the length. The `IEnumerable<T>` overload throws `ArgumentNullException` on a null source and never aliases a caller-supplied array (it copies).
+`length` must be non-negative and at most `Array.MaxLength - 1` — the 1-based Fenwick layout reserves one array slot (`ArgumentOutOfRangeException` otherwise). The length is **fixed** at construction — the tree does not grow; `Clear` resets the values to zero but keeps the length. The `IEnumerable<T>` overload throws `ArgumentNullException` on a null source and never aliases a caller-supplied array (it copies). For a checked `T` such as `decimal` it throws `OverflowException` when a partial sum it forms leaves the type's range (see [Numeric domain](#numeric-domain)).
 
 ### Methods and properties
 
@@ -10120,7 +10120,7 @@ public FenwickTree(IEnumerable<T> values)      // O(n) build seeded with values,
 | --- | --- |
 | `int Count { get; }` | The number of logical elements (the fixed length). |
 | `T Total { get; }` | The sum of every logical element — `PrefixSum(Count)`. |
-| `T this[int index] { get; set; }` | Get/set the logical value at `index`. Both are `O(log n)`; the getter is `RangeSum(index, index + 1)`, the setter applies the delta to reach the new value. Assigning the value already stored is a no-op. |
+| `T this[int index] { get; set; }` | Get/set the logical value at `index`. Both are `O(log n)`; the getter is `RangeSum(index, index + 1)`, the setter applies the delta to reach the new value. Assigning the value already stored is a no-op, unless it is NaN. |
 | `void Add(int index, T delta)` | Add `delta` to the value at `index`, in `O(log n)`. A negative `delta` subtracts (for signed `T`); a zero `delta` is a no-op. |
 | `T PrefixSum(int endExclusive)` | Sum of the logical elements in `[0, endExclusive)`, in `O(log n)`. `PrefixSum(0)` is zero; `PrefixSum(Count)` is `Total`. |
 | `T RangeSum(int start, int endExclusive)` | Sum of the logical elements in the half-open range `[start, endExclusive)`, in `O(log n)`. An empty range sums to zero. |
@@ -10128,6 +10128,30 @@ public FenwickTree(IEnumerable<T> values)      // O(n) build seeded with values,
 | `Enumerator GetEnumerator()` | Struct enumerator yielding the logical values in index order (`O(n log n)` total). |
 
 Index and range arguments are bounds-checked (`ArgumentOutOfRangeException`): `index` must be in `[0, Count)`, a prefix bound in `[0, Count]`, and a range must satisfy `0 ≤ start ≤ endExclusive ≤ Count`. Reads never mutate, so they never invalidate an enumerator. `Add` and the indexer setter do, except when they are no-ops (a zero delta, or assigning the value already stored), which leave both the state and any active enumerator untouched. `Clear` always does, even on a tree whose values are already all zero. Not thread-safe.
+
+### Numeric domain
+
+The tree stores partial sums rather than the values, and reads a value back as the difference of two prefix sums. What that means depends on `T`:
+
+- **Integer types** (`int`, `long`, `uint`, `ulong`, …) round-trip every value exactly. Their addition wraps modulo the type's width, so a sum past the type's range still subtracts back to the value stored.
+- **Floating-point types and `decimal`** round. Expect errors relative to the largest partial sum the tree has held since it was built or last cleared, not to each value. In a `FenwickTree<double>` holding `1e20` at index `0`, setting index `1` to `5.0` reads back `0`, and overwriting the `1e20` does not bring it back. A `decimal` sum keeps 28–29 significant digits: with `8m` at index `0`, `1m / 3m` at index `1` reads back one digit short, and with `1e28m` there, `0.1m` reads back `0`.
+- **Infinity and NaN** spread. One such value makes every value at a later index read back NaN (`∞ − ∞`). Assigning over it makes that element read back NaN too, and only `Clear` recovers. Finite values whose running sum overflows to infinity can do the same, as 100 values of `1000` do in a `FenwickTree<Half>`. Assigning NaN always counts as a change, because an element that reads back NaN may hold another value.
+- **Checked types** (`decimal`, or your own `INumber<T>` whose addition throws) throw `OverflowException` when a sum formed along the way leaves the type's range, even if the result would fit. The constructor, `Add`, the indexer, `PrefixSum`, `RangeSum`, `Total` and enumeration all form sums, so a read can throw on values that were stored without error. `Add` and the indexer setter throw before writing anything, so the tree keeps its values and live enumerators stay valid. They compute the new sums in a scratch array of at most 31 elements first.
+
+Where rounding or an infinity matters, use a [`SegmentTree<T, SumMonoid<T>>`](#segmenttreet-tmonoid). It takes twice the memory but stores the values themselves: each reads back exactly, and an infinity affects only the ranges that contain it. It does not help with overflow, because it stores sums as well; that takes a type with more range, such as `BigInteger`.
+
+A number type of your own works too, as long as its addition does not modify the tree.
+
+```csharp
+var tree = new FenwickTree<double>(new[] { 1e20, 1.0 });
+Console.WriteLine(tree[1]);   // 0 — the 1.0 was absorbed into the 1e20 prefix sum
+tree[1] = 5.0;
+Console.WriteLine(tree[1]);   // still 0
+
+var money = new FenwickTree<decimal>(new[] { 0m, decimal.MaxValue });
+try { money.Add(0, 1m); } catch (OverflowException) { }
+Console.WriteLine(money[0]);  // 0 — the failed add wrote nothing
+```
 
 ### Choosing it
 
@@ -10163,7 +10187,7 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
 
 A **segment tree** is a fixed-length, array-backed sequence that answers the aggregate of any half-open range under an arbitrary **associative** operation, and applies point updates, in `O(log n)` each — over a single flat array of `2n` elements with no per-node object overhead.
 
-It is the half of the range-query space [`FenwickTree<T>`](#fenwicktreet) cannot reach. A Fenwick range query is the *difference* of two prefix folds, so the operation must have an inverse — which is why that type is constrained to `INumber<T>` and answers sums only. A segment tree stores each node's fold outright and never subtracts, so range **minimum**, **maximum**, **gcd**, bitwise **and**/**or** — and any fold you write yourself — are all in reach. Where sums are what you want, prefer `FenwickTree<T>`: it does the same job in half the memory.
+It is the half of the range-query space [`FenwickTree<T>`](#fenwicktreet) cannot reach. A Fenwick range query is the *difference* of two prefix folds, so the operation must have an inverse — which is why that type is constrained to `INumber<T>` and answers sums only. A segment tree stores each node's fold outright and never subtracts, so range **minimum**, **maximum**, **gcd**, bitwise **and**/**or** — and any fold you write yourself — are all in reach. Where sums are what you want, prefer `FenwickTree<T>`: it does the same job in half the memory, unless your values are floating-point or `decimal` and must read back exactly (see its [numeric domain](#numeric-domain)).
 
 The BCL has no range-aggregate structure at all, so the baseline is a plain `T[]` and a loop that folds the slice element by element — `O(n)` per query, whatever the fold — while precomputing the answers instead makes every point update `O(n)`. There is not even a span helper to lean on: `Span<T>` has no `Min` or `Max`, let alone an arbitrary combine, so the loop is written out by hand. (The benchmark measures the range-**minimum** instance of it, which is the cheapest per element the baseline gets.)
 
@@ -10264,7 +10288,7 @@ Index and range arguments are bounds-checked (`ArgumentOutOfRangeException`): `i
 
 ### Choosing it
 
-Reach for `SegmentTree<T, TMonoid>` when you maintain a **mutable sequence** and repeatedly ask for the aggregate of a range *while* the values change, under a fold with **no inverse**. If the fold is addition, use `FenwickTree<T>` — same asymptotics, half the memory, shorter constant. If the sequence is **immutable** after you build it, [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid) answers any idempotent fold in `O(1)` — at an `O(n log n)` build and `levels · n` cells — and a precomputed prefix array answers sums in `O(1)` with less code than either. If you **only ever update** and never query a range, a raw array is simpler. And if you need to update whole ranges at a time, use [`LazySegmentTree<T, TUpdate, TMonoid, TAction>`](#lazysegmenttreet-tupdate-tmonoid-taction). This type is not thread-safe; concurrent callers must synchronize externally.
+Reach for `SegmentTree<T, TMonoid>` when you maintain a **mutable sequence** and repeatedly ask for the aggregate of a range *while* the values change, under a fold with **no inverse**. If the fold is addition, use `FenwickTree<T>` — same asymptotics, half the memory, shorter constant — unless floating-point or `decimal` values must read back exactly (see its [numeric domain](#numeric-domain)). If the sequence is **immutable** after you build it, [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid) answers any idempotent fold in `O(1)` — at an `O(n log n)` build and `levels · n` cells — and a precomputed prefix array answers sums in `O(1)` with less code than either. If you **only ever update** and never query a range, a raw array is simpler. And if you need to update whole ranges at a time, use [`LazySegmentTree<T, TUpdate, TMonoid, TAction>`](#lazysegmenttreet-tupdate-tmonoid-taction). This type is not thread-safe; concurrent callers must synchronize externally.
 
 ### Usage example
 
@@ -10510,7 +10534,7 @@ It implements `IReadOnlyCollection<T>`, not `IReadOnlyList<T>`: the indexer is `
 
 ### Choosing it
 
-Reach for `LazySegmentTree` when range **updates** and range **queries** interleave. If updates touch one element at a time, [`SegmentTree<T, TMonoid>`](#segmenttreet-tmonoid) does the same job with no more aggregate cells and no update array. If the workload is range add and range **sum** and nothing else, two [`FenwickTree<T>`](#fenwicktreet) instances over a difference sequence do it in less memory. If the sequence never changes after you build it, [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid) answers idempotent folds in `O(1)`.
+Reach for `LazySegmentTree` when range **updates** and range **queries** interleave. If updates touch one element at a time, [`SegmentTree<T, TMonoid>`](#segmenttreet-tmonoid) does the same job with no more aggregate cells and no update array. If the workload is range add and range **sum** and nothing else, two [`FenwickTree<T>`](#fenwicktreet) instances over a difference sequence do it in less memory. With floating-point or `decimal` values, mind their [numeric domain](#numeric-domain): a large update there also costs later elements their precision. If the sequence never changes after you build it, [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid) answers idempotent folds in `O(1)`.
 
 ### Usage example
 
