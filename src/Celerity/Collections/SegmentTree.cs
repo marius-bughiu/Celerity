@@ -353,9 +353,8 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
         {
             reached = node;
 
-            // Saved before the combine, not after: next to the store below, the two child loads become one
-            // paired load on Arm64 that cannot be forwarded from the child's store (2.3x slower on an Apple M4 for a
-            // sum over 100,000 elements).
+            // Saved before the combine, not between it and the store: that order measured 2.3x slower on an Apple M4
+            // for a sum over 100,000 elements, and the same for a minimum. The cause was not established.
             undo[depth++] = tree[node];
             tree[node] = _monoid.Combine(tree[2 * node], tree[2 * node + 1]);
         }
