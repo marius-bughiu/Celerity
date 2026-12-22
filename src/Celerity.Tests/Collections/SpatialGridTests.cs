@@ -785,10 +785,10 @@ public class SpatialGridTests
         Assert.Equal(1, grid.CountWithin(0, 0, Radius));
     }
 
-    // Regression for #727: the nearest search's ring floor assumed the query's cell index was exact, but it is
-    // computed from a rounded (x - minX) / cellSize, so a query a few ulps above a cell edge lands in the cell
-    // below. A point in ring r could then be closer than (r - 1) cells and the walk stopped before reaching
-    // it, returning the farther decoy that KdTree on the same points does not.
+    // Regression for #727: the nearest search's ring floor assumed that cell indices are exact, but each comes from a
+    // rounded (x - minX) * (1 / cellSize), so a coordinate a hair below a cell edge can be filed in the cell above.
+    // Here that is the target: it lies one ulp below edge 12 and is filed in column 12, in ring 6 of a query filed in
+    // column 6, although it is closer than 5 cells. The walk stopped before ring 6 and returned the farther decoy.
     [Fact]
     public void TryFindNearest_ShouldNotStopBeforeACloserPoint_WhenTheQuerySitsOnACellEdge()
     {
@@ -815,5 +815,19 @@ public class SpatialGridTests
         Assert.True(grid.ContainsWithin(QueryX, 1, distance));
         Assert.True(grid.TryFindNearest(QueryX, 1, distance, out SpatialPoint<int> nearest));
         Assert.Equal(1, nearest.Value);
+    }
+
+    // The error of a computed cell index grows with the index, so the floor's slack has to cover a wide grid too. The
+    // grids above are 20 cells across, and a slack of 1e-13 of a cell would be enough for them. It is not here.
+    [Fact]
+    public void TryFindNearest_ShouldAgreeWithContainsWithin_AtACellEdgeFarFromTheOrigin()
+    {
+        const double QueryX = 410.79999999999995, PointX = 409.09999999999997;
+        var grid = new SpatialGrid<int>(0, 0, 2000, 0.1, 0.1);
+        grid.Add(PointX, 0.05, 1);
+        double distance = QueryX - PointX;
+
+        Assert.True(grid.ContainsWithin(QueryX, 0.05, distance));
+        Assert.True(grid.TryFindNearest(QueryX, 0.05, distance, out _));
     }
 }

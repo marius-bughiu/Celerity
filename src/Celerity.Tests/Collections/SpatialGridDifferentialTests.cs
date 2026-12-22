@@ -149,13 +149,13 @@ public class SpatialGridDifferentialTests
         }, iter: 200);
     }
 
-    // Issue #727: queries and points a few ulps either side of a cell edge, on a grid whose origin and cell
-    // size are not exactly representable, so a computed cell index can land one cell off. The ring walk must
-    // still reach the true nearest point, and the bounded overload must agree with ContainsWithin.
-    // The 1e-158 scale makes the squared distances subnormal, where rounding is absolute rather than relative.
+    // Issue #727: queries and points a few ulps either side of a cell edge, where a computed cell index can land one
+    // cell off. The ring walk must still reach the true nearest point, and the bounded overload must agree with
+    // ContainsWithin. At the 3e-155 scale many squared distances are subnormal, where rounding is absolute rather
+    // than relative. A much smaller scale would hide the bug: a few ulps of distance then vanish in the square.
     [Theory]
     [InlineData(1.0)]
-    [InlineData(1e-158)]
+    [InlineData(3e-155)]
     public void NearestQuery_ShouldMatchTheBruteForceScan_AtCellEdges(double scale)
     {
         Gen<double> genOffset = Gen.Int[-3, 3].Select(ulps => (double)ulps);

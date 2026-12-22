@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `SpatialGrid.TryFindNearest` could stop searching before it reached the nearest point when the query or a point sat within a few ulps of a cell edge, on grids whose origin or cell size is not exactly representable. It then returned a farther point, or `false` from the bounded overload where `ContainsWithin` with the same distance returned `true`. It now finds the same nearest distance as `KdTree` and agrees with `ContainsWithin`. Closes #727.
+- `SpatialGrid.TryFindNearest` could stop before it reached the nearest point when the query and that point both sat within a few floating-point steps of a cell edge. It then returned a point farther by a rounding error, or `false` from the bounded overload where `ContainsWithin` with the same distance returned `true`. It now finds the same nearest distance as `KdTree` and agrees with `ContainsWithin`. Closes #727.
 
 ## [4.4.0] - 2026-12-20
 
