@@ -4,6 +4,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- `SegmentTree`: a monoid that threw while an element was being set or combined into left the new element in place under stale aggregates, so `Query` and `Aggregate` disagreed with the elements from then on. The update now either completes or leaves the tree as it was, with live enumerators still valid. On an Apple M4 the update + range-minimum benchmark is unchanged; setting an element of a sum tree costs 3–6 ns more. Closes #731.
+
 ## [4.4.0] - 2026-12-20
 
 ### Added

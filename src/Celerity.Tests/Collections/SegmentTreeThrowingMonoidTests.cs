@@ -1,0 +1,160 @@
+using System.Reflection;
+using Celerity.Collections;
+
+namespace Celerity.Tests.Collections;
+
+/// <summary>
+/// Pins that a monoid which throws partway through an update leaves a <see cref="SegmentTree{T, TMonoid}"/> exactly
+/// as it was, whichever combine throws. The fold is string concatenation, so a stale ancestor shows up in the text.
+/// </summary>
+public class SegmentTreeThrowingMonoidTests
+{
+    public static TheoryData<int> Lengths => new() { 1, 2, 3, 5, 7, 8, 13, 16, 31, 33 };
+
+    [Theory]
+    [MemberData(nameof(Lengths))]
+    public void IndexerSet_ShouldLeaveTheTreeUnchanged_WhenAnyCombineThrows(int length) =>
+        AssertEveryFailureIsUndone(length, (tree, index) => tree[index] = "X", current => "X");
+
+    [Theory]
+    [MemberData(nameof(Lengths))]
+    public void Combine_ShouldLeaveTheTreeUnchanged_WhenAnyCombineThrows(int length) =>
+        AssertEveryFailureIsUndone(length, (tree, index) => tree.Combine(index, "X"), current => current + "X");
+
+    [Fact]
+    public void IndexerSet_ShouldLeaveAValueTypeTreeUnchanged_WhenASumOverflows()
+    {
+        var tree = new SegmentTree<decimal, SumMonoid<decimal>>(new[] { 1m, 2m, 3m, decimal.MaxValue - 10m });
+
+        // The leaf and its parent fit; only the root overflows, after both have been written.
+        Assert.Throws<OverflowException>(() => tree[0] = 100m);
+
+        Assert.Equal(new[] { 1m, 2m, 3m, decimal.MaxValue - 10m }, tree);
+        Assert.Equal(3m, tree.Query(0, 2));
+        Assert.Equal(decimal.MaxValue - 4m, tree.Aggregate);
+    }
+
+    [Fact]
+    public void FailedUpdate_ShouldKeepEnumeratorsValid()
+    {
+        var callbacks = new CallbackState();
+        var tree = CreateTree(4, callbacks);
+        var enumerator = tree.GetEnumerator();
+        Assert.True(enumerator.MoveNext());
+
+        callbacks.Arm(2);
+        Assert.Throws<InjectedException>(() => tree[1] = "X");
+        callbacks.Arm(0);
+
+        Assert.True(enumerator.MoveNext());
+        Assert.Equal("b", enumerator.Current);
+
+        tree[1] = "X";
+        Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Update_ShouldNotRetainOverwrittenReferences(bool fail)
+    {
+        var callbacks = new CallbackState();
+        var tree = CreateTree(8, callbacks);
+        if (fail)
+        {
+            callbacks.Arm(3);
+            Assert.Throws<InjectedException>(() => tree[2] = "X");
+        }
+        else
+        {
+            tree[2] = "X";
+        }
+
+        FieldInfo? field = tree.GetType().GetField("_undo", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(field);
+        Assert.All(Assert.IsType<string?[]>(field.GetValue(tree)), Assert.Null);
+    }
+
+    private static void AssertEveryFailureIsUndone(
+        int length, Action<SegmentTree<string, ThrowingConcatMonoid>, int> update, Func<string, string> expected)
+    {
+        for (int index = 0; index < length; index++)
+        {
+            // Count the combines of a successful update, then fail each of them in turn.
+            var callbacks = new CallbackState();
+            var reference = CreateTree(length, callbacks);
+            callbacks.Arm(0);
+            update(reference, index);
+            int combines = callbacks.Calls;
+
+            string[] values = Values(length);
+            for (int failAt = 1; failAt <= combines; failAt++)
+            {
+                callbacks = new CallbackState();
+                var tree = CreateTree(length, callbacks);
+
+                callbacks.Arm(failAt);
+                Assert.Throws<InjectedException>(() => update(tree, index));
+                callbacks.Arm(0);
+                AssertMatches(values, tree);
+
+                // The same tree still takes the update once the monoid stops throwing.
+                update(tree, index);
+                string[] updated = Values(length);
+                updated[index] = expected(updated[index]);
+                AssertMatches(updated, tree);
+            }
+        }
+    }
+
+    // Checks every element and every range, so no node on the refolded path can be stale unseen.
+    private static void AssertMatches(string[] values, SegmentTree<string, ThrowingConcatMonoid> tree)
+    {
+        Assert.Equal(values, tree);
+        Assert.Equal(string.Concat(values), tree.Aggregate);
+        for (int start = 0; start <= values.Length; start++)
+        {
+            for (int end = start; end <= values.Length; end++)
+                Assert.Equal(string.Concat(values[start..end]), tree.Query(start, end));
+        }
+    }
+
+    private static string[] Values(int length) =>
+        Enumerable.Range(0, length).Select(i => ((char)('a' + i)).ToString()).ToArray();
+
+    private static SegmentTree<string, ThrowingConcatMonoid> CreateTree(int length, CallbackState callbacks) =>
+        new(Values(length), new ThrowingConcatMonoid(callbacks));
+
+    private sealed class CallbackState
+    {
+        private int _failAt;
+
+        public int Calls { get; private set; }
+
+        /// <summary>Restarts the count and fails the given call; 0 never fails.</summary>
+        public void Arm(int failAt)
+        {
+            Calls = 0;
+            _failAt = failAt;
+        }
+
+        public void OnCall()
+        {
+            if (++Calls == _failAt)
+                throw new InjectedException();
+        }
+    }
+
+    private sealed class InjectedException : Exception;
+
+    private readonly struct ThrowingConcatMonoid(CallbackState callbacks) : IMonoid<string>
+    {
+        public string Identity => string.Empty;
+
+        public string Combine(string left, string right)
+        {
+            callbacks.OnCall();
+            return left + right;
+        }
+    }
+}
