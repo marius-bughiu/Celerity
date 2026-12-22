@@ -11613,7 +11613,7 @@ It is the structure [`IntervalTree<TKey, TValue, TComparer>`](#intervaltreetkey-
 
 ### How it works
 
-The ranges live in a [`BTreeDictionary<TKey, TValue, TComparer>`](#btreedictionarytkey-tvalue-tcomparer) keyed by each range's **end**. Because the ranges are disjoint, ordering them by end is ordering them by start, and the range covering a key `x`, if any, is simply the first one ending after `x` — one upper-bound descent through nodes of up to 31 keys. An assignment trims or removes each stored range it touches, one tree operation apiece, then checks the two neighbours for an equal value to merge with. The map allocates only as that tree grows; lookups, both enumerators and `EnumerateOverlapping` allocate nothing.
+The ranges live in a [`BTreeDictionary<TKey, TValue, TComparer>`](#btreedictionarytkey-tvalue-tcomparer) keyed by each range's **end**. Because the ranges are disjoint, ordering them by end is ordering them by start, and the range covering a key `x`, if any, is simply the first one ending after `x` — one upper-bound descent through nodes of up to 31 keys. An assignment finds the ranges at its two edges and checks both neighbours for an equal value to merge with. It then removes each range it covers, one tree operation apiece, and trims or extends the neighbours in place. The map allocates only as that tree grows; lookups, both enumerators and `EnumerateOverlapping` allocate nothing.
 
 **Canonical form.** Stored ranges are non-empty, pairwise disjoint and in ascending order, and no two adjacent ranges — one ending exactly where the next begins — carry equal values; those are always merged. So the same set of point-to-value facts produces the same ranges whatever order it was assigned in, and `Count` is the number of maximal runs rather than the number of assignments made. Equality is the value comparer's, `EqualityComparer<TValue>.Default` unless one is supplied, and a merged range carries the value most recently stored in it.
 
@@ -11625,7 +11625,7 @@ Measured against the hand-roll — a `List<Interval<int, int>>` kept sorted by s
 
 | | 1,000 ranges | 100,000 ranges |
 | --- | --- | --- |
-| `Set` — a short random assignment | 3.4–3.6x **slower** | **8.6–8.8x faster** |
+| `Set` — a short random assignment | 2.1–2.2x **slower** | **13.8–14.0x faster** |
 | `TryGetValue` | 1.5x slower | 1.5x slower |
 | `EnumerateOverlapping` — a window touching about five ranges | 3.7x slower | 3.1x slower |
 
@@ -11655,10 +11655,11 @@ Every member taking a range throws `ArgumentException` when `end` orders before 
 
 ### Caveats
 
-- **Not thread-safe.** Concurrent callers must synchronize externally. Both enumerators fail fast on any write that changes the map — including one made after the walk has finished — and survive every write that does not.
+- **Not thread-safe.** Concurrent callers must synchronize externally. Both enumerators fail fast on any write that changes the map — including one made after the walk has finished — and survive every write that does not, with one exception: a write that a throwing comparer cuts short can invalidate them before it has changed anything.
 - **Adjacency is exact.** Two ranges merge only when one ends exactly where the next begins under `TComparer`. Over `int` keys, `[0, 5)` and `[5, 8)` merge but `[0, 5)` and `[6, 8)` do not, since key `5` is unmapped between them.
 - **The comparer defines everything.** `TComparer` orders the keys, decides which ranges are empty, and therefore decides what overlaps what — over a descending comparer, `[10, 0)` holds `10` down to `1`. A `null` key is legal wherever the comparer orders it. Use the two-parameter `RangeMap<TKey, TValue>` alias for the natural order.
 - **Merging needs a meaningful equality.** A reference-typed value without an `Equals` override merges only with the *same instance*, which is usually what you want for shared configuration objects and never what you want for freshly allocated ones; pass a value comparer when it is not — `new RangeMap<int, Config>(configComparer)`, or `new RangeMap<int, Config>(source, configComparer)` to seed it.
+- **A comparer that throws stays inside the range.** If `TComparer` or the value comparer throws during `Set` or `Remove`, every key outside `[start, end)` keeps its value and each key inside keeps its old value or is unmapped; the map stays canonical, and live enumerators fail fast if anything changed. A value comparer that throws changes nothing. Neither comparer may use the map it serves.
 
 ### Usage example
 
