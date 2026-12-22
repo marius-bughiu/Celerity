@@ -165,7 +165,7 @@ public class MinMaxHeapThrowingComparerTests
         }
     }
 
-    // Two primitives compare without running caller code, so only heaps of those can do without the undo. The larger
+    // The default comparer runs the CompareTo of a caller's priority type, so those heaps need the undo too. The larger
     // size takes the walks past the levels that fit in a byte's worth of bits.
     [Theory]
     [InlineData(40)]
@@ -180,6 +180,8 @@ public class MinMaxHeapThrowingComparerTests
             ("Enqueue(high)", h => h.Enqueue("new", new(200))),
             ("DequeueMin", h => h.DequeueMin()),
             ("DequeueMax", h => h.DequeueMax()),
+            ("TryDequeueMin", h => h.TryDequeueMin(out _, out _)),
+            ("TryDequeueMax", h => h.TryDequeueMax(out _, out _)),
             ("EnqueueDequeueMin(high)", h => h.EnqueueDequeueMin("new", new(200))),
             ("EnqueueDequeueMax(low)", h => h.EnqueueDequeueMax("new", new(-5))),
         };
@@ -210,6 +212,41 @@ public class MinMaxHeapThrowingComparerTests
 
             Assert.True(throwAt > 3, $"{name} made only {throwAt - 1} comparisons");
         }
+    }
+
+    [Fact]
+    public void Undo_IsLeftOut_ExactlyWhereNoComparisonCanThrow()
+    {
+        AssertLeftOut<byte>();
+        AssertLeftOut<sbyte>();
+        AssertLeftOut<short>();
+        AssertLeftOut<ushort>();
+        AssertLeftOut<int>();
+        AssertLeftOut<uint>();
+        AssertLeftOut<long>();
+        AssertLeftOut<ulong>();
+        AssertLeftOut<nint>();
+        AssertLeftOut<nuint>();
+        AssertLeftOut<float>();
+        AssertLeftOut<double>();
+        AssertLeftOut<char>();
+        AssertLeftOut<bool>();
+        AssertLeftOut<decimal>();
+        AssertLeftOut<TimeSpan>();
+        AssertLeftOut<DateTime>();
+        AssertLeftOut<DateTimeOffset>();
+        AssertLeftOut<DayOfWeek>();
+
+        Assert.False(LeavesOutTheUndo<int, ThrowingComparer>());
+        Assert.False(LeavesOutTheUndo<string, DefaultComparer<string>>());
+        Assert.False(LeavesOutTheUndo<ThrowingPriority, DefaultComparer<ThrowingPriority>>());
+        Assert.False(LeavesOutTheUndo<ThrowingPriority?, DefaultComparer<ThrowingPriority?>>());
+
+        static void AssertLeftOut<T>() => Assert.True(LeavesOutTheUndo<T, DefaultComparer<T>>(), typeof(T).Name);
+
+        static bool LeavesOutTheUndo<T, TComparer>() where TComparer : struct, IComparer<T> =>
+            (bool)typeof(MinMaxHeap<string, T, TComparer>)
+                .GetProperty("ComparerCannotThrow", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
     }
 
     // The backing array, with the slots past Count that no public member shows.

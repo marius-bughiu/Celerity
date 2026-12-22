@@ -6238,7 +6238,8 @@ internal static class Differential
     // the fused push-pops are interleaved over a narrow priority range, so ties are constant; occasionally
     // the heap is rebuilt through the O(n) heapify constructor from the oracle's contents. Half the cases
     // order the heap by a caller's comparer, which runs other code than the default comparer over a
-    // primitive does, and make some of its comparisons throw: the heap must then be as it was.
+    // primitive does, and make some of its comparisons throw: the heap must then be as it was. Cases start
+    // with up to 200 entries and rarely clear them, since a walk that trades twice needs a deep heap.
     private static void MinMaxHeapCase(Random rng)
     {
         if (rng.Next(0, 2) == 0)
@@ -6258,6 +6259,12 @@ internal static class Differential
         int range = rng.Next(1, 64);
         var sut = new MinMaxHeap<int, int, TComparer>(rng.Next(0, 4), comparer);
         var model = new List<int>();
+        for (int entries = rng.Next(0, 200); entries > 0; entries--)
+        {
+            int p = rng.Next(0, range);
+            sut.Enqueue(p, p);
+            Insert(model, p);
+        }
 
         int ops = OrderedOpCount(rng);
         for (int op = 0; op < ops; op++)
@@ -6341,8 +6348,12 @@ internal static class Differential
                     sut = new MinMaxHeap<int, int, TComparer>(entries, comparer);
                     break;
                 default:
-                    sut.Clear();
-                    model.Clear();
+                    if (rng.Next(0, 10) == 0)
+                    {
+                        sut.Clear();
+                        model.Clear();
+                    }
+
                     break;
             }
         }

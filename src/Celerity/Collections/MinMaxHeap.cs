@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace Celerity.Collections;
 
@@ -579,6 +580,7 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
     // TrickleProgress; a comparer that throws is caught by the walk's guard and the walk undone, so the heap
     // is left as it was. A guard costs little only with its walk inlined into it: around a walk it calls,
     // dequeues ran ~10% slower.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void TrickleDown(int slot, (TElement Element, TPriority Priority) entry, int count)
     {
         if (ComparerCannotThrow)
@@ -597,12 +599,20 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
         }
     }
 
-    // Comparer<T>.Default runs no caller code to compare two primitives, so there is never a walk to undo. The JIT
-    // folds this to a constant.
+    // Whether comparing two priorities only runs framework code that cannot throw, so that there is never a walk to
+    // undo: the default comparer over a built-in number, char, bool, date or enum. Vector128 supports exactly the
+    // built-in integers, float and double. Every runtime folds the type tests to a constant. Mono (Blazor WebAssembly)
+    // would call typeof(T).IsPrimitive or IsEnum on every use instead, so PriorityTraits asks the latter only once.
     private static bool ComparerCannotThrow
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => typeof(TPriority).IsPrimitive && typeof(TComparer) == typeof(DefaultComparer<TPriority>);
+        get => typeof(TPriority).IsValueType
+            && (Vector128<TPriority>.IsSupported
+                || typeof(TPriority) == typeof(char) || typeof(TPriority) == typeof(bool)
+                || typeof(TPriority) == typeof(decimal) || typeof(TPriority) == typeof(TimeSpan)
+                || typeof(TPriority) == typeof(DateTime) || typeof(TPriority) == typeof(DateTimeOffset)
+                || PriorityTraits<TPriority>.IsEnum)
+            && typeof(TComparer) == typeof(DefaultComparer<TPriority>);
     }
 
     // Trickles down the entry already stored at slot, for callers that would never undo the walk, so nothing reads
@@ -922,4 +932,11 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
         {
         }
     }
+}
+
+// Whether a priority type is an enum, asked once per type. Generic over that type alone, so that reading the field takes
+// no lookup when a heap's elements are references.
+internal static class PriorityTraits<TPriority>
+{
+    internal static readonly bool IsEnum = typeof(TPriority).IsEnum;
 }
