@@ -23,7 +23,8 @@ namespace Celerity.Tests.Collections;
 /// Coordinates are drawn from a small integer grid rather than from the whole <see cref="double"/> range, the
 /// same choice <see cref="KdTreeDifferentialTests"/> makes and for the same reasons: it makes ties, duplicate
 /// points and exactly-on-a-cell-boundary placements common instead of vanishingly rare, and it keeps every
-/// squared distance exactly representable, so a disagreement is never a rounding artefact.
+/// squared distance exactly representable, so a disagreement is never a rounding artefact. The one exception is the
+/// test of points a few floating-point steps from a cell edge (#727), where rounding is what is on trial.
 /// </para>
 /// </summary>
 public class SpatialGridDifferentialTests
