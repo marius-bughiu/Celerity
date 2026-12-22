@@ -58,8 +58,7 @@ namespace Celerity.Collections;
 /// priority where it was. Likewise every call works out where each moving element comes to rest using the
 /// priority comparer alone, before it moves any, so a comparer that throws leaves the queue as it was too.
 /// Neither the comparer, the hasher nor an element's <c>Equals</c> may modify the queue that is calling it: if one
-/// does, a call that was to change the queue throws <see cref="InvalidOperationException"/> and makes no change of
-/// its own.
+/// does, the call throws <see cref="InvalidOperationException"/> and makes no change of its own.
 /// This type is not thread-safe; concurrent callers must synchronize externally.
 /// </para>
 /// </remarks>
@@ -318,7 +317,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <summary>Determines whether <paramref name="element"/> is currently in the queue.</summary>
     /// <param name="element">The element to locate.</param>
     /// <returns><c>true</c> if the element is present; otherwise <c>false</c>.</returns>
-    public bool Contains(TElement element) => _index.ContainsKey(element);
+    public bool Contains(TElement element) => TryFind(element, out _, out _);
 
     /// <summary>Returns the current priority of <paramref name="element"/>.</summary>
     /// <param name="element">The element whose priority to return.</param>
@@ -326,7 +325,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <exception cref="KeyNotFoundException"><paramref name="element"/> is not present.</exception>
     public TPriority GetPriority(TElement element)
     {
-        if (!_index.TryGetValue(element, out int handle))
+        if (!TryFind(element, out _, out int handle))
             throw new KeyNotFoundException("The element is not present in the priority queue.");
 
         return _priorities[_positions[handle]];
@@ -340,7 +339,7 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <returns><c>true</c> if the element is present; otherwise <c>false</c>.</returns>
     public bool TryGetPriority(TElement element, out TPriority priority)
     {
-        if (!_index.TryGetValue(element, out int handle))
+        if (!TryFind(element, out _, out int handle))
         {
             priority = default!;
             return false;

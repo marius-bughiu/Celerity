@@ -90,6 +90,9 @@ public class IndexedPriorityQueueMeddlingElementTests
         RemoveLastInTheHeap,
         Dequeue,
         TryDequeue,
+        Contains,
+        GetPriority,
+        TryGetPriority,
         TrimExcess,
         EnsureCapacity,
     }
@@ -139,6 +142,9 @@ public class IndexedPriorityQueueMeddlingElementTests
             Call.TryUpdate => () => queue.TryUpdate(element, 5),
             Call.Dequeue => () => queue.Dequeue(),
             Call.TryDequeue => () => queue.TryDequeue(out _, out _),
+            Call.Contains => () => queue.Contains(element),
+            Call.GetPriority => () => queue.GetPriority(element),
+            Call.TryGetPriority => () => queue.TryGetPriority(element, out _),
             _ => () => queue.Remove(element),
         };
 
@@ -284,19 +290,24 @@ public class IndexedPriorityQueueMeddlingElementTests
         T element = create(isNew ? NewId : call == Call.RemoveLastInTheHeap ? queue.Last().Key?.Id ?? 0 : id);
         T another = create(count - 1);
 
-        void Act(IndexedPriorityQueue<T, int, DefaultHasher<T>> q)
+        // Returns what the call returned.
+        int Act(IndexedPriorityQueue<T, int, DefaultHasher<T>> q)
         {
+            int priority = 0;
             switch (call)
             {
-                case Call.TryEnqueue: q.TryEnqueue(element, 5); break;
-                case Call.EnqueueOrUpdateNew or Call.EnqueueOrUpdateQueued: q.EnqueueOrUpdate(element, 5); break;
-                case Call.Update: q.Update(element, 5); break;
-                case Call.TryUpdate: q.TryUpdate(element, 5); break;
-                case Call.Remove or Call.RemoveLastInTheHeap: q.Remove(element); break;
-                case Call.Dequeue: q.Dequeue(); break;
-                case Call.TryDequeue: q.TryDequeue(out _, out _); break;
-                case Call.TrimExcess: q.TrimExcess(); break;
-                default: q.EnsureCapacity(q.Capacity * 2 + 1); break;
+                case Call.TryEnqueue: return q.TryEnqueue(element, 5) ? 1 : 0;
+                case Call.EnqueueOrUpdateNew or Call.EnqueueOrUpdateQueued: return q.EnqueueOrUpdate(element, 5) ? 1 : 0;
+                case Call.Update: q.Update(element, 5); return 0;
+                case Call.TryUpdate: return q.TryUpdate(element, 5) ? 1 : 0;
+                case Call.Remove or Call.RemoveLastInTheHeap: return q.Remove(element) ? 1 : 0;
+                case Call.Dequeue: return q.Dequeue()?.Id ?? 0;
+                case Call.TryDequeue: return q.TryDequeue(out T dequeued, out priority) ? priority * 100 + (dequeued?.Id ?? 0) : -1;
+                case Call.Contains: return q.Contains(element) ? 1 : 0;
+                case Call.GetPriority: return q.GetPriority(element);
+                case Call.TryGetPriority: return q.TryGetPriority(element, out priority) ? priority : -1;
+                case Call.TrimExcess: q.TrimExcess(); return q.Capacity;
+                default: return q.EnsureCapacity(q.Capacity * 2 + 1);
             }
         }
 
@@ -318,10 +329,11 @@ public class IndexedPriorityQueueMeddlingElementTests
         }
 
         Arm(inEquals, n, () => Interfere(queue));
+        int result = 0;
         bool refused = false;
         try
         {
-            Act(queue);
+            result = Act(queue);
         }
         catch (InvalidOperationException)
         {
@@ -350,7 +362,7 @@ public class IndexedPriorityQueueMeddlingElementTests
         if (refused)
             threw++;
         else
-            Act(twin);
+            Assert.True(Act(twin) == result, $"{context}: returned {result}");
 
         AssertSame(create, queue, twin, NewId + 2, context);
         return ran;
