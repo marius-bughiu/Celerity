@@ -601,7 +601,7 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
 
     // Whether comparing two priorities only runs framework code that cannot throw, so that there is never a walk to
     // undo: the default comparer over a built-in number, char, bool, date or enum. Vector128 supports exactly the
-    // built-in integers, float and double. Every runtime folds the type tests to a constant. Mono (Blazor WebAssembly)
+    // primitive integers, float and double. Every runtime folds the type tests to a constant. Mono (Blazor WebAssembly)
     // would call typeof(T).IsPrimitive or IsEnum on every use instead, so PriorityTraits asks the latter only once.
     private static bool ComparerCannotThrow
     {
@@ -609,8 +609,11 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
         get => typeof(TPriority).IsValueType
             && (Vector128<TPriority>.IsSupported
                 || typeof(TPriority) == typeof(char) || typeof(TPriority) == typeof(bool)
-                || typeof(TPriority) == typeof(decimal) || typeof(TPriority) == typeof(TimeSpan)
-                || typeof(TPriority) == typeof(DateTime) || typeof(TPriority) == typeof(DateTimeOffset)
+                || typeof(TPriority) == typeof(decimal) || typeof(TPriority) == typeof(Half)
+                || typeof(TPriority) == typeof(Int128) || typeof(TPriority) == typeof(UInt128)
+                || typeof(TPriority) == typeof(TimeSpan) || typeof(TPriority) == typeof(DateTime)
+                || typeof(TPriority) == typeof(DateTimeOffset) || typeof(TPriority) == typeof(DateOnly)
+                || typeof(TPriority) == typeof(TimeOnly)
                 || PriorityTraits<TPriority>.IsEnum)
             && typeof(TComparer) == typeof(DefaultComparer<TPriority>);
     }

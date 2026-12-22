@@ -232,9 +232,14 @@ public class MinMaxHeapThrowingComparerTests
         AssertLeftOut<char>();
         AssertLeftOut<bool>();
         AssertLeftOut<decimal>();
+        AssertLeftOut<Half>();
+        AssertLeftOut<Int128>();
+        AssertLeftOut<UInt128>();
         AssertLeftOut<TimeSpan>();
         AssertLeftOut<DateTime>();
         AssertLeftOut<DateTimeOffset>();
+        AssertLeftOut<DateOnly>();
+        AssertLeftOut<TimeOnly>();
         AssertLeftOut<DayOfWeek>();
 
         Assert.False(LeavesOutTheUndo<int, ThrowingComparer>());
