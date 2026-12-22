@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `FenwickTree<T>`: for a checked type such as `decimal`, an `Add` or indexer set that overflowed part way up the tree left some cells updated, so values read back wrong afterwards. It now throws before writing anything, which makes `Add` 1.1–1.3x slower for `decimal` and about 1.7x for `BigInteger`. Assigning an infinity that is already stored no longer turns it into NaN, and an empty `RangeSum` is always zero, where it could be NaN past an infinity. The docs now state the numeric domain, including when floating-point and `decimal` values lose precision. Closes #719.
+- `FenwickTree<T>`: for a checked type such as `decimal`, an `Add` or indexer set that overflowed part way up the tree left some cells updated, so values read back wrong afterwards. It now throws before writing anything, which makes `Add` 1.1–1.3x slower for `decimal` and up to about 2x for `BigInteger` and custom number types. Assigning an infinity that is already stored no longer turns it into NaN, and an empty `RangeSum` is always zero, where it could be NaN past an infinity. The docs now state the numeric domain, including when floating-point and `decimal` values lose precision. Closes #719.
 
 ## [4.4.0] - 2026-12-20
 
