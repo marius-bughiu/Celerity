@@ -17,7 +17,7 @@ namespace Celerity.Collections;
 /// can fold a <see cref="SparseTable{T, TMonoid}"/> when the window sequence is immutable after build.
 /// </para>
 /// </remarks>
-public readonly struct BitwiseAndMonoid<T> : IIdempotentMonoid<T>
+public readonly struct BitwiseAndMonoid<T> : IIdempotentMonoid<T>, IOperatorMonoid
     where T : struct, INumberBase<T>, IBitwiseOperators<T, T, T>
 {
     /// <summary>Gets the identity, the all-ones pattern — anding with it leaves every bit as it was.</summary>

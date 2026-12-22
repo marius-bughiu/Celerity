@@ -9,9 +9,9 @@ namespace Celerity.Collections;
 /// <remarks>
 /// A <see cref="SegmentTree{T, TMonoid}"/> over this monoid answers range <b>sums</b>, which
 /// <see cref="FenwickTree{T}"/> also does — in half the memory and with a shorter constant, because addition
-/// has an inverse and a Fenwick tree exploits that. Prefer <see cref="FenwickTree{T}"/> for sums; this monoid
-/// exists so the segment tree can be differentially tested against it, and for the case where a single tree
-/// has to be switchable between a sum fold and a non-invertible one.
+/// has an inverse and a Fenwick tree exploits that. Prefer <see cref="FenwickTree{T}"/> for sums. This monoid is
+/// for floating-point and <see cref="decimal"/> values that must read back exactly (see <b>Numeric domain</b> in that
+/// tree's remarks), and for a tree that has to be switchable between a sum fold and a non-invertible one.
 /// <para>
 /// This is the one shipped fold that is <b>not</b> idempotent — <c>a + a</c> is not <c>a</c> — so it
 /// deliberately does not implement <see cref="IIdempotentMonoid{T}"/> and cannot fold a
@@ -21,7 +21,7 @@ namespace Celerity.Collections;
 /// <c>O(1)</c> and is the right tool.
 /// </para>
 /// </remarks>
-public readonly struct SumMonoid<T> : IMonoid<T>
+public readonly struct SumMonoid<T> : IMonoid<T>, IOperatorMonoid
     where T : struct, INumberBase<T>
 {
     /// <summary>Gets the additive identity, <c>zero</c>.</summary>
@@ -31,5 +31,7 @@ public readonly struct SumMonoid<T> : IMonoid<T>
     /// <param name="left">The first addend.</param>
     /// <param name="right">The second addend.</param>
     /// <returns>The sum of the two values.</returns>
+    /// <exception cref="OverflowException"><typeparamref name="T"/> is a checked type, such as <see cref="decimal"/>,
+    /// and cannot hold the sum.</exception>
     public T Combine(T left, T right) => left + right;
 }

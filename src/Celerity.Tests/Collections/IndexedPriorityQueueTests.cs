@@ -631,4 +631,42 @@ public class IndexedPriorityQueueTests
         Assert.Equal(1, pq.Dequeue()); // dist 4
         Assert.Equal(4, pq.Dequeue()); // dist int.MaxValue (unreached)
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void RemovedReferences_AreNotRetained_ByTheBackingArrays(int count)
+    {
+        var pq = new IndexedPriorityQueue<object, object, DefaultHasher<object>>(
+            Comparer<object>.Create((_, _) => 0));
+        WeakReference[] removed = EnqueueThenDrain(pq, count);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.All(removed, reference => Assert.False(reference.IsAlive));
+        Assert.Equal(0, pq.Count);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference[] EnqueueThenDrain(
+        IndexedPriorityQueue<object, object, DefaultHasher<object>> pq, int count)
+    {
+        var references = new List<WeakReference>();
+        for (int i = 0; i < count; i++)
+        {
+            object element = new();
+            object priority = new();
+            pq.Enqueue(element, priority);
+            references.Add(new WeakReference(element));
+            references.Add(new WeakReference(priority));
+        }
+
+        while (pq.TryDequeue(out _, out _))
+        {
+        }
+
+        return references.ToArray();
+    }
 }
