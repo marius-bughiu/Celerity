@@ -777,12 +777,11 @@ public sealed class SpatialGrid<TValue> : IReadOnlyCollection<SpatialPoint<TValu
 
     // The growth ceiling, split out because neither arm is reachable from the public API. Grow() has exactly
     // one caller — AllocateSlot(), and only when the free list is empty and every slot is live — so the clamp
-    // needs 2^30 simultaneously live entries. Each is a 32-byte record, which puts _entries past the 2 GiB
-    // single-object array limit long before the count gets there, at any available memory. The throw needs the
-    // array already at Array.MaxLength, which is harder still. Both are kept because they are the only thing
-    // between a saturated grid and a silently negative capacity.
-    [ExcludeFromCodeCoverage(Justification = "Unreachable: needs 2^30 live entries of 32 bytes each, which " +
-        "exceeds the 2 GiB single-object array limit regardless of available memory.")]
+    // needs 2^30 simultaneously live entries. Each is a 32-byte record, so _entries alone would take 32 GiB. The
+    // throw needs the array already at Array.MaxLength, which is harder still. Both are kept because they are the
+    // only thing between a saturated grid and a silently negative capacity.
+    [ExcludeFromCodeCoverage(Justification = "Needs 2^30 live entries of 32 bytes each: 32 GiB in the entry " +
+        "array alone.")]
     private static int ClampGrowth(int capacity, int current)
     {
         if ((uint)capacity > (uint)Array.MaxLength)

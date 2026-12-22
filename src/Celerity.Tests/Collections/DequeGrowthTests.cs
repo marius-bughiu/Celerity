@@ -208,10 +208,9 @@ public class DequeGrowthTests
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The element type must be <see cref="byte"/>: <see cref="Array.MaxLength"/> (0x7FFFFFC7) is chosen so a
-    /// <c>byte[]</c> of that length just fits under the 2 GiB single-object limit, so any wider element type
-    /// would fail the clamped allocation on every machine regardless of memory. That also rules this test out
-    /// of any generic sweep over element types.
+    /// The element type is <see cref="byte"/> to keep the arrays small. <see cref="Array.MaxLength"/>
+    /// (0x7FFFFFC7) bounds the element count, not the size, so the clamped array of an <c>int</c> deque would take
+    /// 8 GiB. That also rules this test out of any generic sweep over element types.
     /// </para>
     /// <para>
     /// The deque is left empty, so the growth copies nothing — the cost is the two allocations, not a 3 GiB

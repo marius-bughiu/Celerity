@@ -700,12 +700,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     // The growth ceiling, split out because neither arm is reachable from the public API. Grow() runs only
     // from an enqueue of an element absent from _index, and only when _count == _elements.Length, so the clamp
     // needs 2^30 *live* entries; EnsureCapacity() calls Resize() directly and cannot pre-inflate the array into
-    // it. Duplicates cannot pad the count either: TElement must supply 2^30 distinct values, forcing _elements
-    // past the 2 GiB single-object array limit. The throw needs _elements.Length == _count == Array.MaxLength,
-    // which is strictly harder still. No test runner can reach either, at any memory size. Both are kept
-    // because they are the only thing between a saturated queue and a silently negative capacity.
-    [ExcludeFromCodeCoverage(Justification = "Unreachable: needs 2^30 live entries with distinct elements, " +
-        "which exceeds the 2 GiB single-object array limit regardless of available memory.")]
+    // it. The queue never holds that many: _index stops at three quarters of 2^30 slots, about 805 million
+    // elements, and refuses the next one. The throw needs _elements.Length == _count == Array.MaxLength, which is
+    // harder still. Both are kept so that the arithmetic here is safe without relying on the index's ceiling.
+    [ExcludeFromCodeCoverage(Justification = "Unreachable: needs 2^30 live entries, and the element index refuses " +
+        "more than about 805 million.")]
     private static int ClampGrowth(int newCapacity, int current)
     {
         if ((uint)newCapacity > (uint)Array.MaxLength)

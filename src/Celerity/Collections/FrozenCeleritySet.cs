@@ -368,12 +368,12 @@ public class FrozenCeleritySet<THasher> : IReadOnlySet<string>
         return true;
     }
 
-    // The element-count ceiling — the mirror of FrozenCelerityDictionary's key-count guard, and unreachable for
-    // the same reason: `n` counts the elements already materialized into a List<string>, so reaching 2^30 needs
-    // an 8.6 GB backing string[], past the 2 GiB single-object array limit, before this check is read. A source
-    // that merely *reports* a huge ICollection.Count cannot reach it either; that count is only a capacity hint.
-    [ExcludeFromCodeCoverage(Justification = "Unreachable: 2^30 materialized elements exceed the 2 GiB " +
-        "single-object array limit, so the guard cannot be reached regardless of available memory.")]
+    // The element-count ceiling — the mirror of FrozenCelerityDictionary's key-count guard, and out of a test's
+    // reach for the same reason: `n` counts the elements already materialized into a List<string>, so reaching 2^30
+    // needs an 8.6 GB backing string[] before this check is read. A source that merely *reports* a huge
+    // ICollection.Count cannot reach it either; that count is only a capacity hint.
+    [ExcludeFromCodeCoverage(Justification = "Needs 2^30 materialized elements: an 8.6 GB string[] before this " +
+        "check is read.")]
     private static void ThrowIfElementCountExceedsCeiling(int n, string paramName)
     {
         if (n >= FastUtils.MaxPowerOfTwoCapacity)
