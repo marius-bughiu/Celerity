@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Celerity.Sentinel;
 
 /// <summary>
@@ -45,16 +47,31 @@ namespace Celerity.Sentinel;
 public class AbuseTracker<TKey, THasher>
     where THasher : struct, IHashProvider<TKey>
 {
+    // The hasher as a 64-bit one, or null when it only gives 32 bits. Boxed here once, so a call allocates nothing.
+    private static readonly IHashProvider64<TKey>? Hasher64 = default(THasher) as IHashProvider64<TKey>;
+
     private readonly AbuseTrackerOptions _options;
-    private readonly CountMinSketch<TKey, THasher> _rate;
-    private readonly TopKSketch<TKey, THasher> _offenders;
-    private readonly HyperLogLog<TKey, THasher> _distinct;
-    private readonly BloomFilter<TKey, THasher>? _firstSeen;
+
+    // The tracker hashes each key once and feeds the sketches that hash. Only the offender sketch gets the key too,
+    // because it reports the keys it keeps.
+    private readonly CountMinSketch<ulong, PrecomputedHash> _rate;
+    private readonly TopKSketch<HashedKey<TKey>, HashedKeyHasher<TKey>> _offenders;
+    private readonly BloomFilter<ulong, PrecomputedHash>? _firstSeen;
+
+    // The distinct-key estimator; exactly one of the two is set. HyperLogLog corrects for a 32-bit hash running out of
+    // distinct values, but only when its own hasher's type gives 32 bits. So with a 32-bit THasher the tracker uses
+    // _distinct32 and feeds it the 32-bit hash, not the 64 bits that Widen makes of it.
+    private readonly HyperLogLog<ulong, PrecomputedHash>? _distinct64;
+    private readonly HyperLogLog<int, Int32IdentityHasher>? _distinct32;
 
     private long _totalObservations;
 
     // 2^-54: the largest RateConfidence for which the Count-Min delta, 1 - RateConfidence, rounds to exactly 1.
     private const double MinRateConfidence = 5.5511151231257827E-17;
+
+    // TopKSketch's capacity ceiling, three quarters of 2^30 (its own constant is private to Celerity.Collections).
+    // Checked here so an OffenderCapacity above it is reported against `options`, not the sketch's `capacity` (#733).
+    private const int MaxOffenderCapacity = (1 << 30) / 4 * 3;
 
     /// <summary>
     /// Initializes a new <see cref="AbuseTracker{TKey, THasher}"/> with the specified options.
@@ -66,8 +83,9 @@ public class AbuseTracker<TKey, THasher>
     /// An option is out of range. The exception's <see cref="ArgumentException.ParamName"/> is <c>options</c> and
     /// its message names the option. The rejected values are: <see cref="AbuseTrackerOptions.RateEpsilon"/> outside
     /// <c>(0, 1)</c>; <see cref="AbuseTrackerOptions.RateConfidence"/> outside <c>(0, 1)</c> or at most
-    /// <c>2^-54</c> (about <c>5.55e-17</c>), where <c>1 − RateConfidence</c> rounds to 1; a non-positive
-    /// <see cref="AbuseTrackerOptions.OffenderCapacity"/>; a
+    /// <c>2^-54</c> (about <c>5.55e-17</c>), where <c>1 − RateConfidence</c> rounds to 1; an
+    /// <see cref="AbuseTrackerOptions.OffenderCapacity"/> below 1 or above 805,306,368 (the offender sketch's
+    /// maximum); a
     /// <see cref="AbuseTrackerOptions.DistinctPrecision"/> outside the supported range; a non-positive
     /// <see cref="AbuseTrackerOptions.ExpectedDistinctKeys"/> or a
     /// <see cref="AbuseTrackerOptions.FirstSeenFalsePositiveRate"/> outside <c>(0, 1)</c> while
@@ -89,7 +107,7 @@ public class AbuseTracker<TKey, THasher>
         // sketch's own parameter names.
         try
         {
-            _rate = new CountMinSketch<TKey, THasher>(_options.RateEpsilon, 1d - _options.RateConfidence);
+            _rate = new CountMinSketch<ulong, PrecomputedHash>(_options.RateEpsilon, 1d - _options.RateConfidence);
         }
         catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "epsilon")
         {
@@ -103,13 +121,21 @@ public class AbuseTracker<TKey, THasher>
                 $"RateEpsilon {_options.RateEpsilon} at RateConfidence {_options.RateConfidence} needs a rate sketch larger than its maximum of 2^30 counters. Increase RateEpsilon or lower RateConfidence.");
         }
 
-        _offenders = new TopKSketch<TKey, THasher>(_options.OffenderCapacity);
-        _distinct = new HyperLogLog<TKey, THasher>(_options.DistinctPrecision);
+        // The sketches box their hasher the first time one of them hashes. Have that happen here: in the middle of the
+        // first Observe, an allocation that failed would leave the key in some of the sketches only.
+        _rate.EstimateCount(0);
+
+        _offenders = new TopKSketch<HashedKey<TKey>, HashedKeyHasher<TKey>>(_options.OffenderCapacity);
+        if (Hasher64 is not null)
+            _distinct64 = new HyperLogLog<ulong, PrecomputedHash>(_options.DistinctPrecision);
+        else
+            _distinct32 = new HyperLogLog<int, Int32IdentityHasher>(_options.DistinctPrecision);
+
         if (_options.TrackFirstSeen)
         {
             try
             {
-                _firstSeen = new BloomFilter<TKey, THasher>(_options.ExpectedDistinctKeys, _options.FirstSeenFalsePositiveRate);
+                _firstSeen = new BloomFilter<ulong, PrecomputedHash>(_options.ExpectedDistinctKeys, _options.FirstSeenFalsePositiveRate);
             }
             catch (ArgumentOutOfRangeException)
             {
@@ -138,6 +164,10 @@ public class AbuseTracker<TKey, THasher>
 
         if (options.OffenderCapacity < 1)
             throw new ArgumentOutOfRangeException(nameof(options), options.OffenderCapacity, "OffenderCapacity must be at least 1.");
+
+        if (options.OffenderCapacity > MaxOffenderCapacity)
+            throw new ArgumentOutOfRangeException(nameof(options), options.OffenderCapacity,
+                $"OffenderCapacity must be at most {MaxOffenderCapacity}, the offender sketch's maximum.");
 
         if (options.DistinctPrecision < HyperLogLog<TKey, THasher>.MinPrecision || options.DistinctPrecision > HyperLogLog<TKey, THasher>.MaxPrecision)
             throw new ArgumentOutOfRangeException(nameof(options), options.DistinctPrecision,
@@ -168,32 +198,67 @@ public class AbuseTracker<TKey, THasher>
     /// </summary>
     /// <param name="key">The observed key.</param>
     /// <returns>Whether the key was new and its estimated frequency after this observation.</returns>
+    /// <remarks>
+    /// The key is hashed once, before anything is recorded. If the hasher, or the key's own equality, throws, the
+    /// exception propagates unchanged and the tracker is left as it was.
+    /// </remarks>
     public ObservationResult Observe(TKey key)
     {
+        // Only these two steps run caller code: the hasher, and the key's Equals, which the offender sketch calls
+        // before it changes anything. Nothing after them can fail, so no sketch records a key that another missed.
+        ulong hash = HashOf(key);
+        _offenders.Add(new HashedKey<TKey>(key, hash));
+
+        _distinct32?.Add((int)hash);
+        hash = Widen(hash);
+        _distinct64?.Add(hash);
+        _rate.Add(hash);
         bool isFirstSeen = false;
         if (_firstSeen is not null)
         {
-            isFirstSeen = !_firstSeen.Contains(key);
-            _firstSeen.Add(key);
+            isFirstSeen = !_firstSeen.Contains(hash);
+            _firstSeen.Add(hash);
         }
 
-        _rate.Add(key);
-        _offenders.Add(key);
-        _distinct.Add(key);
         if (_totalObservations != long.MaxValue)
             _totalObservations++;
 
-        return new ObservationResult(isFirstSeen, _rate.EstimateCount(key));
+        return new ObservationResult(isFirstSeen, _rate.EstimateCount(hash));
+    }
+
+    // The hash THasher gives a key: 64 bits, or 32 in the low half. A null reference does not reach the hasher, which
+    // need not accept it. The sketches hash a null as they do a 32-bit hash of 0.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong HashOf(TKey key)
+    {
+        if (!typeof(TKey).IsValueType && key is null)
+            return Hasher64 is null ? 0 : Mix(0);
+
+        return Hasher64 is null ? (uint)default(THasher).Hash(key) : Hasher64.Hash64(key);
+    }
+
+    // The 64-bit hash that a sketch over TKey and THasher would use for a key with this HashOf.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Widen(ulong hash) => Hasher64 is null ? Mix(hash) : hash;
+
+    // The SplitMix64 finalizer, with which the sketches spread a 32-bit hash over 64 bits.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ulong Mix(ulong z)
+    {
+        z += 0x9E3779B97F4A7C15UL;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+        return z ^ (z >> 31);
     }
 
     /// <summary>Estimates how many times a key has been observed (never an underestimate).</summary>
     /// <param name="key">The key to query.</param>
     /// <returns>The estimated occurrence count.</returns>
-    public long EstimateCount(TKey key) => _rate.EstimateCount(key);
+    public long EstimateCount(TKey key) => _rate.EstimateCount(Widen(HashOf(key)));
 
     /// <summary>Estimates the number of distinct keys observed so far.</summary>
     /// <returns>The distinct-key estimate from HyperLogLog.</returns>
-    public long EstimateDistinctKeys() => _distinct.EstimateCardinality();
+    public long EstimateDistinctKeys() => _distinct64?.EstimateCardinality() ?? _distinct32!.EstimateCardinality();
 
     /// <summary>
     /// Determines whether a key has <em>probably</em> been seen before (from the first-seen Bloom filter).
@@ -211,7 +276,7 @@ public class AbuseTracker<TKey, THasher>
         if (_firstSeen is null)
             throw new InvalidOperationException("First-seen tracking is disabled; set AbuseTrackerOptions.TrackFirstSeen to true.");
 
-        return _firstSeen.Contains(key);
+        return _firstSeen.Contains(Widen(HashOf(key)));
     }
 
     /// <summary>
@@ -225,11 +290,11 @@ public class AbuseTracker<TKey, THasher>
         if (topN < 0)
             throw new ArgumentOutOfRangeException(nameof(topN), topN, "topN must be non-negative.");
 
-        TopKEntry<TKey>[] top = _offenders.GetTopK(topN);
+        TopKEntry<HashedKey<TKey>>[] top = _offenders.GetTopK(topN);
         var offenders = new Offender<TKey>[top.Length];
         for (int i = 0; i < top.Length; i++)
         {
-            TKey element = top[i].Element;
+            HashedKey<TKey> element = top[i].Element;
 
             // Lift the offender count to the Count-Min rate estimate. Count-Min is merged exactly (UnionWith
             // sums counters) and never underestimates, so after a Merge — where the Space-Saving count alone
@@ -237,16 +302,16 @@ public class AbuseTracker<TKey, THasher>
             // EstimatedCount a genuine upper bound, honoring Offender's never-underestimate contract. The true
             // frequency still lies in [count - error, count]: the lower edge stays the Space-Saving bound
             // (top.Count - top.Error), which never exceeds the true frequency of the processed sub-stream.
-            long rate = _rate.EstimateCount(element);
+            long rate = _rate.EstimateCount(Widen(element.Hash));
             long count = Math.Max(top[i].Count, rate);
             long error = count - (top[i].Count - top[i].Error);
-            offenders[i] = new Offender<TKey>(element, count, error);
+            offenders[i] = new Offender<TKey>(element.Key, count, error);
         }
 
         // Re-rank by the (possibly lifted) estimate so the report stays most-frequent-first.
         Array.Sort(offenders, static (a, b) => b.EstimatedCount.CompareTo(a.EstimatedCount));
 
-        return new AbuseReport<TKey>(offenders, _distinct.EstimateCardinality(), _totalObservations);
+        return new AbuseReport<TKey>(offenders, EstimateDistinctKeys(), _totalObservations);
     }
 
     /// <summary>
@@ -266,6 +331,11 @@ public class AbuseTracker<TKey, THasher>
     /// its count — normally its estimate less its error, floored at one when a saturated count makes the two equal
     /// — which combines the heavy hitters well but is not guaranteed to reproduce the exact top-k of the union. Re-observing the lower bound is what keeps every reported <see cref="Offender{TKey}.Error"/>
     /// honest afterwards; <see cref="Snapshot"/> restores the upper bound from the exactly merged rate sketch.
+    /// <para>
+    /// A merge does not call the hasher, but it does compare keys. If a key's own equality throws, the exception
+    /// propagates unchanged and this tracker may hold only part of <paramref name="other"/>; clear it before using it
+    /// again.
+    /// </para>
     /// </remarks>
     public void Merge(AbuseTracker<TKey, THasher> other)
     {
@@ -276,11 +346,11 @@ public class AbuseTracker<TKey, THasher>
         // Check every component's geometry before writing to any of them. Each sketch's UnionWith rejects a
         // mismatch of its own, but only once the components ahead of it in the sequence have already been summed
         // in, leaving a tracker whose rate estimates no longer match its own TotalObservations and Clear() the
-        // only way back. Merge is all-or-nothing, as DDSketch.Merge and RunningStatistics.Merge are.
+        // only way back. A merge that is rejected here has changed nothing.
         if (_rate.Width != other._rate.Width || _rate.Depth != other._rate.Depth)
             throw new ArgumentException("Both trackers must have the same rate sketch geometry (RateEpsilon and RateConfidence) to be merged.", nameof(other));
 
-        if (_distinct.Precision != other._distinct.Precision)
+        if (_options.DistinctPrecision != other._options.DistinctPrecision)
             throw new ArgumentException("Both trackers must have the same DistinctPrecision to be merged.", nameof(other));
 
         // Both filters are non-null here, or both are null: the setting check above has already run.
@@ -291,7 +361,8 @@ public class AbuseTracker<TKey, THasher>
         }
 
         _rate.UnionWith(other._rate);
-        _distinct.UnionWith(other._distinct);
+        _distinct64?.UnionWith(other._distinct64!);
+        _distinct32?.UnionWith(other._distinct32!);
         _firstSeen?.UnionWith(other._firstSeen!);
 
         // Space-Saving has no exact merge: re-observe the other tracker's monitored offenders. Only the lower bound
@@ -299,7 +370,7 @@ public class AbuseTracker<TKey, THasher>
         // overestimate as fact, and Snapshot's [count - error, count] range would then exclude the truth. A monitored
         // key occurred at least once, so the floor of 1 is still a lower bound — and it is needed, because a count
         // saturated at long.MaxValue can hand its evictee Count == Error, which would otherwise be a rejected 0.
-        foreach (TopKEntry<TKey> entry in other._offenders.GetTopK())
+        foreach (TopKEntry<HashedKey<TKey>> entry in other._offenders.GetTopK())
             _offenders.Add(entry.Element, Math.Max(1, entry.Count - entry.Error));
 
         // Saturate rather than wrap, as the rate and offender sketches do: a negative total would turn the
@@ -314,7 +385,8 @@ public class AbuseTracker<TKey, THasher>
     {
         _rate.Clear();
         _offenders.Clear();
-        _distinct.Clear();
+        _distinct64?.Clear();
+        _distinct32?.Clear();
         _firstSeen?.Clear();
         _totalObservations = 0;
     }
