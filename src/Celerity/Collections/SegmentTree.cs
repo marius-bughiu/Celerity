@@ -2,6 +2,7 @@ using System.Collections;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace Celerity.Collections;
 
@@ -87,12 +88,14 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
     // may hold references, which rules out stackalloc, and an allocation per update is not acceptable.
     private readonly T[] _undo;
 
-    // Whether Combine may throw, so that an update has to be able to undo itself. It cannot when T is a primitive and
-    // the monoid only applies T's operators. The JIT folds this to a constant.
+    // Whether Combine may throw, so that an update has to be able to undo itself. It cannot when T is a built-in number
+    // that wraps or rounds and the monoid only applies T's operators. Vector128 supports exactly the built-in integers,
+    // float and double. Every runtime folds these tests to a constant, which Mono (Blazor WebAssembly) does not do for
+    // typeof(T).IsPrimitive: it would call that on every update.
     private static bool CombineMayThrow
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => !typeof(T).IsPrimitive || default(TMonoid) is not IOperatorMonoid;
+        get => !(Vector128<T>.IsSupported || typeof(T) == typeof(char)) || default(TMonoid) is not IOperatorMonoid;
     }
 
     // The fold. Not readonly: a readonly field of a struct type is defensively copied on every member call,

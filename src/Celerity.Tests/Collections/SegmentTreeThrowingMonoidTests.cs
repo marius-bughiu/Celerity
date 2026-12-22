@@ -68,6 +68,9 @@ public class SegmentTreeThrowingMonoidTests
         Assert.Empty(Cells(new SegmentTree<int, MaxMonoid<int>>(8), "_undo"));
         Assert.Empty(Cells(new SegmentTree<int, BitwiseAndMonoid<int>>(8), "_undo"));
         Assert.Empty(Cells(new SegmentTree<int, BitwiseOrMonoid<int>>(8), "_undo"));
+        Assert.Empty(Cells(new SegmentTree<double, SumMonoid<double>>(8), "_undo"));
+        Assert.Empty(Cells(new SegmentTree<nuint, SumMonoid<nuint>>(8), "_undo"));
+        Assert.Empty(Cells(new SegmentTree<char, MaxMonoid<char>>(8), "_undo"));
 
         // Any other fold gets one cell for each node from a leaf to the root.
         Assert.Empty(Cells(new SegmentTree<decimal, SumMonoid<decimal>>(0), "_undo"));
