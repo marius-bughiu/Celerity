@@ -18,6 +18,11 @@ namespace Celerity.Collections;
 /// vectors must always give the same result, and <c>Compute(x, y)</c> should equal <c>Compute(y, x)</c>.
 /// </para>
 /// <para>
+/// <see cref="Compute"/> must not call back into the index it is measuring for. During an
+/// <see cref="HnswIndex{TValue, TDistance}.Add"/>, that index's <c>Add</c>, <c>Search</c> and <c>Clear</c> throw
+/// <see cref="InvalidOperationException"/>.
+/// </para>
+/// <para>
 /// Three implementations ship: <see cref="SquaredEuclideanDistance"/>, <see cref="CosineDistance"/> and
 /// <see cref="DotProductDistance"/>.
 /// </para>

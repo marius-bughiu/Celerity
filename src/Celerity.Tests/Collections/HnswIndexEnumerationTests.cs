@@ -78,6 +78,17 @@ public class HnswIndexEnumerationTests
     }
 
     [Fact]
+    public void Enumerator_ShouldThrow_WhenTheFirstVectorIsAdded()
+    {
+        HnswIndex<string, SquaredEuclideanDistance> index = IndexOf();
+        var enumerator = index.GetEnumerator();
+
+        index.Add([1f, -1f], "a");
+
+        Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
+    }
+
+    [Fact]
     public void Enumerator_ShouldThrow_WhenTheIndexIsCleared()
     {
         var index = IndexOf("a");

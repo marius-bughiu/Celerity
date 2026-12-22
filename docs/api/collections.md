@@ -11328,6 +11328,8 @@ public HnswIndex(int dimension, int capacity = 0, int m = 16, int efConstruction
 
 **Throws** `ArgumentException` when a vector or query has the wrong length, or a component that is `NaN`, infinite, or larger than `MaxMagnitude` (`1e15`) in magnitude. That bound keeps every squared distance, dot product and squared norm finite at the largest dimension, so no comparison is ever between two infinities. `ArgumentOutOfRangeException` for an id not handed out or a negative `count`. `InvalidOperationException` from `Add` once the index holds as many vectors as an index of this shape can address.
 
+If a custom metric throws, the exception propagates unchanged and the index is left as it was. A failed `Add` adds nothing: no link changes and live enumerators stay valid, and adding the vector again builds the graph that would have been built without the failure. A metric must not call back into the index it is measuring for: during an `Add`, that index's `Add`, `Search` and `Clear` throw `InvalidOperationException`.
+
 ### Append-only, and a query is a write
 
 There is no `Remove`. Deleting a node from an HNSW graph without eroding its connectivity has no good answer; the tombstone schemes other libraries ship skip deleted nodes at query time and let recall decay as they accumulate. If vectors must go, rebuild.
