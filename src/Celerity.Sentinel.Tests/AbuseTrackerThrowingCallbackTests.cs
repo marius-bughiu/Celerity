@@ -103,9 +103,10 @@ public class AbuseTrackerThrowingCallbackTests
         {
             var tracker = new AbuseTracker<TKey, THasher>(SmallOptions(trackFirstSeen: true));
             long before = 0;
-            for (int i = 0; i < 101; i++)
+            for (int i = 0; i < 100; i++)
             {
-                if (i == 1)
+                // The first observation that finds its key sets up the key's equality comparer, once per process.
+                if (i == 2)
                     before = GC.GetAllocatedBytesForCurrentThread();
                 tracker.Observe(key);
                 tracker.EstimateCount(key);

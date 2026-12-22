@@ -116,6 +116,10 @@ public class AbuseTracker<TKey, THasher>
                 $"RateEpsilon {_options.RateEpsilon} at RateConfidence {_options.RateConfidence} needs a rate sketch larger than its maximum of 2^30 counters. Increase RateEpsilon or lower RateConfidence.");
         }
 
+        // The sketches box their hasher the first time one of them hashes. Have that happen here: in the middle of the
+        // first Observe, an allocation that failed would leave the key in the offender sketch alone.
+        _rate.EstimateCount(0);
+
         _offenders = new TopKSketch<HashedKey<TKey>, HashedKeyHasher<TKey>>(_options.OffenderCapacity);
         if (Hasher64 is not null)
             _distinct64 = new HyperLogLog<ulong, PrecomputedHash>(_options.DistinctPrecision);
