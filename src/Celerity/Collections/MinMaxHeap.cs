@@ -85,8 +85,8 @@ public class MinMaxHeap<TElement, TPriority> : MinMaxHeap<TElement, TPriority, D
 /// order, which is neither priority nor insertion order. A <c>null</c> priority is ordered wherever the
 /// comparer puts it (<see cref="DefaultComparer{T}"/> puts it first). A comparer that throws leaves the heap
 /// exactly as it was, with live enumerators still valid: an insertion compares before it moves anything, and
-/// a removal that is interrupted is undone. This type is not thread-safe; concurrent callers must synchronize
-/// externally.
+/// a removal that is interrupted is undone. The comparer must not modify the heap it orders. This type is not
+/// thread-safe; concurrent callers must synchronize externally.
 /// </para>
 /// </remarks>
 public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(TElement Element, TPriority Priority)>
@@ -177,9 +177,10 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
         _count = _nodes.Length;
 
         // Floyd's bottom-up construction carries over to the min-max layout: trickling every internal node
-        // down, last first, leaves each subtree a valid min-max heap before its root is visited.
+        // down, last first, leaves each subtree a valid min-max heap before its root is visited. Unguarded, because
+        // nobody ever sees a heap whose constructor threw.
         for (int i = (_count >> 1) - 1; i >= 0; i--)
-            TrickleDown(i, _nodes[i], _count);
+            TrickleDownUnguarded(i);
     }
 
     /// <summary>Gets the number of entries in the heap.</summary>
@@ -196,9 +197,18 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
     /// <param name="priority">The priority to associate with <paramref name="element"/>.</param>
     public void Enqueue(TElement element, TPriority priority)
     {
-        // BubbleUp compares before it grows the array or writes, so a throwing comparer leaves the count, the
-        // capacity and the heap as they were.
-        BubbleUp(_count, (element, priority));
+        if (ComparerCannotThrow)
+        {
+            if (_count == _nodes.Length)
+                Grow();
+
+            BubbleUp(_count, (element, priority));
+        }
+        else
+        {
+            BubbleUpPlanned(_count, (element, priority));
+        }
+
         _count++;
         _version++;
     }
@@ -473,15 +483,48 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
 
     private static bool IsMinLevel(int slot) => (BitOperations.Log2((uint)slot + 1) & 1) == 0;
 
-    // Places a new entry that belongs at slot (the next free leaf). The entry first settles which ordering it
-    // belongs to by comparing with its parent — the parent sits on the opposite kind of level — then climbs
-    // that ordering's grandparent chain. Every comparison is made before the array grows (when slot is past its
-    // end) and before the first write, so a comparer that throws leaves the array and its capacity untouched;
-    // the climb reads only ancestors, which the writes never precede.
+    // Places a new entry that belongs at slot (the next free leaf) by moving a hole up rather than swapping.
+    // The entry first settles which ordering it belongs to by comparing with its parent — the parent sits on
+    // the opposite kind of level — then climbs that ordering's grandparent chain. It writes as it climbs, so it
+    // is only for a comparer that cannot throw.
     private void BubbleUp(int slot, (TElement Element, TPriority Priority) entry)
     {
         (TElement Element, TPriority Priority)[] nodes = _nodes;
-        int start = slot;
+        if (slot > 0)
+        {
+            bool minLevel = IsMinLevel(slot);
+            int parent = (slot - 1) >> 1;
+            int order = _comparer.Compare(entry.Priority, nodes[parent].Priority);
+            if (minLevel ? order > 0 : order < 0)
+            {
+                nodes[slot] = nodes[parent];
+                slot = parent;
+                minLevel = !minLevel;
+            }
+
+            // A slot below 3 has no grandparent.
+            while (slot >= 3)
+            {
+                int grandparent = (((slot - 1) >> 1) - 1) >> 1;
+                order = _comparer.Compare(entry.Priority, nodes[grandparent].Priority);
+                if (minLevel ? order >= 0 : order <= 0)
+                    break;
+
+                nodes[slot] = nodes[grandparent];
+                slot = grandparent;
+            }
+        }
+
+        nodes[slot] = entry;
+    }
+
+    // BubbleUp for a comparer that can throw: the same climb, with every comparison made before the array grows
+    // (when slot is past its end) and before the first write, so a throw leaves the heap and its capacity as
+    // they were. The entries on the way up are still in place while it compares, because it reads only ancestors.
+    private void BubbleUpPlanned(int slot, (TElement Element, TPriority Priority) entry)
+    {
+        (TElement Element, TPriority Priority)[] nodes = _nodes;
+        int hole = slot;
         bool fromParent = false;
         if (slot > 0)
         {
@@ -495,7 +538,6 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
                 minLevel = !minLevel;
             }
 
-            // A slot below 3 has no grandparent.
             while (slot >= 3)
             {
                 int grandparent = (((slot - 1) >> 1) - 1) >> 1;
@@ -507,15 +549,14 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
             }
         }
 
-        if (start == nodes.Length)
+        if (hole == nodes.Length)
         {
             Grow();
             nodes = _nodes;
         }
 
-        // Move a hole from start up to the destination: the parent first if the entry changed orderings, then
-        // each grandparent on the way.
-        int hole = start;
+        // Move the hole up to slot: past the parent first if the entry changed orderings, then past each
+        // grandparent on the way.
         if (fromParent)
         {
             int parent = (hole - 1) >> 1;
@@ -536,14 +577,57 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
     // Trickles entry down from slot within the first count nodes, as if it had been written there. Whatever
     // the array holds at slot is overwritten. The walks write as they go and record how far they got in a
     // TrickleProgress; a comparer that throws is caught by the walk's guard and the walk undone, so the heap
-    // is left as it was. A guard costs little only with its walk inlined into it: around a walk it calls, or
-    // with one guard shared by both walks (only one of which the JIT then inlines), dequeues ran ~10% slower.
+    // is left as it was. A guard costs little only with its walk inlined into it: around a walk it calls,
+    // dequeues ran ~10% slower.
     private void TrickleDown(int slot, (TElement Element, TPriority Priority) entry, int count)
     {
-        if (IsMinLevel(slot))
+        if (ComparerCannotThrow)
+        {
+            _nodes[slot] = entry;
+            _count = count;
+            TrickleDownUnguarded(slot);
+        }
+        else if (IsMinLevel(slot))
+        {
             GuardedTrickleDownMin(slot, entry, count);
+        }
         else
+        {
             GuardedTrickleDownMax(slot, entry, count);
+        }
+    }
+
+    // Comparer<T>.Default runs no caller code to compare two primitives, so there is never a walk to undo. The JIT
+    // folds this to a constant.
+    private static bool ComparerCannotThrow
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => typeof(TPriority).IsPrimitive && typeof(TComparer) == typeof(DefaultComparer<TPriority>);
+    }
+
+    // Trickles down the entry already stored at slot, for callers that would never undo the walk, so nothing reads
+    // how far it got. The two walks are not inlined: a caller's method that took one in could use up the JIT's inlining
+    // budget on it and be left with calls for the comparisons (a third more instructions in the benchmark's capped queue).
+    private void TrickleDownUnguarded(int slot)
+    {
+        if (IsMinLevel(slot))
+            UnguardedTrickleDownMin(slot);
+        else
+            UnguardedTrickleDownMax(slot);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void UnguardedTrickleDownMin(int slot)
+    {
+        Unsafe.SkipInit(out TrickleProgress progress);
+        TrickleDownMin(slot, _nodes[slot], _count, ref progress);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void UnguardedTrickleDownMax(int slot)
+    {
+        Unsafe.SkipInit(out TrickleProgress progress);
+        TrickleDownMax(slot, _nodes[slot], _count, ref progress);
     }
 
     private void GuardedTrickleDownMin(int slot, (TElement Element, TPriority Priority) entry, int count)
@@ -754,8 +838,7 @@ public class MinMaxHeap<TElement, TPriority, TComparer> : IReadOnlyCollection<(T
 
     private void Grow()
     {
-        // No _version bump: Grow() is only reached from Enqueue (via BubbleUp), whose own bump covers the
-        // operation.
+        // No _version bump: Grow() is only reached from Enqueue, whose own bump covers the operation.
         int current = _nodes.Length;
         int newCapacity = current == 0 ? DefaultCapacity : current * 2;
         Array.Resize(ref _nodes, ClampGrowth(newCapacity, current));

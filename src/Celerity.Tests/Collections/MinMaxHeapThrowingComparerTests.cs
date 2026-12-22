@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Celerity.Collections;
 
 namespace Celerity.Tests.Collections;
@@ -17,6 +19,11 @@ namespace Celerity.Tests.Collections;
 /// first count how many comparisons the mutator makes, then throw at every one of them in turn, and check
 /// that the array, the count, the capacity and a live enumerator are untouched — and that the same call, retried with the
 /// comparer disarmed, still gives the right answer and a valid heap.
+/// </para>
+///
+/// <para>
+/// The elements are strings because a removal clears the slot it vacates only when the entry holds references: with
+/// integer entries, clearing it before the comparisons instead of after them goes unnoticed.
 /// </para>
 /// </summary>
 public class MinMaxHeapThrowingComparerTests
@@ -42,23 +49,39 @@ public class MinMaxHeapThrowingComparerTests
         }
     }
 
-    private delegate int Mutation(MinMaxHeap<int, int, ThrowingComparer> heap);
+    // A priority whose own CompareTo throws. The default comparer calls it, and only a primitive's is known not to
+    // throw. It holds no reference, which must not be mistaken for being a primitive, so its countdown is static.
+    private readonly record struct ThrowingPriority(int Value) : IComparable<ThrowingPriority>
+    {
+        [ThreadStatic]
+        public static int UntilThrow;
 
-    // Each mutator, returning the element it removed (or -1 when it removes none). New elements are numbered
+        public int CompareTo(ThrowingPriority other)
+        {
+            if (UntilThrow > 0 && --UntilThrow == 0)
+                throw new NotSupportedException("priority failure");
+
+            return Value.CompareTo(other.Value);
+        }
+    }
+
+    private delegate string? Mutation(MinMaxHeap<string, int, ThrowingComparer> heap);
+
+    // Each mutator, returning the element it removed (or null when it removes none). New elements are numbered
     // from 1,000 so a lost or duplicated element is visible in the snapshot.
     private static readonly (string Name, Mutation Run)[] Mutations =
     [
-        ("Enqueue(low)", h => { h.Enqueue(1000, -5); return -1; }),
-        ("Enqueue(mid)", h => { h.Enqueue(1001, 50); return -1; }),
-        ("Enqueue(high)", h => { h.Enqueue(1002, 200); return -1; }),
+        ("Enqueue(low)", h => { h.Enqueue("1000", -5); return null; }),
+        ("Enqueue(mid)", h => { h.Enqueue("1001", 50); return null; }),
+        ("Enqueue(high)", h => { h.Enqueue("1002", 200); return null; }),
         ("DequeueMin", h => h.DequeueMin()),
         ("DequeueMax", h => h.DequeueMax()),
-        ("TryDequeueMin", h => h.TryDequeueMin(out int e, out _) ? e : -1),
-        ("TryDequeueMax", h => h.TryDequeueMax(out int e, out _) ? e : -1),
-        ("EnqueueDequeueMin(mid)", h => h.EnqueueDequeueMin(1003, 50)),
-        ("EnqueueDequeueMin(high)", h => h.EnqueueDequeueMin(1004, 200)),
-        ("EnqueueDequeueMax(mid)", h => h.EnqueueDequeueMax(1005, 50)),
-        ("EnqueueDequeueMax(low)", h => h.EnqueueDequeueMax(1006, -5)),
+        ("TryDequeueMin", h => h.TryDequeueMin(out string? e, out _) ? e : null),
+        ("TryDequeueMax", h => h.TryDequeueMax(out string? e, out _) ? e : null),
+        ("EnqueueDequeueMin(mid)", h => h.EnqueueDequeueMin("1003", 50)),
+        ("EnqueueDequeueMin(high)", h => h.EnqueueDequeueMin("1004", 200)),
+        ("EnqueueDequeueMax(mid)", h => h.EnqueueDequeueMax("1005", 50)),
+        ("EnqueueDequeueMax(low)", h => h.EnqueueDequeueMax("1006", -5)),
     ];
 
     public static TheoryData<int> Sizes()
@@ -84,15 +107,15 @@ public class MinMaxHeapThrowingComparerTests
         return priorities;
     }
 
-    private static MinMaxHeap<int, int, ThrowingComparer> Build(int[] priorities, Counter counter, bool heapify)
+    private static MinMaxHeap<string, int, ThrowingComparer> Build(int[] priorities, Counter counter, bool heapify)
     {
         var comparer = new ThrowingComparer(counter);
         if (heapify)
-            return new MinMaxHeap<int, int, ThrowingComparer>(priorities.Select((p, i) => (i, p)), comparer);
+            return new MinMaxHeap<string, int, ThrowingComparer>(priorities.Select((p, i) => (i.ToString(), p)), comparer);
 
-        var heap = new MinMaxHeap<int, int, ThrowingComparer>(comparer);
+        var heap = new MinMaxHeap<string, int, ThrowingComparer>(comparer);
         for (int i = 0; i < priorities.Length; i++)
-            heap.Enqueue(i, priorities[i]);
+            heap.Enqueue(i.ToString(), priorities[i]);
 
         return heap;
     }
@@ -110,15 +133,15 @@ public class MinMaxHeapThrowingComparerTests
                 var counter = new Counter();
                 var reference = Build(priorities, counter, heapify);
                 counter.Calls = 0;
-                int expected = run(reference);
+                string? expected = run(reference);
                 int comparisons = counter.Calls;
-                (int, int)[] expectedAfter = reference.ToArray();
+                (string, int)[] expectedAfter = reference.ToArray();
 
                 for (int throwAt = 1; throwAt <= comparisons; throwAt++)
                 {
                     counter = new Counter();
                     var heap = Build(priorities, counter, heapify);
-                    (int, int)[] before = heap.ToArray();
+                    (string, int)[] before = heap.ToArray();
                     int capacity = heap.Capacity;
                     var enumerator = heap.GetEnumerator();
 
@@ -142,12 +165,103 @@ public class MinMaxHeapThrowingComparerTests
         }
     }
 
+    // Two primitives compare without running caller code, so only heaps of those can do without the undo. The larger
+    // size takes the walks past the levels that fit in a byte's worth of bits.
+    [Theory]
+    [InlineData(40)]
+    [InlineData(2_047)]
+    public void EveryMutator_WithTheDefaultComparer_LeavesEverySlotUnchanged_WhenThePriorityThrows(int size)
+    {
+        (string, ThrowingPriority)[] items = Priorities(size, seed: 728)
+            .Select((p, i) => (i.ToString(), new ThrowingPriority(p))).ToArray();
+        var mutations = new (string Name, Action<MinMaxHeap<string, ThrowingPriority>> Run)[]
+        {
+            ("Enqueue(low)", h => h.Enqueue("new", new(-5))),
+            ("Enqueue(high)", h => h.Enqueue("new", new(200))),
+            ("DequeueMin", h => h.DequeueMin()),
+            ("DequeueMax", h => h.DequeueMax()),
+            ("EnqueueDequeueMin(high)", h => h.EnqueueDequeueMin("new", new(200))),
+            ("EnqueueDequeueMax(low)", h => h.EnqueueDequeueMax("new", new(-5))),
+        };
+        foreach ((string name, var run) in mutations)
+        {
+            int throwAt = 1;
+            for (; ; throwAt++)
+            {
+                var heap = new MinMaxHeap<string, ThrowingPriority>(items);
+                (string, ThrowingPriority)[] before = Slots(heap).ToArray();
+                ThrowingPriority.UntilThrow = throwAt;
+                try
+                {
+                    run(heap);
+                    break;
+                }
+                catch (NotSupportedException)
+                {
+                }
+                finally
+                {
+                    ThrowingPriority.UntilThrow = 0;
+                }
+
+                Assert.Equal(size, heap.Count);
+                Assert.True(before.AsSpan().SequenceEqual(Slots(heap)), $"{name}, throw at {throwAt}");
+            }
+
+            Assert.True(throwAt > 3, $"{name} made only {throwAt - 1} comparisons");
+        }
+    }
+
+    // The backing array, with the slots past Count that no public member shows.
+    private static (TElement, TPriority)[] Slots<TElement, TPriority>(MinMaxHeap<TElement, TPriority> heap)
+    {
+        FieldInfo? field = typeof(MinMaxHeap<TElement, TPriority, DefaultComparer<TPriority>>)
+            .GetField("_nodes", BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(field);
+        return Assert.IsType<(TElement, TPriority)[]>(field.GetValue(heap));
+    }
+
+    [Fact]
+    public void Enqueue_ThatThrows_DoesNotKeepTheNewEntryAlive()
+    {
+        var counter = new Counter();
+        var heap = new MinMaxHeap<object, int, ThrowingComparer>(16, new ThrowingComparer(counter));
+        for (int i = 0; i < 5; i++)
+            heap.Enqueue(i, i);
+
+        WeakReference rejected = EnqueueAndFail();
+        GC.Collect();
+        Assert.False(rejected.IsAlive);
+        Assert.Equal(5, heap.Count);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        WeakReference EnqueueAndFail()
+        {
+            var element = new object();
+            counter.ThrowAt = counter.Calls + 1;
+            Assert.Throws<InvalidOperationException>(() => heap.Enqueue(element, 3));
+            return new WeakReference(element);
+        }
+    }
+
+    [Fact]
+    public void Enqueue_WithACallersComparer_FillsAPreSizedArrayBeforeGrowing()
+    {
+        var heap = new MinMaxHeap<int, int, ThrowingComparer>(10, new ThrowingComparer(new Counter()));
+        for (int i = 0; i < 10; i++)
+            heap.Enqueue(i, i);
+        Assert.Equal(10, heap.Capacity);
+
+        heap.Enqueue(10, 10);
+        Assert.Equal(20, heap.Capacity);
+    }
+
     [Fact]
     public void RandomChurn_WithOccasionalThrows_MatchesASortedOracle()
     {
         var random = new Random(20_261_218);
         var counter = new Counter();
-        var heap = new MinMaxHeap<int, int, ThrowingComparer>(new ThrowingComparer(counter));
+        var heap = new MinMaxHeap<string, int, ThrowingComparer>(new ThrowingComparer(counter));
         var oracle = new List<(int Element, int Priority)>();
         int nextElement = 0;
 
@@ -166,29 +280,29 @@ public class MinMaxHeapThrowingComparerTests
                     case 0:
                     case 1:
                     case 2:
-                        heap.Enqueue(nextElement, priority);
+                        heap.Enqueue(nextElement.ToString(), priority);
                         oracle.Add((nextElement++, priority));
                         break;
                     case 3:
-                        if (heap.TryDequeueMin(out int min, out int minPriority))
+                        if (heap.TryDequeueMin(out string? min, out int minPriority))
                         {
                             Assert.Equal(oracle.Min(e => e.Priority), minPriority);
-                            RemoveElement(oracle, min);
+                            RemoveElement(oracle, int.Parse(min));
                         }
 
                         break;
                     case 4:
-                        if (heap.TryDequeueMax(out int max, out int maxPriority))
+                        if (heap.TryDequeueMax(out string? max, out int maxPriority))
                         {
                             Assert.Equal(oracle.Max(e => e.Priority), maxPriority);
-                            RemoveElement(oracle, max);
+                            RemoveElement(oracle, int.Parse(max));
                         }
 
                         break;
                     case 5:
                     {
                         int element = nextElement++;
-                        int removed = heap.EnqueueDequeueMin(element, priority);
+                        int removed = int.Parse(heap.EnqueueDequeueMin(element.ToString(), priority));
                         if (removed != element)
                         {
                             oracle.Add((element, priority));
@@ -201,7 +315,7 @@ public class MinMaxHeapThrowingComparerTests
                     default:
                     {
                         int element = nextElement++;
-                        int removed = heap.EnqueueDequeueMax(element, priority);
+                        int removed = int.Parse(heap.EnqueueDequeueMax(element.ToString(), priority));
                         if (removed != element)
                         {
                             oracle.Add((element, priority));
@@ -225,7 +339,7 @@ public class MinMaxHeapThrowingComparerTests
         AssertValidHeap(heap, "after churn");
         var priorities = heap.Select(e => e.Priority).Order().ToArray();
         Assert.Equal(oracle.Select(e => e.Priority).Order().ToArray(), priorities);
-        Assert.Equal(oracle.Select(e => e.Element).Order().ToArray(), heap.Select(e => e.Element).Order().ToArray());
+        Assert.Equal(oracle.Select(e => e.Element).Order().ToArray(), heap.Select(e => int.Parse(e.Element)).Order().ToArray());
     }
 
     // Removes the entry the heap handed back; every element is unique.
@@ -234,9 +348,9 @@ public class MinMaxHeapThrowingComparerTests
 
     // Every min-level node is no greater than its children and grandchildren, every max-level node no
     // smaller; by transitivity that orders each node against all of its descendants.
-    private static void AssertValidHeap(MinMaxHeap<int, int, ThrowingComparer> heap, string where)
+    private static void AssertValidHeap(MinMaxHeap<string, int, ThrowingComparer> heap, string where)
     {
-        (int Element, int Priority)[] nodes = heap.ToArray();
+        (string Element, int Priority)[] nodes = heap.ToArray();
         for (int i = 0; i < nodes.Length; i++)
         {
             bool minLevel = (System.Numerics.BitOperations.Log2((uint)i + 1) & 1) == 0;

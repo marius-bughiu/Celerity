@@ -9476,18 +9476,18 @@ A **bounded priority buffer that is served from one end and evicted from the oth
 
 `EnqueueDequeueMax` performs the admission step, offering the newcomer and keeping the better of it and the incumbent maximum, in one sift. Without this type, the usual BCL substitute is `SortedSet<T>` (`SortedList<,>` also reaches both ends, but inserts in `O(n)`). That is a red-black tree with a heap node per entry, and it **rejects duplicates**, so repeating priorities have to be packed into the key with a tie-breaking sequence number, e.g. `SortedSet<(TPriority, long Seq)>`. The other workaround is two one-ended heaps kept in step by lazy deletion, which doubles the memory and needs a tombstone probe per pop.
 
-Measured against `SortedSet<(int Priority, int Seq)>` with `int` priorities drawn from `[0, ItemCount)`, so they repeat (Apple M4, .NET 10, default BenchmarkDotNet job; re-measured with the fix for [#728](https://github.com/marius-bughiu/Celerity/issues/728)). The CI series on the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/?collection=MinMaxHeap) is the contract:
+Measured against `SortedSet<(int Priority, int Seq)>` with `int` priorities drawn from `[0, ItemCount)`, so they repeat (Apple M-series, .NET 10, default BenchmarkDotNet job). The CI series on the [dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/?collection=MinMaxHeap) is the contract:
 
 | Workload | n | `SortedSet` | `MinMaxHeap` | Speed-up | Allocated |
 |---|---|---|---|---|---|
-| Double-ended drain: fill, then alternate `DequeueMin` / `DequeueMax` | 1,000 | 48.4 µs | 20.0 µs | **2.41x** | 48 KB → 8 KB |
-| | 100,000 | 18.6 ms | 8.9 ms | **2.08x** | 4.8 MB → 0.8 MB |
-| Bounded queue: a tenth of `n` capacity, serve the minimum every second step, evict the maximum when full | 1,000 | 32.7 µs | 11.9 µs | **2.75x** | 43 KB → 0.9 KB |
-| | 100,000 | 11.0 ms | 4.4 ms | **2.47x** | 4.4 MB → 80 KB |
+| Double-ended drain: fill, then alternate `DequeueMin` / `DequeueMax` | 1,000 | 64.0 µs | 24.8 µs | **2.58x** | 48 KB → 8 KB |
+| | 100,000 | 26.3 ms | 10.1 ms | **2.60x** | 4.8 MB → 0.8 MB |
+| Bounded queue: a tenth of `n` capacity, serve the minimum every second step, evict the maximum when full | 1,000 | 37.9 µs | 12.9 µs | **2.94x** | 43 KB → 0.9 KB |
+| | 100,000 | 12.9 ms | 5.3 ms | **2.45x** | 4.4 MB → 80 KB |
 
 Both pre-registered bars from [#524](https://github.com/marius-bughiu/Celerity/issues/524) (at least 2x on each workload at 100,000) clear. The heap's allocation in those rows is its one pre-sized array, which a `SortedSet` cannot have.
 
-**Where it loses:** a queue served from one end only. Being double-ended costs comparisons, and the BCL `PriorityQueue` is a 4-ary heap tuned for exactly that case. Filling and then draining with `DequeueMin` alone measures **1.37x slower** than `PriorityQueue<int, int>` at 1,000 entries and **1.16x slower** at 100,000. If you never need the maximum, use the BCL type.
+**Where it loses:** a queue served from one end only. Being double-ended costs comparisons, and the BCL `PriorityQueue` is a 4-ary heap tuned for exactly that case. Filling and then draining with `DequeueMin` alone measures **1.30x slower** than `PriorityQueue<int, int>` at 1,000 entries and **1.07x slower** at 100,000. If you never need the maximum, use the BCL type.
 
 ### Constructors
 
@@ -9528,7 +9528,7 @@ public MinMaxHeap(IEnumerable<(TElement Element, TPriority Priority)> items, TCo
 | `void TrimExcess()` | Shrinks the backing array to the current count. |
 | `Enumerator GetEnumerator()` | A struct enumerator over the entries in **heap order**. |
 
-Ties are broken arbitrarily, as in any binary heap: two entries with equal priority come out in no guaranteed order, from either end. Enumeration walks the backing array, which is neither priority nor insertion order. Reads, `Clear` on an empty heap, `EnsureCapacity` that does not grow, `TrimExcess` on an exact-sized array, and a fused push-pop that returns its own argument do not invalidate an in-flight enumerator. Every other call does. A `null` priority is ordered wherever the comparer puts it, and `DefaultComparer<T>` puts it first. A comparer that throws leaves the heap exactly as it was, so nothing is lost or counted twice and a live enumerator stays valid: an insertion compares before it moves anything, and an interrupted removal is undone. This type is not thread-safe; concurrent callers must synchronize externally.
+Ties are broken arbitrarily, as in any binary heap: two entries with equal priority come out in no guaranteed order, from either end. Enumeration walks the backing array, which is neither priority nor insertion order. Reads, `Clear` on an empty heap, `EnsureCapacity` that does not grow, `TrimExcess` on an exact-sized array, and a fused push-pop that returns its own argument do not invalidate an in-flight enumerator. Every other call does. A `null` priority is ordered wherever the comparer puts it, and `DefaultComparer<T>` puts it first. A comparer that throws leaves the heap exactly as it was, so nothing is lost or counted twice and a live enumerator stays valid: an insertion compares before it moves anything, and an interrupted removal is undone. The comparer must not modify the heap it orders. This type is not thread-safe; concurrent callers must synchronize externally.
 
 ### Choosing it
 
