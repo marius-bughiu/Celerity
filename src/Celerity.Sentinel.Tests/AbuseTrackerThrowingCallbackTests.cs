@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Runtime.Loader;
+
 namespace Celerity.Sentinel.Tests;
 
 /// <summary>
@@ -105,7 +108,7 @@ public class AbuseTrackerThrowingCallbackTests
             long before = 0;
             for (int i = 0; i < 100; i++)
             {
-                // The first observation that finds its key sets up the key's equality comparer, once per process.
+                // The first observations set up equality comparers, once per process.
                 if (i == 2)
                     before = GC.GetAllocatedBytesForCurrentThread();
                 tracker.Observe(key);
@@ -115,6 +118,101 @@ public class AbuseTrackerThrowingCallbackTests
 
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
+    }
+
+    /// <summary>
+    /// The sketches box their hasher once per process, and the constructor makes sure that this has happened by the
+    /// first <c>Observe</c>: a failed allocation there would leave the key in some of the sketches only. A second
+    /// copy of the packages gives the test a first <c>Observe</c> whatever ran before it.
+    /// </summary>
+    [Fact]
+    public void FirstObserve_ShouldNotAllocate_OnceTheOffenderSketchHasTheKey()
+    {
+        Type probe = new SecondCopy()
+            .LoadFromAssemblyPath(typeof(FirstObserve).Assembly.Location)
+            .GetType(typeof(FirstObserve).FullName!, throwOnError: true)!;
+        Assert.NotSame(typeof(FirstObserve), probe);
+
+        Assert.Equal(0L, probe.GetMethod(nameof(FirstObserve.Measure))!.Invoke(null, null));
+    }
+
+    private sealed class SecondCopy : AssemblyLoadContext
+    {
+        // Everything that is not Celerity's own comes from the default context.
+        protected override Assembly? Load(AssemblyName name) =>
+            name.Name!.StartsWith("Celerity", StringComparison.Ordinal)
+                ? LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory, name.Name + ".dll"))
+                : null;
+    }
+
+    private static class FirstObserve
+    {
+        private static long s_atLastEquals;
+
+        /// <summary>Returns the bytes allocated between the last key comparison of a first observation and its end.</summary>
+        public static long Measure()
+        {
+            var tracker = new AbuseTracker<ZeroKey, ZeroHasher>(SmallOptions(trackFirstSeen: true));
+            tracker.Observe(default);
+            long atEnd = GC.GetAllocatedBytesForCurrentThread();
+            Assert.NotEqual(0, s_atLastEquals);
+            return atEnd - s_atLastEquals;
+        }
+
+        // The offender sketch compares a key whose hash is 0 with its empty slot, and does so before it stores the key.
+        private readonly struct ZeroKey : IEquatable<ZeroKey>
+        {
+            public bool Equals(ZeroKey other)
+            {
+                s_atLastEquals = GC.GetAllocatedBytesForCurrentThread();
+                return true;
+            }
+
+            public override bool Equals(object? obj) => obj is ZeroKey;
+
+            public override int GetHashCode() => 0;
+        }
+
+        private struct ZeroHasher : IHashProvider<ZeroKey>
+        {
+            // Goes through Celerity.Hashing, because coverage instrumentation allocates the first time each package
+            // runs. The constructor has run the others by then.
+            public int Hash(ZeroKey key) => default(Int32IdentityHasher).Hash(0);
+        }
+    }
+
+    [Fact]
+    public void KeysThatShareAHash_ShouldBeSeparateOffenders_WithA32BitHasher() =>
+        AssertKeepsCollidingKeysApart<ConstantHasher32>();
+
+    [Fact]
+    public void KeysThatShareAHash_ShouldBeSeparateOffenders_WithA64BitHasher() =>
+        AssertKeepsCollidingKeysApart<ConstantHasher64>();
+
+    private static void AssertKeepsCollidingKeysApart<THasher>()
+        where THasher : struct, IHashProvider<string>
+    {
+        var tracker = new AbuseTracker<string, THasher>(SmallOptions(trackFirstSeen: true));
+        for (int i = 0; i < 8; i++)
+            tracker.Observe(i < 3 ? "light" : "heavy");
+
+        // The rate sketch only sees one hash, so both estimates are 8. The offender sketch knows how many of those
+        // were certainly the key's own.
+        Assert.Equal(
+            [("heavy", 8, 3), ("light", 8, 5)],
+            tracker.Snapshot(5).Offenders.Select(o => (o.Key, o.EstimatedCount, o.Error)).Order());
+    }
+
+    private struct ConstantHasher32 : IHashProvider<string>
+    {
+        public int Hash(string key) => 12345;
+    }
+
+    private struct ConstantHasher64 : IHashProvider<string>, IHashProvider64<string>
+    {
+        public int Hash(string key) => 12345;
+
+        public ulong Hash64(string key) => 0x123456789ABCDEF0UL;
     }
 
     [Fact]
@@ -128,6 +226,16 @@ public class AbuseTrackerThrowingCallbackTests
     [Fact]
     public void Tracker_ShouldAnswerLikeSketchesFedTheKey_WithValueTypeKeys() =>
         AssertMatchesSketches<int, Int32WangHasher>(i => i);
+
+    // A null of a nullable value type does reach the hasher, in the sketches and so in the tracker.
+    [Fact]
+    public void Tracker_ShouldAnswerLikeSketchesFedTheKey_WithNullableValueTypeKeys() =>
+        AssertMatchesSketches<int?, NullableHasher>(i => i == 7 ? null : i);
+
+    private struct NullableHasher : IHashProvider<int?>
+    {
+        public int Hash(int? key) => key is int value ? default(Int32WangHasher).Hash(value) : -1;
+    }
 
     private static void AssertMatchesSketches<TKey, THasher>(Func<int, TKey> keyOf)
         where THasher : struct, IHashProvider<TKey>
@@ -227,7 +335,8 @@ public class AbuseTrackerThrowingCallbackTests
         }
     }
 
-    // Small enough that every structure is stressed by KeySpan keys: evictions, collisions and false positives.
+    // Small enough that KeySpan keys stress every structure: evictions, shared counters and, with a 32-bit hasher,
+    // first-seen false positives.
     private static AbuseTrackerOptions SmallOptions(bool trackFirstSeen, int offenderCapacity = 5) => new()
     {
         RateEpsilon = 0.1,

@@ -117,7 +117,7 @@ public class AbuseTracker<TKey, THasher>
         }
 
         // The sketches box their hasher the first time one of them hashes. Have that happen here: in the middle of the
-        // first Observe, an allocation that failed would leave the key in the offender sketch alone.
+        // first Observe, an allocation that failed would leave the key in some of the sketches only.
         _rate.EstimateCount(0);
 
         _offenders = new TopKSketch<HashedKey<TKey>, HashedKeyHasher<TKey>>(_options.OffenderCapacity);
@@ -337,7 +337,7 @@ public class AbuseTracker<TKey, THasher>
         // Check every component's geometry before writing to any of them. Each sketch's UnionWith rejects a
         // mismatch of its own, but only once the components ahead of it in the sequence have already been summed
         // in, leaving a tracker whose rate estimates no longer match its own TotalObservations and Clear() the
-        // only way back. Merge is all-or-nothing, as DDSketch.Merge and RunningStatistics.Merge are.
+        // only way back. A merge that is rejected here has changed nothing.
         if (_rate.Width != other._rate.Width || _rate.Depth != other._rate.Depth)
             throw new ArgumentException("Both trackers must have the same rate sketch geometry (RateEpsilon and RateConfidence) to be merged.", nameof(other));
 
