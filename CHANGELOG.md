@@ -4,6 +4,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- `AbuseTracker` and `StripedAbuseTracker`: an `OffenderCapacity` above 805,306,368 now throws with `ParamName` `options` and a message naming `OffenderCapacity`, like every other out-of-range option, instead of under the inner sketch's `capacity`. Closes #733.
+
 ## [4.4.0] - 2026-12-20
 
 ### Added
