@@ -10185,7 +10185,7 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
     where TMonoid : struct, IMonoid<T>
 ```
 
-A **segment tree** is a fixed-length, array-backed sequence that answers the aggregate of any half-open range under an arbitrary **associative** operation, and applies point updates, in `O(log n)` each — over a single flat array of `2n` elements with no per-node object overhead.
+A **segment tree** is a fixed-length, array-backed sequence that answers the aggregate of any half-open range under an arbitrary **associative** operation, and applies point updates, in `O(log n)` each — with every aggregate in a single flat array of `2n` cells and no per-node object overhead.
 
 It is the half of the range-query space [`FenwickTree<T>`](#fenwicktreet) cannot reach. A Fenwick range query is the *difference* of two prefix folds, so the operation must have an inverse — which is why that type is constrained to `INumber<T>` and answers sums only. A segment tree stores each node's fold outright and never subtracts, so range **minimum**, **maximum**, **gcd**, bitwise **and**/**or** — and any fold you write yourself — are all in reach. Where sums are what you want, prefer `FenwickTree<T>`: it does the same job in half the memory, unless your values are floating-point or `decimal` and must read back exactly (see its [numeric domain](#numeric-domain)).
 
@@ -10208,7 +10208,7 @@ An implementation must satisfy the two monoid laws, because the tree relies on b
 - **Associativity** — `Combine(Combine(a, b), c)` equals `Combine(a, Combine(b, c))`. The tree chooses its own bracketing, so a non-associative operation gives an unspecified answer.
 - **Identity** — `Combine(Identity, a)` and `Combine(a, Identity)` both equal `a`. `Identity` is the aggregate of an empty range and the value of every element of a freshly constructed tree.
 
-Both laws are required only over the implementation's **domain** — the set of values it declares itself defined for — not over every bit pattern `T` can hold. An implementation that restricts its domain must say so, because a value outside it produces an unspecified aggregate rather than a thrown exception. Two of the shipped monoids do restrict it: `MinMonoid<T>` and `MaxMonoid<T>` are defined over the *finite* values of a floating-point `T` (see the caveat below). The other three are defined over all of `T`.
+Both laws are required only over the implementation's **domain** — the set of values it declares itself defined for — not over every bit pattern `T` can hold. An implementation that restricts its domain must say so, because a value outside it produces an unspecified aggregate, or an exception from `Combine`. Three of the shipped monoids do restrict it. `MinMonoid<T>` and `MaxMonoid<T>` are defined over the *finite* values of a floating-point `T` (see the caveat below). `SumMonoid<T>` over a checked type such as `decimal` is defined while the sums stay in its range, and throws `OverflowException` beyond it. The two bitwise monoids are defined over all of `T`.
 
 **Commutativity is not required.** The query folds the nodes it takes from the left and from the right into two separate accumulators and combines them in index order at the end, so a non-commutative operation (matrix product, "first non-zero wins", string concatenation) gets the same answer a left-to-right scan would.
 
@@ -10247,7 +10247,7 @@ That example is written over `uint` deliberately. A signed gcd has to normalize 
 
 ### How it works
 
-The logical element at index `i` lives at `tree[n + i]`, and every internal node `k` in `[1, n)` holds `Combine(tree[2k], tree[2k + 1])` — exactly `2n` cells, with index `0` unused. A point update writes the leaf and refolds each ancestor from its two children. A range query walks outward from both ends, taking each node that is fully inside the range and halving the bounds one level per step.
+The logical element at index `i` lives at `tree[n + i]`, and every internal node `k` in `[1, n)` holds `Combine(tree[2k], tree[2k + 1])` — exactly `2n` cells, with index `0` unused. (Unless the fold is one of the five shipped monoids over a primitive type, which cannot throw, a separate buffer of at most 31 cells holds the values an update overwrites, so that a throwing monoid can be undone.) A point update writes the leaf and refolds each ancestor from its two children. A range query walks outward from both ends, taking each node that is fully inside the range and halving the bounds one level per step.
 
 The usual segment-tree layout pads the leaf count up to a power of two and pays up to `4n` cells. This one does not, and the reason it can get away with `2n` is worth stating: at a length that is not a power of two the leaves sit in a rotated order, so an internal node can span a wrapped, non-contiguous range — but a query that keeps its two directions in separate accumulators never combines such a node into the wrong side. One visible consequence is that `tree[1]` is the whole-sequence fold *only* at power-of-two lengths, which is why `Aggregate` is a query rather than a root read. The claim is pinned by an exhaustive differential sweep over every length and every range under a non-commutative fold, which is the only kind that can observe a violation.
 
@@ -10285,6 +10285,8 @@ public SegmentTree(IEnumerable<T> values, TMonoid monoid)
 It implements `IReadOnlyList<T>`, not merely `IReadOnlyCollection<T>` as `FenwickTree<T>` does, because the leaves are stored outright: the indexer is a direct array read, so a consumer that indexes in a loop pays what it expects. A Fenwick tree recovers each value from a difference of prefix folds, which would make the same loop `O(n log n)`.
 
 Index and range arguments are bounds-checked (`ArgumentOutOfRangeException`): `index` must be in `[0, Count)`, and a range must satisfy `0 ≤ start ≤ endExclusive ≤ Count`. Reads never mutate, so they never invalidate an enumerator. **Every** mutation bumps the version: unlike `FenwickTree<T>`, an assignment that stores the value already there is not detected as a no-op, because `IMonoid<T>` carries no equality obligation and the tree will not impose one. Not thread-safe.
+
+If the monoid throws during an update, the exception propagates unchanged and the tree is left as it was: the element and every aggregate keep their old values, and live enumerators stay valid. That differs from [`LazySegmentTree`](#lazysegmenttreet-tupdate-tmonoid-taction), where a failed callback faults the tree until `Clear`. The monoid must not modify the tree it is folding.
 
 ### Choosing it
 

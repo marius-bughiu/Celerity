@@ -21,7 +21,7 @@ namespace Celerity.Collections;
 /// <c>O(1)</c> and is the right tool.
 /// </para>
 /// </remarks>
-public readonly struct SumMonoid<T> : IMonoid<T>
+public readonly struct SumMonoid<T> : IMonoid<T>, IOperatorMonoid
     where T : struct, INumberBase<T>
 {
     /// <summary>Gets the additive identity, <c>zero</c>.</summary>
@@ -31,5 +31,7 @@ public readonly struct SumMonoid<T> : IMonoid<T>
     /// <param name="left">The first addend.</param>
     /// <param name="right">The second addend.</param>
     /// <returns>The sum of the two values.</returns>
+    /// <exception cref="OverflowException"><typeparamref name="T"/> is a checked type, such as <see cref="decimal"/>,
+    /// and cannot hold the sum.</exception>
     public T Combine(T left, T right) => left + right;
 }

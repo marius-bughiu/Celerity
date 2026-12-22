@@ -1,11 +1,15 @@
 using System.Collections;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace Celerity.Collections;
 
 /// <summary>
 /// A <b>segment tree</b>: a fixed-length, array-backed sequence that answers the aggregate of any half-open
 /// range under an arbitrary <b>associative</b> operation, and applies point updates, in <c>O(log n)</c> each —
-/// over a single flat array of <c>2n</c> elements with no per-node object overhead.
+/// with every aggregate in a single flat array of <c>2n</c> cells and no per-node object overhead.
 /// </summary>
 /// <typeparam name="T">The element type.</typeparam>
 /// <typeparam name="TMonoid">
@@ -57,6 +61,11 @@ namespace Celerity.Collections;
 /// no-op, because <see cref="IMonoid{T}"/> carries no equality obligation and the tree will not impose one.
 /// This type is not thread-safe; concurrent callers must synchronize externally.
 /// </para>
+/// <para>
+/// If the monoid throws during an update, the exception propagates unchanged and the tree is left as it was: the
+/// element and every aggregate keep their old values, and live enumerators stay valid. A throw during a query
+/// changes nothing either. The monoid must not modify the tree it is folding.
+/// </para>
 /// </remarks>
 public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
     where TMonoid : struct, IMonoid<T>
@@ -74,6 +83,21 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
     // which is the only kind that can observe the difference.
     private readonly T[] _tree;
     private readonly int _length;
+
+    // The values SetLeaf has overwritten so far, leaf first, so a throwing monoid can be undone. One cell per node on
+    // the longest leaf-to-root path (at most 31), or none when the monoid cannot throw. Kept on the instance because T
+    // may hold references, which rules out stackalloc, and an allocation per update is not acceptable.
+    private readonly T[] _undo;
+
+    // Whether Combine may throw, so that an update has to be able to undo itself. It cannot when T is a built-in number
+    // that wraps or rounds and the monoid only applies T's operators. Vector128 supports exactly the built-in integers,
+    // float and double. Every runtime folds these tests to a constant, which Mono (Blazor WebAssembly) does not do for
+    // typeof(T).IsPrimitive: it would call that on every update.
+    private static bool CombineMayThrow
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => !(Vector128<T>.IsSupported || typeof(T) == typeof(char)) || default(TMonoid) is not IOperatorMonoid;
+    }
 
     // The fold. Not readonly: a readonly field of a struct type is defensively copied on every member call,
     // which would put a copy on the hottest path in the type. Matches BTreeSet's comparer field.
@@ -126,6 +150,7 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
         _length = length;
         _tree = new T[2 * length];
         Array.Fill(_tree, _monoid.Identity);
+        _undo = CreateUndo(length);
     }
 
     /// <summary>
@@ -196,6 +221,8 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
         // pair into its parent — O(n), not O(n log n) point-inserts.
         for (int k = _length - 1; k > 0; k--)
             _tree[k] = _monoid.Combine(_tree[2 * k], _tree[2 * k + 1]);
+
+        _undo = CreateUndo(_length);
     }
 
     /// <summary>Gets the number of logical elements in the tree (its fixed length).</summary>
@@ -302,6 +329,13 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
     // ancestor from its two children — O(log n) combines, no inverse needed.
     private void SetLeaf(int index, T value)
     {
+        // In a method of its own, so that this one stays small enough for the JIT to inline.
+        if (CombineMayThrow)
+        {
+            SetLeafUndoable(index, value);
+            return;
+        }
+
         int node = _length + index;
         _tree[node] = value;
 
@@ -312,6 +346,61 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
 
         _version++;
     }
+
+    // SetLeaf for a monoid that may throw. All or nothing: if it does, every cell written so far is put back, so the
+    // leaf never disagrees with the folds above it.
+    private void SetLeafUndoable(int index, T value)
+    {
+        // The node being refolded: when the monoid throws there, exactly the path nodes below it have been written.
+        // The loop is written out here rather than in a method inlined into the try, because the JIT then stopped
+        // inlining some larger folds: with a 2x2 matrix product, an update took twice as long.
+        int leaf = _length + index;
+        int reached = leaf;
+        try
+        {
+            T[] tree = _tree;
+
+            // CreateUndo sized the buffer for the longest path, so depth stays inside it. For a reference T, a checked
+            // element access would add a type check per level.
+            ref T undo = ref MemoryMarshal.GetArrayDataReference(_undo);
+            nint depth = 0;
+            Unsafe.Add(ref undo, depth++) = tree[leaf];
+            tree[leaf] = value;
+
+            for (int node = leaf >> 1; node >= 1; node >>= 1)
+            {
+                reached = node;
+                Unsafe.Add(ref undo, depth++) = tree[node];
+                tree[node] = _monoid.Combine(tree[2 * node], tree[2 * node + 1]);
+            }
+        }
+        catch
+        {
+            Undo(leaf, reached);
+            throw;
+        }
+
+        if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+            Array.Clear(_undo);
+
+        _version++;
+    }
+
+    // Puts back the path nodes from the leaf up to, but not including, the one whose combine threw.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Undo(int leaf, int reached)
+    {
+        int depth = 0;
+        for (int node = leaf; node > reached; node >>= 1)
+            _tree[node] = _undo[depth++];
+
+        Array.Clear(_undo);
+    }
+
+    // The undo buffer: one cell per node on the longest leaf-to-root path, both ends included. The deepest leaf sits
+    // at 2 * length - 1, and each level halves the index down to 1. An empty tree has no leaf and never updates.
+    private static T[] CreateUndo(int length) =>
+        CombineMayThrow && length > 0 ? new T[BitOperations.Log2((uint)(2 * length - 1)) + 1] : [];
 
     // The range fold, without validation — shared by Query, Aggregate and nothing else. Walks outward from
     // both ends, taking each node that is fully inside the range and halving the bounds one level per step.
