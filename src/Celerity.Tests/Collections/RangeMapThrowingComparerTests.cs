@@ -192,6 +192,47 @@ public class RangeMapThrowingComparerTests
         Assert.Equal(new Interval<int, string>(0, ((ranges - 1) * 4) + 2, "a"), Assert.Single(map));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FillingTheGapsInOrder_MergesDownToOne(bool lastFirst)
+    {
+        // In order, the merges drain one leaf after another, so the removal has to top up inner nodes on its way down as
+        // well as the leaves. The shuffled fill above spreads them too thinly to depend on it.
+        const int Ranges = 700;
+        var map = new RangeMap<int, string>();
+        for (int i = 0; i < Ranges; i++)
+            map.Set(i * 4, (i * 4) + 2, "a");
+
+        for (int i = 0; i < Ranges - 1; i++)
+        {
+            int gap = lastFirst ? Ranges - 2 - i : i;
+            map.Set((gap * 4) + 2, (gap * 4) + 4, "a");
+        }
+
+        Assert.Equal(new Interval<int, string>(0, ((Ranges - 1) * 4) + 2, "a"), Assert.Single(map));
+    }
+
+    [Fact]
+    public void MergingAwayTheRootsOnlyKey_DropsALevel()
+    {
+        // With 32 ranges the root holds range 16 alone, over leaves of 16 and 15. Removing range 0 leaves both leaves at
+        // the minimum, so merging range 16 away joins them and empties the root in the final removal, not on the way down.
+        var map = new RangeMap<int, string>();
+        for (int i = 0; i < 32; i++)
+            map.Set(i * 4, (i * 4) + 2, "a");
+
+        map.Remove(0, 2);
+        map.Set((16 * 4) + 2, 17 * 4, "a");
+        for (int i = 1; i < 31; i++)
+        {
+            if (i != 16)
+                map.Set((i * 4) + 2, (i * 4) + 4, "a");
+        }
+
+        Assert.Equal(new Interval<int, string>(4, (31 * 4) + 2, "a"), Assert.Single(map));
+    }
+
     [Fact]
     public void Set_LeavesTheBoundsOfATouchingRangeAlone()
     {
@@ -204,6 +245,17 @@ public class RangeMapThrowingComparerTests
 
         Assert.Equal(
             new[] { new Interval<string, int>("a", "m", 1), new("M", "T", 3), new("t", "z", 2) }, map.ToArray());
+    }
+
+    [Fact]
+    public void Remove_LeavesTheBoundsOfATouchingRangeAlone()
+    {
+        var map = new RangeMap<string, int, IgnoreCaseComparer>();
+        map.Set("a", "f", 1);
+        map.Set("m", "z", 2);
+        map.Remove("A", "M");
+
+        Assert.Equal(new Interval<string, int>("m", "z", 2), Assert.Single(map));
     }
 
     [Fact]
@@ -327,6 +379,13 @@ public class RangeMapThrowingComparerTests
         List<Interval<int, string>> rangesBefore = harness.Map.ToList();
         RangeMap<int, string, TrapComparer>.Enumerator enumerator = harness.Map.GetEnumerator();
 
+        // A finished overlap walk no longer reads the tree, so only the map's own version can stop it.
+        RangeMap<int, string, TrapComparer>.OverlapEnumerator finished =
+            harness.Map.EnumerateOverlapping(0, domain).GetEnumerator();
+        while (finished.MoveNext())
+        {
+        }
+
         trap.Arm(at);
         bool threw = false;
         try
@@ -357,10 +416,16 @@ public class RangeMapThrowingComparerTests
             Assert.Equal(rangesBefore, rangesNow);
 
         if (!rangesBefore.SequenceEqual(rangesNow))
+        {
             Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
+            Assert.Throws<InvalidOperationException>(() => finished.MoveNext());
+        }
 
         // The map still works: the same write now completes as it would have.
         harness.Apply(op);
+        if (!rangesBefore.SequenceEqual(harness.Map))
+            Assert.Throws<InvalidOperationException>(() => finished.MoveNext());
+
         Assert.Equal(after, Dense(harness.Map, domain));
         AssertCanonical(harness.Map.ToList(), harness.Map.Count);
     }

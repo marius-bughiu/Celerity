@@ -610,9 +610,9 @@ public class BTreeDictionary<TKey, TValue, TComparer>
     }
 
     // Finds `key`, which the caller guarantees is present, and returns references to its slots. RangeMap uses
-    // them to rewrite an entry without a second search, so a comparer that throws can only throw here, before
-    // anything is written. Writing a new key through the reference is the caller's promise that the key still
-    // orders strictly between its neighbours.
+    // them to rewrite an entry without a second search, so a comparer that throws here does so before the entry is
+    // written; a caller that runs the comparer again after writing has to undo that write itself. Writing a new key
+    // through the reference is the caller's promise that the key still orders strictly between its neighbours.
     internal EntryRef GetEntryRef(TKey key)
     {
         Node node = _root!;
@@ -627,8 +627,8 @@ public class BTreeDictionary<TKey, TValue, TComparer>
     }
 
     // Removes `key`, which the caller guarantees is present and is not the only entry, in two passes. The first finds
-    // it and records the child index taken at each level; the second walks that path, tops each child up as RemoveFrom does, and
-    // corrects the recorded indices for what each Fill moved. Only the first pass calls the comparer, so a
+    // it and records the child index taken at each level; the second walks that path, tops each child up as RemoveFrom
+    // does, and corrects the recorded indices for what each Fill moved. Only the first pass calls the comparer, so a
     // comparer that throws leaves the tree, and any EntryRef into it, exactly as it was.
     internal void RemovePresent(TKey key)
     {
