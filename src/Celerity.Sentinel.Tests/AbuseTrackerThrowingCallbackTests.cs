@@ -99,8 +99,8 @@ public class AbuseTrackerThrowingCallbackTests
     public void Observe_ShouldNotAllocate()
     {
         // Generic code over a reference type is where a call can box its hasher, so ask through some.
-        Assert.Equal(0, AllocatedBy<string, StringFnV1AHasher>("client"));
-        Assert.Equal(0, AllocatedBy<string, StringXxHash3Hasher>("client"));
+        Assert.Equal(0, Quietest(() => AllocatedBy<string, StringFnV1AHasher>("client")));
+        Assert.Equal(0, Quietest(() => AllocatedBy<string, StringXxHash3Hasher>("client")));
 
         static long AllocatedBy<TKey, THasher>(TKey key) where THasher : struct, IHashProvider<TKey>
         {
@@ -128,12 +128,27 @@ public class AbuseTrackerThrowingCallbackTests
     [Fact]
     public void FirstObserve_ShouldNotAllocate_OnceTheOffenderSketchHasTheKey()
     {
-        Type probe = new SecondCopy()
-            .LoadFromAssemblyPath(typeof(FirstObserve).Assembly.Location)
-            .GetType(typeof(FirstObserve).FullName!, throwOnError: true)!;
-        Assert.NotSame(typeof(FirstObserve), probe);
+        Assert.Equal(0, Quietest(() =>
+        {
+            Type probe = new SecondCopy()
+                .LoadFromAssemblyPath(typeof(FirstObserve).Assembly.Location)
+                .GetType(typeof(FirstObserve).FullName!, throwOnError: true)!;
+            Assert.NotSame(typeof(FirstObserve), probe);
+            return (long)probe.GetMethod(nameof(FirstObserve.Measure))!.Invoke(null, null)!;
+        }));
+    }
 
-        Assert.Equal(0L, probe.GetMethod(nameof(FirstObserve.Measure))!.Invoke(null, null));
+    /// <summary>
+    /// Takes a measurement up to five times and returns the lowest result. A garbage collection that another test
+    /// starts can charge a few KB to this thread within any one of them; what the code itself allocates is in all.
+    /// </summary>
+    private static long Quietest(Func<long> allocated)
+    {
+        long quietest = long.MaxValue;
+        for (int i = 0; i < 5 && quietest != 0; i++)
+            quietest = Math.Min(quietest, allocated());
+
+        return quietest;
     }
 
     private sealed class SecondCopy : AssemblyLoadContext
