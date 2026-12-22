@@ -9528,7 +9528,7 @@ public MinMaxHeap(IEnumerable<(TElement Element, TPriority Priority)> items, TCo
 | `void TrimExcess()` | Shrinks the backing array to the current count. |
 | `Enumerator GetEnumerator()` | A struct enumerator over the entries in **heap order**. |
 
-Ties are broken arbitrarily, as in any binary heap: two entries with equal priority come out in no guaranteed order, from either end. Enumeration walks the backing array, which is neither priority nor insertion order. Reads, `Clear` on an empty heap, `EnsureCapacity` that does not grow, `TrimExcess` on an exact-sized array, and a fused push-pop that returns its own argument do not invalidate an in-flight enumerator. Every other call does. A `null` priority is ordered wherever the comparer puts it, and `DefaultComparer<T>` puts it first. This type is not thread-safe; concurrent callers must synchronize externally.
+Ties are broken arbitrarily, as in any binary heap: two entries with equal priority come out in no guaranteed order, from either end. Enumeration walks the backing array, which is neither priority nor insertion order. Reads, `Clear` on an empty heap, `EnsureCapacity` that does not grow, `TrimExcess` on an exact-sized array, and a fused push-pop that returns its own argument do not invalidate an in-flight enumerator. Every other call does. A `null` priority is ordered wherever the comparer puts it, and `DefaultComparer<T>` puts it first. A comparer that throws leaves the heap exactly as it was, so nothing is lost or counted twice and a live enumerator stays valid: an insertion compares before it moves anything, and an interrupted removal is undone. The comparer must not modify the heap it orders. This type is not thread-safe; concurrent callers must synchronize externally.
 
 ### Choosing it
 
@@ -10112,7 +10112,7 @@ public FenwickTree(int length)                 // length logical elements, all z
 public FenwickTree(IEnumerable<T> values)      // O(n) build seeded with values, in order
 ```
 
-`length` must be non-negative and at most `Array.MaxLength - 1` — the 1-based Fenwick layout reserves one array slot (`ArgumentOutOfRangeException` otherwise). The length is **fixed** at construction — the tree does not grow; `Clear` resets the values to zero but keeps the length. The `IEnumerable<T>` overload throws `ArgumentNullException` on a null source and never aliases a caller-supplied array (it copies).
+`length` must be non-negative and at most `Array.MaxLength - 1` — the 1-based Fenwick layout reserves one array slot (`ArgumentOutOfRangeException` otherwise). The length is **fixed** at construction — the tree does not grow; `Clear` resets the values to zero but keeps the length. The `IEnumerable<T>` overload throws `ArgumentNullException` on a null source and never aliases a caller-supplied array (it copies). For a checked `T` such as `decimal` it throws `OverflowException` when a partial sum it forms leaves the type's range (see [Numeric domain](#numeric-domain)).
 
 ### Methods and properties
 
@@ -10120,7 +10120,7 @@ public FenwickTree(IEnumerable<T> values)      // O(n) build seeded with values,
 | --- | --- |
 | `int Count { get; }` | The number of logical elements (the fixed length). |
 | `T Total { get; }` | The sum of every logical element — `PrefixSum(Count)`. |
-| `T this[int index] { get; set; }` | Get/set the logical value at `index`. Both are `O(log n)`; the getter is `RangeSum(index, index + 1)`, the setter applies the delta to reach the new value. Assigning the value already stored is a no-op. |
+| `T this[int index] { get; set; }` | Get/set the logical value at `index`. Both are `O(log n)`; the getter is `RangeSum(index, index + 1)`, the setter applies the delta to reach the new value. Assigning the value already stored is a no-op, unless it is NaN. |
 | `void Add(int index, T delta)` | Add `delta` to the value at `index`, in `O(log n)`. A negative `delta` subtracts (for signed `T`); a zero `delta` is a no-op. |
 | `T PrefixSum(int endExclusive)` | Sum of the logical elements in `[0, endExclusive)`, in `O(log n)`. `PrefixSum(0)` is zero; `PrefixSum(Count)` is `Total`. |
 | `T RangeSum(int start, int endExclusive)` | Sum of the logical elements in the half-open range `[start, endExclusive)`, in `O(log n)`. An empty range sums to zero. |
@@ -10128,6 +10128,30 @@ public FenwickTree(IEnumerable<T> values)      // O(n) build seeded with values,
 | `Enumerator GetEnumerator()` | Struct enumerator yielding the logical values in index order (`O(n log n)` total). |
 
 Index and range arguments are bounds-checked (`ArgumentOutOfRangeException`): `index` must be in `[0, Count)`, a prefix bound in `[0, Count]`, and a range must satisfy `0 ≤ start ≤ endExclusive ≤ Count`. Reads never mutate, so they never invalidate an enumerator. `Add` and the indexer setter do, except when they are no-ops (a zero delta, or assigning the value already stored), which leave both the state and any active enumerator untouched. `Clear` always does, even on a tree whose values are already all zero. Not thread-safe.
+
+### Numeric domain
+
+The tree stores partial sums rather than the values, and reads a value back as the difference of two prefix sums. What that means depends on `T`:
+
+- **Integer types** (`int`, `long`, `uint`, `ulong`, …) round-trip every value exactly. Their addition wraps modulo the type's width, so a sum past the type's range still subtracts back to the value stored.
+- **Floating-point types and `decimal`** round. Expect errors relative to the largest partial sum the tree has held since it was built or last cleared, not to each value. In a `FenwickTree<double>` holding `1e20` at index `0`, setting index `1` to `5.0` reads back `0`, and overwriting the `1e20` does not bring it back. A `decimal` sum keeps 28–29 significant digits: with `8m` at index `0`, `1m / 3m` at index `1` reads back one digit short, and with `1e28m` there, `0.1m` reads back `0`.
+- **Infinity and NaN** spread. One such value makes every value at a later index read back NaN (`∞ − ∞`). Assigning over it makes that element read back NaN too, and only `Clear` recovers. Finite values whose running sum overflows to infinity can do the same, as 100 values of `1000` do in a `FenwickTree<Half>`. Assigning NaN always counts as a change, because an element that reads back NaN may hold another value.
+- **Checked types** (`decimal`, or your own `INumber<T>` whose addition throws) throw `OverflowException` when a sum formed along the way leaves the type's range, even if the result would fit. The constructor, `Add`, the indexer, `PrefixSum`, `RangeSum`, `Total` and enumeration all form sums, so a read can throw on values that were stored without error. `Add` and the indexer setter throw before writing anything, so the tree keeps its values and live enumerators stay valid. They compute the new sums in a scratch array of at most 31 elements first.
+
+Where rounding or an infinity matters, use a [`SegmentTree<T, SumMonoid<T>>`](#segmenttreet-tmonoid). It takes twice the memory but stores the values themselves: each reads back exactly, and an infinity affects only the ranges that contain it. It does not help with overflow, because it stores sums as well; that takes a type with more range, such as `BigInteger`.
+
+A number type of your own works too, as long as its addition does not modify the tree.
+
+```csharp
+var tree = new FenwickTree<double>(new[] { 1e20, 1.0 });
+Console.WriteLine(tree[1]);   // 0 — the 1.0 was absorbed into the 1e20 prefix sum
+tree[1] = 5.0;
+Console.WriteLine(tree[1]);   // still 0
+
+var money = new FenwickTree<decimal>(new[] { 0m, decimal.MaxValue });
+try { money.Add(0, 1m); } catch (OverflowException) { }
+Console.WriteLine(money[0]);  // 0 — the failed add wrote nothing
+```
 
 ### Choosing it
 
@@ -10161,9 +10185,9 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
     where TMonoid : struct, IMonoid<T>
 ```
 
-A **segment tree** is a fixed-length, array-backed sequence that answers the aggregate of any half-open range under an arbitrary **associative** operation, and applies point updates, in `O(log n)` each — over a single flat array of `2n` elements with no per-node object overhead.
+A **segment tree** is a fixed-length, array-backed sequence that answers the aggregate of any half-open range under an arbitrary **associative** operation, and applies point updates, in `O(log n)` each — with every aggregate in a single flat array of `2n` cells and no per-node object overhead.
 
-It is the half of the range-query space [`FenwickTree<T>`](#fenwicktreet) cannot reach. A Fenwick range query is the *difference* of two prefix folds, so the operation must have an inverse — which is why that type is constrained to `INumber<T>` and answers sums only. A segment tree stores each node's fold outright and never subtracts, so range **minimum**, **maximum**, **gcd**, bitwise **and**/**or** — and any fold you write yourself — are all in reach. Where sums are what you want, prefer `FenwickTree<T>`: it does the same job in half the memory.
+It is the half of the range-query space [`FenwickTree<T>`](#fenwicktreet) cannot reach. A Fenwick range query is the *difference* of two prefix folds, so the operation must have an inverse — which is why that type is constrained to `INumber<T>` and answers sums only. A segment tree stores each node's fold outright and never subtracts, so range **minimum**, **maximum**, **gcd**, bitwise **and**/**or** — and any fold you write yourself — are all in reach. Where sums are what you want, prefer `FenwickTree<T>`: it does the same job in half the memory, unless your values are floating-point or `decimal` and must read back exactly (see its [numeric domain](#numeric-domain)).
 
 The BCL has no range-aggregate structure at all, so the baseline is a plain `T[]` and a loop that folds the slice element by element — `O(n)` per query, whatever the fold — while precomputing the answers instead makes every point update `O(n)`. There is not even a span helper to lean on: `Span<T>` has no `Min` or `Max`, let alone an arbitrary combine, so the loop is written out by hand. (The benchmark measures the range-**minimum** instance of it, which is the cheapest per element the baseline gets.)
 
@@ -10184,7 +10208,7 @@ An implementation must satisfy the two monoid laws, because the tree relies on b
 - **Associativity** — `Combine(Combine(a, b), c)` equals `Combine(a, Combine(b, c))`. The tree chooses its own bracketing, so a non-associative operation gives an unspecified answer.
 - **Identity** — `Combine(Identity, a)` and `Combine(a, Identity)` both equal `a`. `Identity` is the aggregate of an empty range and the value of every element of a freshly constructed tree.
 
-Both laws are required only over the implementation's **domain** — the set of values it declares itself defined for — not over every bit pattern `T` can hold. An implementation that restricts its domain must say so, because a value outside it produces an unspecified aggregate rather than a thrown exception. Two of the shipped monoids do restrict it: `MinMonoid<T>` and `MaxMonoid<T>` are defined over the *finite* values of a floating-point `T` (see the caveat below). The other three are defined over all of `T`.
+Both laws are required only over the implementation's **domain** — the set of values it declares itself defined for — not over every bit pattern `T` can hold. An implementation that restricts its domain must say so, because a value outside it produces an unspecified aggregate, or an exception from `Combine`. Three of the shipped monoids do restrict it. `MinMonoid<T>` and `MaxMonoid<T>` are defined over the *finite* values of a floating-point `T` (see the caveat below). `SumMonoid<T>` over a checked type such as `decimal` is defined while the sums stay in its range, and throws `OverflowException` beyond it. The two bitwise monoids are defined over all of `T`.
 
 **Commutativity is not required.** The query folds the nodes it takes from the left and from the right into two separate accumulators and combines them in index order at the end, so a non-commutative operation (matrix product, "first non-zero wins", string concatenation) gets the same answer a left-to-right scan would.
 
@@ -10223,7 +10247,7 @@ That example is written over `uint` deliberately. A signed gcd has to normalize 
 
 ### How it works
 
-The logical element at index `i` lives at `tree[n + i]`, and every internal node `k` in `[1, n)` holds `Combine(tree[2k], tree[2k + 1])` — exactly `2n` cells, with index `0` unused. A point update writes the leaf and refolds each ancestor from its two children. A range query walks outward from both ends, taking each node that is fully inside the range and halving the bounds one level per step.
+The logical element at index `i` lives at `tree[n + i]`, and every internal node `k` in `[1, n)` holds `Combine(tree[2k], tree[2k + 1])` — exactly `2n` cells, with index `0` unused. (Unless the fold is one of the five shipped monoids over a primitive type, which cannot throw, a separate buffer of at most 31 cells holds the values an update overwrites, so that a throwing monoid can be undone.) A point update writes the leaf and refolds each ancestor from its two children. A range query walks outward from both ends, taking each node that is fully inside the range and halving the bounds one level per step.
 
 The usual segment-tree layout pads the leaf count up to a power of two and pays up to `4n` cells. This one does not, and the reason it can get away with `2n` is worth stating: at a length that is not a power of two the leaves sit in a rotated order, so an internal node can span a wrapped, non-contiguous range — but a query that keeps its two directions in separate accumulators never combines such a node into the wrong side. One visible consequence is that `tree[1]` is the whole-sequence fold *only* at power-of-two lengths, which is why `Aggregate` is a query rather than a root read. The claim is pinned by an exhaustive differential sweep over every length and every range under a non-commutative fold, which is the only kind that can observe a violation.
 
@@ -10262,9 +10286,11 @@ It implements `IReadOnlyList<T>`, not merely `IReadOnlyCollection<T>` as `Fenwic
 
 Index and range arguments are bounds-checked (`ArgumentOutOfRangeException`): `index` must be in `[0, Count)`, and a range must satisfy `0 ≤ start ≤ endExclusive ≤ Count`. Reads never mutate, so they never invalidate an enumerator. **Every** mutation bumps the version: unlike `FenwickTree<T>`, an assignment that stores the value already there is not detected as a no-op, because `IMonoid<T>` carries no equality obligation and the tree will not impose one. Not thread-safe.
 
+If the monoid throws during an update, the exception propagates unchanged and the tree is left as it was: the element and every aggregate keep their old values, and live enumerators stay valid. That differs from [`LazySegmentTree`](#lazysegmenttreet-tupdate-tmonoid-taction), where a failed callback faults the tree until `Clear`. The monoid must not modify the tree it is folding.
+
 ### Choosing it
 
-Reach for `SegmentTree<T, TMonoid>` when you maintain a **mutable sequence** and repeatedly ask for the aggregate of a range *while* the values change, under a fold with **no inverse**. If the fold is addition, use `FenwickTree<T>` — same asymptotics, half the memory, shorter constant. If the sequence is **immutable** after you build it, [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid) answers any idempotent fold in `O(1)` — at an `O(n log n)` build and `levels · n` cells — and a precomputed prefix array answers sums in `O(1)` with less code than either. If you **only ever update** and never query a range, a raw array is simpler. And if you need to update whole ranges at a time, use [`LazySegmentTree<T, TUpdate, TMonoid, TAction>`](#lazysegmenttreet-tupdate-tmonoid-taction). This type is not thread-safe; concurrent callers must synchronize externally.
+Reach for `SegmentTree<T, TMonoid>` when you maintain a **mutable sequence** and repeatedly ask for the aggregate of a range *while* the values change, under a fold with **no inverse**. If the fold is addition, use `FenwickTree<T>` — same asymptotics, half the memory, shorter constant — unless floating-point or `decimal` values must read back exactly (see its [numeric domain](#numeric-domain)). If the sequence is **immutable** after you build it, [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid) answers any idempotent fold in `O(1)` — at an `O(n log n)` build and `levels · n` cells — and a precomputed prefix array answers sums in `O(1)` with less code than either. If you **only ever update** and never query a range, a raw array is simpler. And if you need to update whole ranges at a time, use [`LazySegmentTree<T, TUpdate, TMonoid, TAction>`](#lazysegmenttreet-tupdate-tmonoid-taction). This type is not thread-safe; concurrent callers must synchronize externally.
 
 ### Usage example
 
@@ -10510,7 +10536,7 @@ It implements `IReadOnlyCollection<T>`, not `IReadOnlyList<T>`: the indexer is `
 
 ### Choosing it
 
-Reach for `LazySegmentTree` when range **updates** and range **queries** interleave. If updates touch one element at a time, [`SegmentTree<T, TMonoid>`](#segmenttreet-tmonoid) does the same job with no more aggregate cells and no update array. If the workload is range add and range **sum** and nothing else, two [`FenwickTree<T>`](#fenwicktreet) instances over a difference sequence do it in less memory. If the sequence never changes after you build it, [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid) answers idempotent folds in `O(1)`.
+Reach for `LazySegmentTree` when range **updates** and range **queries** interleave. If updates touch one element at a time, [`SegmentTree<T, TMonoid>`](#segmenttreet-tmonoid) does the same job with no more aggregate cells and no update array. If the workload is range add and range **sum** and nothing else, two [`FenwickTree<T>`](#fenwicktreet) instances over a difference sequence do it in less memory. With floating-point or `decimal` values, mind their [numeric domain](#numeric-domain): a large update there also costs later elements their precision. If the sequence never changes after you build it, [`SparseTable<T, TMonoid>`](#sparsetablet-tmonoid) answers idempotent folds in `O(1)`.
 
 ### Usage example
 
@@ -10946,7 +10972,7 @@ Creates an empty grid over the world rectangle `[minX, maxX] × [minY, maxY]`, d
 
 - **Radius, distance bounds and the box are inclusive**, matching `KdTree`: a point exactly `r` away is within radius `r`, and a degenerate box matches the points on its line.
 - **Stored coordinates must be finite and at most `1e153` in magnitude** — the same domain `SpatialPoint<TValue>` documents, and for the same reason: every query compares *squared* distances, and past that bound a squared separation overflows and two far-apart points stop comparing as far apart. `Add` and `Move` reject anything outside it.
-- **The domain has a floor as well as a ceiling**, documented rather than enforced because no check could see it, and identical to [`KdTree<TValue>`](#kdtreetvalue)'s: a separation below roughly `1e-162` squares below the smallest subnormal and underflows to zero, so two points that close are indistinguishable from coincident ones *by the distance test*, and a nearest query may order them arbitrarily. Whether a query even **reaches** the other point is a second question with no promise attached — the cell range comes from the same coordinates, so two points astride a cell boundary at that separation are in different cells and a zero-radius query visits only one. Below this scale the type says nothing either way. Points that genuinely coincide are unaffected.
+- **The domain has a floor as well as a ceiling**, documented rather than enforced because no check could see it, and identical to [`KdTree<TValue>`](#kdtreetvalue)'s: a separation below roughly `1e-162` squares below the smallest subnormal and underflows to zero, so two points that close are indistinguishable from coincident ones *by the distance test*, and a nearest query may order them arbitrarily. Points that genuinely coincide are unaffected.
 - **Query coordinates are *not* range-checked**, exactly as on [`KdTree<TValue>`](#kdtreetvalue) — that would be a per-query cost for a case no real coordinate system reaches. One beyond the same magnitude does not throw; it yields distances the type cannot order, so the answer is meaningless rather than merely imprecise.
 - **A `NaN` query coordinate matches nothing**: the nearest queries return `false` and the range queries return empty. That is the one query coordinate that *is* special-cased.
 - **Ties are unspecified.** Which of several equidistant points a nearest query returns is not part of the contract; the *distance* is.

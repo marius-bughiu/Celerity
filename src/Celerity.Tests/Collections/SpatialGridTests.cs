@@ -784,4 +784,50 @@ public class SpatialGridTests
         Assert.True(grid.TryFindNearest(0, 0, Radius, out _));
         Assert.Equal(1, grid.CountWithin(0, 0, Radius));
     }
+
+    // Regression for #727: the nearest search's ring floor assumed that cell indices are exact, but each comes from a
+    // rounded (x - minX) * (1 / cellSize), so a coordinate a hair below a cell edge can be filed in the cell above.
+    // Here that is the target: it lies one ulp below edge 12 and is filed in column 12, in ring 6 of a query filed in
+    // column 6, although it is closer than 5 cells. The walk stopped before ring 6 and returned the farther decoy.
+    [Fact]
+    public void TryFindNearest_ShouldNotStopBeforeACloserPoint_WhenTheQuerySitsOnACellEdge()
+    {
+        var grid = new SpatialGrid<string>(0.123, 0, 6.123, 6, 0.3);
+        grid.Add(3.7229999999999994, 1, "target");
+        grid.Add(0.7230000000000001, 1, "decoy");
+
+        Assert.True(grid.TryFindNearest(2.223, 1, out SpatialPoint<string> nearest));
+        Assert.Equal("target", nearest.Value);
+        Assert.True(new KdTree<string>(grid).TryFindNearest(2.223, 1, out SpatialPoint<string> expected));
+        Assert.Equal(expected.Value, nearest.Value);
+    }
+
+    // #727 through the bounded overload: the point sits exactly at the bound, ContainsWithin with the same
+    // radius finds it, and on main the bounded nearest query broke out of the ring walk first and said false.
+    [Fact]
+    public void TryFindNearest_ShouldAgreeWithContainsWithin_WhenTheQuerySitsOnACellEdge()
+    {
+        const double QueryX = 2.1229999999999998, PointX = 3.456333333333333;
+        var grid = new SpatialGrid<int>(0.123, 0, 0.123 + (20.0 / 3), 20.0 / 3, 1.0 / 3);
+        grid.Add(PointX, 1, 1);
+        double distance = PointX - QueryX;
+
+        Assert.True(grid.ContainsWithin(QueryX, 1, distance));
+        Assert.True(grid.TryFindNearest(QueryX, 1, distance, out SpatialPoint<int> nearest));
+        Assert.Equal(1, nearest.Value);
+    }
+
+    // The error of a computed cell index grows with the index, so the floor's slack has to cover a wide grid too. The
+    // grids above are 20 cells across, and a slack of 1e-13 of a cell would be enough for them. It is not here.
+    [Fact]
+    public void TryFindNearest_ShouldAgreeWithContainsWithin_AtACellEdgeFarFromTheOrigin()
+    {
+        const double QueryX = 410.79999999999995, PointX = 409.09999999999997;
+        var grid = new SpatialGrid<int>(0, 0, 2000, 0.1, 0.1);
+        grid.Add(PointX, 0.05, 1);
+        double distance = QueryX - PointX;
+
+        Assert.True(grid.ContainsWithin(QueryX, 0.05, distance));
+        Assert.True(grid.TryFindNearest(QueryX, 0.05, distance, out _));
+    }
 }

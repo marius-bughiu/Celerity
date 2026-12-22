@@ -14,7 +14,7 @@ namespace Celerity.Collections;
 /// fold a <see cref="SparseTable{T, TMonoid}"/> as well.
 /// </para>
 /// </remarks>
-public readonly struct BitwiseOrMonoid<T> : IIdempotentMonoid<T>
+public readonly struct BitwiseOrMonoid<T> : IIdempotentMonoid<T>, IOperatorMonoid
     where T : struct, INumberBase<T>, IBitwiseOperators<T, T, T>
 {
     /// <summary>Gets the identity, all bits clear — oring with it leaves every bit as it was.</summary>

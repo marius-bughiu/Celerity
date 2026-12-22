@@ -1546,6 +1546,15 @@ void Check(bool condition, string message)
     // A reference-typed element type, which has no value-type layout for ILC to specialize around.
     var words = new SegmentTree<string, AotConcatMonoid>(new[] { "a", "b", "c" });
     Check(words.Aggregate == "abc" && words.Query(1, 3) == "bc", "SegmentTree reference-typed elements");
+    words[1] = "x";
+    Check(words.Aggregate == "axc", "SegmentTree update under a fold that may throw");
+
+    // A decimal sum throws when it overflows, and the update is undone.
+    var money = new SegmentTree<decimal, SumMonoid<decimal>>(new[] { 1m, 2m, 3m, decimal.MaxValue - 10m });
+    bool overflowed = false;
+    try { money[0] = 100m; } catch (OverflowException) { overflowed = true; }
+    Check(overflowed && money[0] == 1m && money.Query(0, 2) == 3m && money.Aggregate == decimal.MaxValue - 4m,
+        "SegmentTree undoes an update whose fold throws");
 }
 
 // LazySegmentTree — range updates over a struct monoid and a struct range action. Two generic struct arguments

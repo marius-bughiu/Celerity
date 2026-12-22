@@ -35,7 +35,7 @@ namespace Celerity.Collections;
 /// tree's.
 /// </para>
 /// </remarks>
-public readonly struct MinMonoid<T> : IIdempotentMonoid<T>
+public readonly struct MinMonoid<T> : IIdempotentMonoid<T>, IOperatorMonoid
     where T : struct, INumber<T>, IMinMaxValue<T>
 {
     /// <summary>Gets the identity, <c>T.MaxValue</c> — no stored value can exceed it.</summary>
