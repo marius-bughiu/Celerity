@@ -4,6 +4,12 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- `RangeMap`: a key comparer or value comparer that threw during `Set` or `Remove` could delete a range outside the one being written, such as a neighbour about to merge or the part of a range left of `start`, without invalidating enumerators. Now a throw leaves keys outside `[start, end)` as they were and the map canonical; a value comparer that throws changes nothing. Closes #730.
+
+## [4.4.0] - 2026-12-20
+
 ### Added
 
 - **`IpPrefixTable<TValue>`** maps IP prefixes (`IPNetwork`, IPv4 and IPv6 in one table) to values and answers longest-prefix match: the value of the most specific prefix covering an address, for routing tables, GeoIP lookup and allow/block lists with exceptions. .NET tests one prefix at a time with `IPNetwork.Contains`. On an Apple M4, in a 100,000-prefix BGP-like table, it looked up IPv4 addresses 6.7x and IPv6 7.0x faster than one `Dictionary` per prefix length, though with one to three distinct lengths the dictionaries can be faster. It is build-once, and at that size takes 1.16–1.19x the pre-sized dictionaries' memory when prefixes cluster, ~2x scattered and up to 9.8x for host routes. Closes #701.
@@ -13,7 +19,6 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `RangeMap`: a key comparer or value comparer that threw during `Set` or `Remove` could delete a range outside the one being written, such as a neighbour about to merge or the part of a range left of `start`, without invalidating enumerators. Now a throw leaves keys outside `[start, end)` as they were and the map canonical; a value comparer that throws changes nothing. Closes #730.
 - An add that grows a hash table and then fails no longer leaves a live enumerator yielding one entry twice and skipping another. If the hasher or `Equals` threw once the table had grown, the entries had moved but enumerators were not invalidated; now a growing `Add`, `TryAdd`, `AddRange`, `GetOrAdd` or a dictionary's indexer set calls neither after the resize, so a failed one leaves the table, and any enumerator over it, as it was. Affects `CelerityDictionary`, `CeleritySet`, `CelerityMultiMap`, `CelerityMultiSet`, `IntDictionary`, `IntSet`, `LongDictionary`, `LongSet`, `PooledCelerityDictionary`, `PooledCeleritySet`, `StringInternTable`, `SwissDictionary`, `SwissSet`, `HashCachingDictionary` and `HashCachingSet`. Found in review of #720.
 - A hasher that throws partway through a mutation no longer corrupts an open-addressed table. In `CelerityDictionary`, `CeleritySet`, `CelerityMultiMap`, `CelerityMultiSet`, `IntDictionary`, `IntSet`, `LongDictionary`, `LongSet`, `PooledCelerityDictionary` and `PooledCeleritySet`, a throw while removing could duplicate an entry, leave an emptied one behind, or put a count out of step with the contents; now the removal fails with the contents unchanged and live enumerators invalidated. Removing from these ten can be up to about 4% slower, most in nearly full tables. In `SwissDictionary` and `SwissSet`, a throw during a resize lost every entry not yet copied; now the old table stays in place. Only a hasher that can throw on a key it has already hashed is affected. Closes #718.
 - A hasher that throws on a key it has already hashed no longer corrupts `LruCache`, `SieveCache`, `LfuCache`, `IndexedPriorityQueue` or `TopKSketch`: a cache could count a key it could not find, `IndexedPriorityQueue` hold one element twice and lose another, and `TopKSketch.TotalCount` count an unrecorded observation. A throw now leaves each holding exactly what it held. `IndexedPriorityQueue` no longer rehashes elements as it reorders them. On an Apple M4 its enqueue and decrease-key benchmarks took 8–27% less time at 1,000–100,000 elements, at 8 more bytes per element of capacity; with a million elements a priority lookup or `Update` takes 1.2–1.3x as long, and `TrimExcess` on a queue below its peak count rehashes every element. On the M4, `TopKSketch.Add` and Sentinel's `AbuseTracker` ran 2–3x faster on evicting streams, at up to 1.5x the memory per `int` monitor. Found in review of #720.
@@ -973,7 +978,8 @@ First successful 1.1.x publish. Tags `v1.1.0` and `v1.1.1` exist on the reposito
 
 Initial public versions, including `CelerityDictionary<TKey, TValue, THasher>`, `IntDictionary<TValue>`, the `Int32WangNaiveHasher`, `Int64Murmur3Hasher`, and `StringFnV1AHasher` hash providers, and the BenchmarkDotNet benchmark suite comparing `CelerityDictionary` against the BCL `Dictionary<int, int>`. See the git history under tags `v0.1.*` for specifics.
 
-[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.4.0
 [4.3.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.3.0
 [4.2.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.2.0
 [4.1.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.1.0
