@@ -60,6 +60,49 @@ public class SegmentTreeThrowingMonoidTests
     }
 
     [Fact]
+    public void TheShippedMonoids_ShouldNeedNoUndoBuffer_OverAPrimitive()
+    {
+        Assert.Empty(Cells(new SegmentTree<int, SumMonoid<int>>(8), "_undo"));
+        Assert.Empty(Cells(new SegmentTree<int, MinMonoid<int>>(8), "_undo"));
+        Assert.Empty(Cells(new SegmentTree<int, MaxMonoid<int>>(8), "_undo"));
+        Assert.Empty(Cells(new SegmentTree<int, BitwiseAndMonoid<int>>(8), "_undo"));
+        Assert.Empty(Cells(new SegmentTree<int, BitwiseOrMonoid<int>>(8), "_undo"));
+
+        // Any other fold gets one cell for each node from a leaf to the root.
+        Assert.Empty(Cells(new SegmentTree<decimal, SumMonoid<decimal>>(0), "_undo"));
+        Assert.Equal(4, Cells(new SegmentTree<decimal, SumMonoid<decimal>>(8), "_undo").Length);
+        Assert.Equal(4, Cells(new SegmentTree<long, CheckedSum>(8), "_undo").Length);
+    }
+
+    [Fact]
+    public void AShippedMonoid_ShouldFoldTheLeftChildFirst()
+    {
+        // A comparison with NaN is false either way round, so of all the shipped folds over primitives only these show
+        // which child comes first: Min and Max return their right operand.
+        var min = new SegmentTree<double, MinMonoid<double>>(2);
+        min[0] = double.NaN;
+        min[1] = 1;
+        Assert.Equal(1, min.Aggregate);
+
+        var max = new SegmentTree<double, MaxMonoid<double>>(2);
+        max[0] = double.NaN;
+        max[1] = 1;
+        Assert.Equal(1, max.Aggregate);
+    }
+
+    [Fact]
+    public void FailedUpdate_ShouldKeepTheStackTraceOfTheThrow()
+    {
+        var callbacks = new CallbackState();
+        var tree = CreateTree(4, callbacks);
+        callbacks.Arm(2);
+
+        var thrown = Assert.Throws<InjectedException>(() => tree[1] = "X");
+
+        Assert.Contains(nameof(ThrowingConcatMonoid), thrown.StackTrace);
+    }
+
+    [Fact]
     public void FailedUpdate_ShouldKeepEnumeratorsValid()
     {
         var callbacks = new CallbackState();
@@ -143,7 +186,7 @@ public class SegmentTreeThrowingMonoidTests
         }
     }
 
-    // Checks every element, every range and every node. Some nodes only show in the last check: when the length is not
+    // Checks every node, every element and every range. Some nodes only show in the node check: when the length is not
     // a power of two, they span a wrapped range that no query reads, but later updates still combine through them.
     private static void AssertMatches(string[] values, SegmentTree<string, ThrowingConcatMonoid> tree)
     {

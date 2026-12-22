@@ -1,13 +1,14 @@
 using System.Collections;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Celerity.Collections;
 
 /// <summary>
 /// A <b>segment tree</b>: a fixed-length, array-backed sequence that answers the aggregate of any half-open
 /// range under an arbitrary <b>associative</b> operation, and applies point updates, in <c>O(log n)</c> each —
-/// over a single flat array of <c>2n</c> elements with no per-node object overhead.
+/// with every aggregate in a single flat array of <c>2n</c> cells and no per-node object overhead.
 /// </summary>
 /// <typeparam name="T">The element type.</typeparam>
 /// <typeparam name="TMonoid">
@@ -320,43 +321,52 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
 
     // ---- internals ---------------------------------------------------------------------------------
 
-    // Point assignment without bounds validation (callers validate): writes the leaf, then refolds each ancestor from
-    // its two children — O(log n) combines, no inverse needed. All or nothing: if the monoid throws, every cell
-    // written so far is put back, so the leaf never disagrees with the folds above it.
+    // Point assignment without bounds validation (callers validate). Writes the leaf, then refolds each
+    // ancestor from its two children — O(log n) combines, no inverse needed.
     private void SetLeaf(int index, T value)
     {
-        // The leaf is at most at 2 * _length - 1, so the first parent is at most _length - 1 and the child indices
-        // below stay inside the array. A tree of length 1 has no internal node and skips the loops.
-        int leaf = _length + index;
-        if (!CombineMayThrow)
+        // In a method of its own, so that this one stays small enough for the JIT to inline.
+        if (CombineMayThrow)
         {
-            T[] nodes = _tree;
-            nodes[leaf] = value;
-            for (int node = leaf >> 1; node >= 1; node >>= 1)
-                nodes[node] = _monoid.Combine(nodes[2 * node], nodes[2 * node + 1]);
-
-            _version++;
+            SetLeafUndoable(index, value);
             return;
         }
 
+        int node = _length + index;
+        _tree[node] = value;
+
+        // node starts at most at 2 * _length - 1, so the first parent is at most _length - 1 and the child
+        // indices below stay inside the array. A tree of length 1 has no internal node and skips the loop.
+        for (node >>= 1; node >= 1; node >>= 1)
+            _tree[node] = _monoid.Combine(_tree[2 * node], _tree[2 * node + 1]);
+
+        _version++;
+    }
+
+    // SetLeaf for a monoid that may throw. All or nothing: if it does, every cell written so far is put back, so the
+    // leaf never disagrees with the folds above it.
+    private void SetLeafUndoable(int index, T value)
+    {
         // The node being refolded: when the monoid throws there, exactly the path nodes below it have been written.
         // The loop is written out here rather than in a method inlined into the try, because the JIT then stopped
-        // inlining all but the smallest Combine: with a 2x2 matrix product, an update took twice as long.
+        // inlining some larger folds: with the benchmark's 2x2 matrix product, an update took twice as long.
+        int leaf = _length + index;
         int reached = leaf;
         try
         {
             T[] tree = _tree;
-            T[] undo = _undo;
 
-            int depth = 0;
-            undo[depth++] = tree[leaf];
+            // CreateUndo sized the buffer for the longest path, so depth stays inside it. For a reference T, a checked
+            // element access would add a type check per level.
+            ref T undo = ref MemoryMarshal.GetArrayDataReference(_undo);
+            nint depth = 0;
+            Unsafe.Add(ref undo, depth++) = tree[leaf];
             tree[leaf] = value;
 
             for (int node = leaf >> 1; node >= 1; node >>= 1)
             {
                 reached = node;
-                ref T saved = ref undo[depth++];
-                saved = tree[node];
+                Unsafe.Add(ref undo, depth++) = tree[node];
                 tree[node] = _monoid.Combine(tree[2 * node], tree[2 * node + 1]);
             }
         }
