@@ -6,29 +6,40 @@ namespace Celerity.Tests.Collections;
 /// <summary>
 /// An element whose <c>GetHashCode</c> or <c>Equals</c> modifies the
 /// <see cref="IndexedPriorityQueue{TElement, TPriority, THasher}"/> that is calling it breaks the queue's rules, but it
-/// must not make the queue write outside its index: the lookup's entry belongs to a table that a trim replaces with a
-/// smaller one (#729). A call that notices throws and makes no change of its own.
+/// must not corrupt the queue, or make it write outside its index: an entry the call found before belongs to a table
+/// that may have been replaced with a smaller one since (#729). The call throws and makes no change of its own.
 /// </summary>
 public class IndexedPriorityQueueMeddlingElementTests
 {
     // When armed, runs an action once, during the Nth call of GetHashCode or of Equals from then on.
-    private sealed class Element(int id, int hash) : IEquatable<Element>
+    private static int s_remaining;
+    private static bool s_inEquals;
+    private static Action? s_action;
+
+    private static void Arm(bool inEquals, int n, Action action) => (s_inEquals, s_remaining, s_action) = (inEquals, n, action);
+
+    // Returns whether the action ran.
+    private static bool Disarm()
     {
-        private static int s_remaining;
-        private static bool s_inEquals;
-        private static Action? s_action;
+        bool ran = s_remaining == 0;
+        s_remaining = 0;
+        return ran;
+    }
 
+    private static void Tick(bool inEquals)
+    {
+        if (inEquals == s_inEquals && s_remaining > 0 && --s_remaining == 0)
+            s_action!();
+    }
+
+    private interface IIdentified
+    {
+        int Id { get; }
+    }
+
+    private sealed class Element(int id, int hash) : IEquatable<Element>, IIdentified
+    {
         public int Id => id;
-
-        public static void Arm(bool inEquals, int n, Action action) => (s_inEquals, s_remaining, s_action) = (inEquals, n, action);
-
-        // Returns whether the action ran.
-        public static bool Disarm()
-        {
-            bool ran = s_remaining == 0;
-            s_remaining = 0;
-            return ran;
-        }
 
         public bool Equals(Element? other)
         {
@@ -43,11 +54,28 @@ public class IndexedPriorityQueueMeddlingElementTests
             Tick(inEquals: false);
             return hash;
         }
+    }
 
-        private static void Tick(bool inEquals)
+    // The index also asks a value's Equals whether a slot is vacant. Element 0 is default(Value), which the index keeps
+    // out of its table.
+    private readonly struct Value(int id, int hash) : IEquatable<Value>, IIdentified
+    {
+        private readonly int _hash = hash;
+
+        public int Id => id;
+
+        public bool Equals(Value other)
         {
-            if (inEquals == s_inEquals && s_remaining > 0 && --s_remaining == 0)
-                s_action!();
+            Tick(inEquals: true);
+            return other.Id == Id;
+        }
+
+        public override bool Equals(object? obj) => obj is Value other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            Tick(inEquals: false);
+            return _hash;
         }
     }
 
@@ -62,12 +90,14 @@ public class IndexedPriorityQueueMeddlingElementTests
         RemoveLastInTheHeap,
         Dequeue,
         TryDequeue,
+        TrimExcess,
+        EnsureCapacity,
     }
 
     public static TheoryData<Call, bool, bool> LookupCases()
     {
         var cases = new TheoryData<Call, bool, bool>();
-        foreach (Call call in Enum.GetValues<Call>())
+        foreach (Call call in Enum.GetValues<Call>().Where(c => c is not (Call.TrimExcess or Call.EnsureCapacity)))
         {
             foreach (bool inEquals in new[] { false, true })
             {
@@ -100,7 +130,7 @@ public class IndexedPriorityQueueMeddlingElementTests
         int id = call == Call.RemoveLastInTheHeap ? 6 : 5;
         bool isNew = call is Call.TryEnqueue or Call.EnqueueOrUpdateNew;
         var element = new Element(isNew ? 99 : id, id * 600);
-        Element.Arm(inEquals, 1, queue.TrimExcess);
+        Arm(inEquals, 1, queue.TrimExcess);
         Action act = call switch
         {
             Call.TryEnqueue => () => queue.TryEnqueue(element, 5),
@@ -117,7 +147,7 @@ public class IndexedPriorityQueueMeddlingElementTests
         // An index that shrank in place must be noticed by the lookup itself: by the time the queue checks, it would
         // have read an entry past the end of the new table, and gone wrong or not depending on what lies there.
         Assert.Contains(withFreeHandle ? "The priority queue was modified" : "The collection was modified", thrown.Message);
-        Assert.True(Element.Disarm());
+        Assert.True(Disarm());
         Assert.Equal(6, queue.Capacity);
         Assert.False(queue.Contains(new Element(99, 5 * 600)));
         for (int i = 1; i <= 6; i++)
@@ -127,58 +157,267 @@ public class IndexedPriorityQueueMeddlingElementTests
     }
 
     [Theory]
-    [InlineData(true)]
     [InlineData(false)]
-    public void ElementThatChangesTheQueue_WhileARemovalClosesTheIndexGap_LeavesTheHeapInOrder(bool dequeue)
+    [InlineData(true)]
+    public void ElementThatTrimsTheIndex_WhileARemovalClosesItsGap_MakesTheCallThrow(bool inEquals)
     {
-        // Every element shares one hash, so dropping one from the index hashes the ones after it. The heap entry that
-        // fills the gap was planned before that, so a change made there needs a new plan.
-        int changed = 0;
-        for (int seed = 0; seed < 400; seed++)
+        // The arrays are full, so the trim changes only the index, and the index alone can tell. It has 16 slots until
+        // the trim leaves it 8, and the elements sit in the upper half.
+        var comparer = new RefusingComparer();
+        var queue = new IndexedPriorityQueue<Value, int, DefaultHasher<Value>>(comparer);
+        for (int i = 1; i <= 6; i++)
+            queue.Enqueue(new Value(i, 9), i);
+        queue.TrimExcess();
+        comparer.Refuse = true;
+        Assert.Throws<NotSupportedException>(() => queue.Enqueue(new Value(7, 9), 7));
+        comparer.Refuse = false;
+
+        // Removing element 3 hashes it, then each of the three behind it. Then it asks the vacant slot, last of all.
+        Arm(inEquals, int.MaxValue, () => { });
+        var twin = new IndexedPriorityQueue<Value, int, DefaultHasher<Value>>(64);
+        for (int i = 1; i <= 6; i++)
+            twin.Enqueue(new Value(i, 9), i);
+        int before = s_remaining;
+        Assert.True(twin.Remove(new Value(3, 9)));
+        int last = before - s_remaining;
+
+        Arm(inEquals, last, queue.TrimExcess);
+        var thrown = Assert.Throws<InvalidOperationException>(() => queue.Remove(new Value(3, 9)));
+
+        Assert.Contains("The collection was modified", thrown.Message);
+        Assert.True(Disarm());
+        for (int i = 1; i <= 6; i++)
+            Assert.Equal(i, queue.GetPriority(new Value(i, 9)));
+        for (int i = 1; i <= 6; i++)
+            Assert.Equal(i, queue.Dequeue().Id);
+        Assert.Equal(0, queue.Count);
+    }
+
+    private sealed class RefusingComparer : IComparer<int>
+    {
+        public bool Refuse { get; set; }
+
+        public int Compare(int x, int y) => Refuse ? throw new NotSupportedException() : x.CompareTo(y);
+    }
+
+    public enum Shape
+    {
+        Roomy,
+        Full,
+        FullWithRoomInTheIndex,
+        FreeHandles,
+    }
+
+    public enum Meddling
+    {
+        EnqueueAnother,
+        EnqueueTheSame,
+        UpdateAnother,
+        RemoveAnother,
+        RemoveTheSame,
+        Dequeue,
+        Clear,
+        TrimExcess,
+        EnsureCapacity,
+        Read,
+    }
+
+    public static TheoryData<Call, Meddling> SweepCases()
+    {
+        var cases = new TheoryData<Call, Meddling>();
+        foreach (Call call in Enum.GetValues<Call>())
         {
-            var random = new Random(seed);
-            var queue = new IndexedPriorityQueue<Element, int, DefaultHasher<Element>>(64);
-            var expected = new Dictionary<int, int>();
-            int count = random.Next(4, 16);
-            for (int i = 1; i <= count; i++)
-            {
-                expected[i] = random.Next(100);
-                queue.Enqueue(new Element(i, 1), expected[i]);
-            }
-
-            int removed = dequeue ? queue.Peek().Id : random.Next(1, count + 1);
-            int other = 1 + (removed + random.Next(count - 1)) % count;
-            int priority = random.Next(100);
-            bool enqueue = random.Next(2) == 0;
-
-            // Both look the element up once, which hashes it once; every later call is for a neighbour.
-            Element.Arm(inEquals: false, random.Next(2, 4), () =>
-            {
-                if (enqueue)
-                    queue.Enqueue(new Element(50, 1), priority);
-                else
-                    queue.Update(new Element(other, 1), priority);
-            });
-            if (dequeue)
-                Assert.Equal(removed, queue.Dequeue().Id);
-            else
-                Assert.True(queue.Remove(new Element(removed, 1)));
-
-            expected.Remove(removed);
-            if (Element.Disarm())
-            {
-                changed++;
-                expected[enqueue ? 50 : other] = priority;
-            }
-
-            var drained = new List<KeyValuePair<int, int>>();
-            while (queue.TryDequeue(out Element element, out int drainedPriority))
-                drained.Add(new(element.Id, drainedPriority));
-            Assert.Equal(expected.OrderBy(e => e.Key), drained.OrderBy(e => e.Key));
-            Assert.Equal(drained.Select(e => e.Value).Order(), drained.Select(e => e.Value));
+            foreach (Meddling meddling in Enum.GetValues<Meddling>())
+                cases.Add(call, meddling);
         }
 
-        Assert.True(changed > 200, $"only {changed} removals were interfered with");
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(SweepCases))]
+    public void ElementThatChangesTheQueue_AtAnyPoint_MakesTheCallThrow_AndLeavesOnlyItsOwnChange(Call call, Meddling meddling)
+    {
+        Sweep<Element?>(call, meddling, id => id == 0 ? null : new Element(id, id / 3));
+        Sweep(call, meddling, id => id == 0 ? default : new Value(id, id / 3));
+    }
+
+    private static void Sweep<T>(Call call, Meddling meddling, Func<int, T> create) where T : IIdentified?
+    {
+        int threw = 0;
+        foreach (Shape shape in Enum.GetValues<Shape>())
+        {
+            foreach (int count in new[] { 1, 2, 3, 6, 12 })
+            {
+                // The element the call is about: every one for a removal, whose gap closes differently for each.
+                for (int id = 0; id < (call == Call.Remove ? count : Math.Min(count, 2)); id++)
+                {
+                    foreach (bool inEquals in new[] { false, true })
+                    {
+                        for (int n = 1; Meddle(call, meddling, create, shape, count, id, inEquals, n, ref threw); n++)
+                        {
+                        }
+                    }
+                }
+            }
+        }
+
+        // A call goes ahead if nothing changed: after a read, or the removal of an element that is only being added.
+        bool harmless = meddling == Meddling.Read
+            || (meddling == Meddling.RemoveTheSame && call is Call.TryEnqueue or Call.EnqueueOrUpdateNew);
+        Assert.Equal(harmless, threw == 0);
+    }
+
+    // Makes the call on a queue whose Nth hasher or Equals call meddles with it, and compares the queue with a twin that
+    // was only meddled with, or also had the call if that was entitled to succeed. Returns whether the callback ran.
+    private static bool Meddle<T>(
+        Call call, Meddling meddling, Func<int, T> create, Shape shape, int count, int id, bool inEquals, int n, ref int threw)
+        where T : IIdentified?
+    {
+        string context = $"{typeof(T).Name}, {shape}, {count} elements, about {id}, {(inEquals ? "Equals" : "hash")} call {n}";
+        IndexedPriorityQueue<T, int, DefaultHasher<T>> queue = Build(create, shape, count);
+        IndexedPriorityQueue<T, int, DefaultHasher<T>> twin = Build(create, shape, count);
+
+        // The queued elements are 0 to count - 1, and a new one has the hash of some of them.
+        const int NewId = 14;
+        bool isNew = call is Call.TryEnqueue or Call.EnqueueOrUpdateNew;
+        T element = create(isNew ? NewId : call == Call.RemoveLastInTheHeap ? queue.Last().Key?.Id ?? 0 : id);
+        T another = create(count - 1);
+
+        void Act(IndexedPriorityQueue<T, int, DefaultHasher<T>> q)
+        {
+            switch (call)
+            {
+                case Call.TryEnqueue: q.TryEnqueue(element, 5); break;
+                case Call.EnqueueOrUpdateNew or Call.EnqueueOrUpdateQueued: q.EnqueueOrUpdate(element, 5); break;
+                case Call.Update: q.Update(element, 5); break;
+                case Call.TryUpdate: q.TryUpdate(element, 5); break;
+                case Call.Remove or Call.RemoveLastInTheHeap: q.Remove(element); break;
+                case Call.Dequeue: q.Dequeue(); break;
+                case Call.TryDequeue: q.TryDequeue(out _, out _); break;
+                case Call.TrimExcess: q.TrimExcess(); break;
+                default: q.EnsureCapacity(q.Capacity * 2 + 1); break;
+            }
+        }
+
+        void Interfere(IndexedPriorityQueue<T, int, DefaultHasher<T>> q)
+        {
+            switch (meddling)
+            {
+                case Meddling.EnqueueAnother: q.Enqueue(create(NewId + 1), 7); break;
+                case Meddling.EnqueueTheSame: q.EnqueueOrUpdate(element, 7); break;
+                case Meddling.UpdateAnother: q.Update(another, -1); break;
+                case Meddling.RemoveAnother: q.Remove(another); break;
+                case Meddling.RemoveTheSame: q.Remove(element); break;
+                case Meddling.Dequeue: q.Dequeue(); break;
+                case Meddling.Clear: q.Clear(); break;
+                case Meddling.TrimExcess: q.TrimExcess(); break;
+                case Meddling.EnsureCapacity: q.EnsureCapacity(q.Capacity + 1); break;
+                default: q.TryPeek(out _, out _); q.TryGetPriority(element, out _); break;
+            }
+        }
+
+        Arm(inEquals, n, () => Interfere(queue));
+        bool refused = false;
+        try
+        {
+            Act(queue);
+        }
+        catch (InvalidOperationException)
+        {
+            refused = true;
+        }
+
+        bool ran = Disarm();
+        bool changed = false;
+        if (ran)
+        {
+            IndexedPriorityQueue<T, int, DefaultHasher<T>>.Enumerator live = twin.GetEnumerator();
+            Interfere(twin);
+            try
+            {
+                live.MoveNext();
+            }
+            catch (InvalidOperationException)
+            {
+                changed = true;
+            }
+        }
+
+        // Trimming a queue whose arrays are full can shrink its index, which no enumerator shows. The call may notice.
+        bool mayRefuse = changed || (ran && meddling == Meddling.TrimExcess && shape == Shape.FullWithRoomInTheIndex);
+        Assert.True(refused ? mayRefuse : !changed, $"{context}: {(refused ? "threw" : "completed")}");
+        if (refused)
+            threw++;
+        else
+            Act(twin);
+
+        AssertSame(create, queue, twin, NewId + 2, context);
+        return ran;
+    }
+
+    private static IndexedPriorityQueue<T, int, DefaultHasher<T>> Build<T>(Func<int, T> create, Shape shape, int count)
+    {
+        var comparer = new RefusingComparer();
+        var queue = new IndexedPriorityQueue<T, int, DefaultHasher<T>>(shape == Shape.Roomy ? 64 : 0, comparer);
+
+        // Two elements come and go for the free handles, one of them before the others, so that they hold the others.
+        if (shape == Shape.FreeHandles)
+            queue.Enqueue(create(20), 0);
+        for (int id = 0; id < count; id++)
+            queue.Enqueue(create(id), (id * 7 + 3) % 11);
+        if (shape == Shape.FreeHandles)
+        {
+            queue.Enqueue(create(21), 0);
+            queue.Remove(create(20));
+            queue.Remove(create(21));
+        }
+
+        // An enqueue the comparer refuses grows an index with no room left, and nothing else.
+        if (shape is Shape.Full or Shape.FullWithRoomInTheIndex)
+            queue.TrimExcess();
+        if (shape == Shape.FullWithRoomInTheIndex)
+        {
+            comparer.Refuse = true;
+            Assert.Throws<NotSupportedException>(() => queue.Enqueue(create(22), 0));
+            comparer.Refuse = false;
+        }
+
+        return queue;
+    }
+
+    private static void AssertSame<T>(
+        Func<int, T> create,
+        IndexedPriorityQueue<T, int, DefaultHasher<T>> queue,
+        IndexedPriorityQueue<T, int, DefaultHasher<T>> twin,
+        int ids,
+        string context)
+        where T : IIdentified?
+    {
+        (int Id, int Priority)[] entries = queue.Select(e => (e.Key?.Id ?? 0, e.Value)).ToArray();
+        (int Id, int Priority)[] expected = twin.Select(e => (e.Key?.Id ?? 0, e.Value)).ToArray();
+        Assert.True(entries.SequenceEqual(expected), $"{context}: {string.Join(' ', entries)}, not {string.Join(' ', expected)}");
+        Assert.True(queue.Count == expected.Length && queue.Capacity == twin.Capacity, $"{context}: count or capacity");
+        for (int id = 0; id < ids; id++)
+        {
+            bool queued = queue.TryGetPriority(create(id), out int priority);
+            bool expectedToBe = twin.TryGetPriority(create(id), out int expectedPriority);
+            Assert.True(queued == expectedToBe && priority == expectedPriority, $"{context}: priority of {id}");
+        }
+
+        // Both must also go on working alike: this enqueue takes a handle, and draining frees them all.
+        Assert.True(queue.TryEnqueue(create(30), 4) && twin.TryEnqueue(create(30), 4), $"{context}: enqueue");
+        int last = int.MinValue;
+        while (twin.TryDequeue(out T expectedElement, out int expectedPriority))
+        {
+            Assert.True(
+                queue.TryDequeue(out T element, out int priority) && priority == expectedPriority && priority >= last
+                    && (element?.Id ?? 0) == (expectedElement?.Id ?? 0),
+                $"{context}: dequeued {element?.Id ?? 0} at {priority}, not {expectedElement?.Id ?? 0} at {expectedPriority}");
+            last = priority;
+        }
+
+        Assert.True(queue.Count == 0 && !queue.Contains(create(30)), $"{context}: not drained");
     }
 
     private sealed class ElementWithSettableHash
