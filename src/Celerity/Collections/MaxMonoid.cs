@@ -24,7 +24,7 @@ namespace Celerity.Collections;
 /// can fold a <see cref="SparseTable{T, TMonoid}"/> as well as a segment tree.
 /// </para>
 /// </remarks>
-public readonly struct MaxMonoid<T> : IIdempotentMonoid<T>
+public readonly struct MaxMonoid<T> : IIdempotentMonoid<T>, IOperatorMonoid
     where T : struct, INumber<T>, IMinMaxValue<T>
 {
     /// <summary>Gets the identity, <c>T.MinValue</c> — no stored value can fall below it.</summary>

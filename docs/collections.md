@@ -835,7 +835,7 @@ ReadOnlySpan<string> names = shards.Values[r];
 
 #### Prefix sums with live updates — FenwickTree
 
-`FenwickTree<T>` (`where T : struct, INumber<T>`) is a **Binary Indexed Tree**: a fixed-length numeric sequence that answers **prefix / range sums** and applies **point updates** both in `O(log n)`, in one array with no per-node overhead. The BCL ships nothing for the interleaved update + prefix-sum-query workload — a plain array is `O(n)` per query or `O(n)` per update. It wins precisely when both interleave (running aggregates, rank counters, cumulative-frequency tables).
+`FenwickTree<T>` (`where T : struct, INumber<T>`) is a **Binary Indexed Tree**: a fixed-length numeric sequence that answers **prefix / range sums** and applies **point updates** both in `O(log n)`, in one array with no per-node overhead. The BCL ships nothing for the interleaved update + prefix-sum-query workload — a plain array is `O(n)` per query or `O(n)` per update. It wins precisely when both interleave (running aggregates, rank counters, cumulative-frequency tables). Integer values round-trip exactly. Floating-point and `decimal` values are read back as differences of prefix sums, so a much larger value at an earlier index costs them precision, an infinity there turns them into NaN, and `decimal` can throw `OverflowException`; see [Numeric domain](api/collections.md#numeric-domain).
 
 ```csharp
 var tree = new FenwickTree<long>(new long[] { 3, 1, 4, 1, 5, 9 });

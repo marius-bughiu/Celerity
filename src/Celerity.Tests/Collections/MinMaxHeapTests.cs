@@ -424,4 +424,38 @@ public class MinMaxHeapTests
         Assert.Same(payload, heap.DequeueMax());
         return new WeakReference(payload);
     }
+
+    [Fact]
+    public void DrainedReferences_AreNotRetained_WhenRemovalsMoveLeaves()
+    {
+        var heap = new MinMaxHeap<object, int>();
+        WeakReference[] weak = FillThenDrainFromBothEnds(heap);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        Assert.DoesNotContain(weak, w => w.IsAlive);
+        Assert.Equal(0, heap.Count);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference[] FillThenDrainFromBothEnds(MinMaxHeap<object, int> heap)
+    {
+        var weak = new WeakReference[16];
+        for (int i = 0; i < weak.Length; i++)
+        {
+            var payload = new object();
+            weak[i] = new WeakReference(payload);
+            heap.Enqueue(payload, i * 7 % 16);
+        }
+
+        for (int i = 0; i < weak.Length; i += 2)
+        {
+            heap.DequeueMin();
+            heap.DequeueMax();
+        }
+
+        return weak;
+    }
 }

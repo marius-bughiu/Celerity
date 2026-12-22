@@ -18,8 +18,9 @@ namespace Celerity.Sentinel;
 /// <para>
 /// <b>Contract.</b> A given lane index must not be observed from two threads at once, and <see cref="Snapshot"/>
 /// (which reads every lane) must not run concurrently with observations on those lanes — take a rollup at a
-/// coordination point, or accept that it reads a lane mid-update. This is a deliberate trade: no locks on the
-/// observe hot path in exchange for a caller-managed rollup boundary.
+/// coordination point, or accept that it reads a lane mid-update: such a report may list an offender twice, or with
+/// another key's count. This is a deliberate trade: no locks on the observe hot path in exchange for a
+/// caller-managed rollup boundary.
 /// </para>
 /// </remarks>
 /// <typeparam name="TKey">The observed key type.</typeparam>
