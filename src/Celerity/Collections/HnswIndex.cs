@@ -148,6 +148,15 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     private int _candidateCount;
     private int _resultCount;
 
+    // The rows an add has re-selected for full neighbours, end to end in the order Link takes them. They wait here
+    // until no distance is left to compute, so a distance that throws has not changed a row of the graph.
+    private int[] _reselected;
+    private int _reselectedLength;
+
+    // Set while an add computes distances. The distance is caller code, and a call from it into Add, Search or Clear
+    // would overwrite the slots and scratch buffers that the add is still using, so those throw instead.
+    private bool _adding;
+
     private SplitMix64 _rng;
     private int _capacity;
     private int _count;
@@ -221,6 +230,7 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
         _drain = new Candidate[InitialScratchLength];
         _prune = new Candidate[_maxM0 + 1];
         _passedOver = new byte[Math.Max(InitialScratchLength, _prune.Length)];
+        _reselected = Array.Empty<int>();
         Resize(capacity);
     }
 
@@ -292,70 +302,51 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     /// <exception cref="ArgumentException">
     /// <paramref name="vector"/> has the wrong length or a component that is not finite or too large.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The index already holds as many vectors as it can.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The index already holds as many vectors as it can, or the distance called this during another add.
+    /// </exception>
     /// <remarks>
+    /// <para>
     /// An add runs a search of width <see cref="EfConstruction"/> on each layer the new node joins, so it costs
     /// several queries' worth of distance computations.
+    /// </para>
+    /// <para>
+    /// If the distance throws, the exception propagates unchanged and the index is left as it was: the vector is not
+    /// added, no link changes, and live enumerators stay valid. Adding the vector again builds the graph that would
+    /// have been built without the failure.
+    /// </para>
     /// </remarks>
     public int Add(ReadOnlySpan<float> vector, TValue value)
     {
+        ThrowIfAdding();
         ValidateVector(vector, nameof(vector));
         if (_count == _capacity)
             Resize(GrowCapacity(_capacity, _maxNodes));
 
+        // The distance is caller code and may throw. So until every distance is known, write only to scratch buffers
+        // and to the new node's own slots, which lie past _count where nothing reads them.
         int id = _count;
         vector.CopyTo(_vectors.AsSpan(id * _dimension, _dimension));
-        _values[id] = value;
         _links0[id * _stride0] = 0;
         _parent[id] = -1;
         _childCount[id] = 0;
 
-        int level = DrawLevel();
-        if (level > 0)
-            _upper[id] = new int[level * _strideUpper];
-
-        _count++;
-        _version++;
-
-        if (_entryPoint < 0)
+        SplitMix64 rng = _rng;
+        int level = DrawLevel(ref rng);
+        _upper[id] = level > 0 ? new int[level * _strideUpper] : null;
+        if (id > 0)
         {
-            _entryPoint = id;
-            _topLayer = level;
-            return id;
-        }
-
-        ReadOnlySpan<float> query = VectorOf(id);
-        int current = _entryPoint;
-        float currentDistance = Distance(query, current);
-        for (int layer = _topLayer; layer > level; layer--)
-            GreedyDescend(query, ref current, ref currentDistance, layer);
-
-        for (int layer = Math.Min(level, _topLayer); layer >= 0; layer--)
-        {
-            SearchLayer(query, current, currentDistance, _efConstruction, layer);
-            Span<Candidate> found = DrainResults();
-            current = found[0].Id;
-            currentDistance = found[0].Distance;
-
-            Span<int> row = Links(id, layer);
-            int linked = SelectNeighbors(found, _m, row[1..], topUpAll: false);
-            row[0] = linked;
-
-            // On the base layer, hang the new node from the spanning tree, and link to its parent even if the
-            // selection passed it over; Connect then links the parent back.
-            if (layer == 0)
+            _adding = true;
+            try
             {
-                int parent = ChooseParent(found, id);
-                _parent[id] = parent;
-                _childCount[parent]++;
-                if (!row.Slice(1, linked).Contains(parent))
-                    row[++linked] = parent;
-                row[0] = linked;
+                SelectLinks(id, level);
+            }
+            finally
+            {
+                _adding = false;
             }
 
-            int maxLinks = layer == 0 ? _maxM0 : _m;
-            for (int i = 1; i <= linked; i++)
-                Connect(row[i], id, layer, maxLinks);
+            Link(id, level); // From here on nothing calls the distance or allocates.
         }
 
         if (level > _topLayer)
@@ -364,6 +355,10 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
             _topLayer = level;
         }
 
+        _values[id] = value;
+        _rng = rng;
+        _count++;
+        _version++;
         return id;
     }
 
@@ -385,6 +380,7 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     /// <exception cref="ArgumentException">
     /// <paramref name="query"/> has the wrong length or a component that is not finite or too large.
     /// </exception>
+    /// <exception cref="InvalidOperationException">The distance called this during an <see cref="Add"/>.</exception>
     /// <remarks>
     /// The search keeps the <c>max(</c><see cref="EfSearch"/><c>, k)</c> nearest nodes it finds, but its frontier of
     /// nodes still to expand can outgrow that width: a node pushed out of the kept set stays queued until the search
@@ -394,6 +390,7 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     /// </remarks>
     public int Search(ReadOnlySpan<float> query, Span<HnswMatch<TValue>> destination)
     {
+        ThrowIfAdding();
         ValidateVector(query, nameof(query));
         if (destination.IsEmpty || _count == 0)
             return 0;
@@ -427,6 +424,7 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     /// <exception cref="ArgumentException">
     /// <paramref name="query"/> has the wrong length or a component that is not finite or too large.
     /// </exception>
+    /// <exception cref="InvalidOperationException">The distance called this during an <see cref="Add"/>.</exception>
     public HnswMatch<TValue>[] Search(ReadOnlySpan<float> query, int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -438,12 +436,14 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     }
 
     /// <summary>Removes every vector. The capacity is kept, and the next <see cref="Add"/> returns id 0.</summary>
+    /// <exception cref="InvalidOperationException">The distance called this during an <see cref="Add"/>.</exception>
     /// <remarks>
     /// The level generator is reseeded, so re-adding the same vectors in the same order rebuilds the same graph.
     /// Clearing an empty index changes nothing and leaves live enumerators valid.
     /// </remarks>
     public void Clear()
     {
+        ThrowIfAdding();
         if (_count == 0)
             return;
 
@@ -467,6 +467,85 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
     // ---- graph ---------------------------------------------------------------------------------------
+
+    private void ThrowIfAdding()
+    {
+        if (_adding)
+            throw new InvalidOperationException("The distance called back into the index that is adding a vector.");
+    }
+
+    // Chooses the new node's links on each layer it joins, and re-selects the full rows of the neighbours that must
+    // link back. This makes every distance call of an add, and writes nothing that the graph can reach.
+    private void SelectLinks(int id, int level)
+    {
+        _reselectedLength = 0;
+
+        ReadOnlySpan<float> query = VectorOf(id);
+        int current = _entryPoint;
+        float currentDistance = Distance(query, current);
+        for (int layer = _topLayer; layer > level; layer--)
+            GreedyDescend(query, ref current, ref currentDistance, layer);
+
+        for (int layer = Math.Min(level, _topLayer); layer >= 0; layer--)
+        {
+            SearchLayer(query, current, currentDistance, _efConstruction, layer);
+            Span<Candidate> found = DrainResults();
+            current = found[0].Id;
+            currentDistance = found[0].Distance;
+
+            Span<int> row = Links(id, layer);
+            int linked = SelectNeighbors(found, _m, row[1..], topUpAll: false);
+
+            // On the base layer, hang the new node from the spanning tree, and link to its parent even if the
+            // selection passed it over; Link then links the parent back.
+            if (layer == 0)
+            {
+                int parent = ChooseParent(found, id);
+                _parent[id] = parent;
+                if (!row.Slice(1, linked).Contains(parent))
+                    row[++linked] = parent;
+            }
+
+            row[0] = linked;
+
+            int maxLinks = layer == 0 ? _maxM0 : _m;
+            for (int i = 1; i <= linked; i++)
+            {
+                if (Links(row[i], layer)[0] == maxLinks)
+                    Reselect(row[i], id, layer, maxLinks);
+            }
+        }
+    }
+
+    // Links the neighbours SelectLinks chose back to the new node: appends it where a row has room, and otherwise
+    // moves the re-selected row into place. Each neighbour appears once per layer, so a row that was full when it
+    // was re-selected is the same row now.
+    private void Link(int id, int level)
+    {
+        int next = 0;
+        for (int layer = Math.Min(level, _topLayer); layer >= 0; layer--)
+        {
+            int maxLinks = layer == 0 ? _maxM0 : _m;
+            ReadOnlySpan<int> own = Links(id, layer);
+            for (int i = 1; i <= own[0]; i++)
+            {
+                Span<int> row = Links(own[i], layer);
+                int linkCount = row[0];
+                if (linkCount == maxLinks)
+                {
+                    _reselected.AsSpan(next, row.Length).CopyTo(row);
+                    next += row.Length;
+                }
+                else
+                {
+                    row[linkCount + 1] = id;
+                    row[0] = linkCount + 1;
+                }
+            }
+        }
+
+        _childCount[_parent[id]]++;
+    }
 
     // Moves to whichever neighbour is nearer to the query until none is: the descent through the upper layers.
     private void GreedyDescend(ReadOnlySpan<float> query, ref int current, ref float currentDistance, int layer)
@@ -531,30 +610,28 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
         }
     }
 
-    // Adds `newId` to `node`'s links on `layer`. A full row is re-selected from its links plus the new one, so a
-    // node's links stay diverse as the graph grows. The re-selection tops the row back up, so exactly one of
-    // those links is dropped, and the new node may be the one — unless it is a spanning-tree link.
-    private void Connect(int node, int newId, int layer, int maxLinks)
+    // Re-selects `node`'s full row on `layer` from its links plus `newId`, so a node's links stay diverse as the graph
+    // grows. The re-selection tops the row back up, so exactly one of those links is dropped, and the new node may
+    // be the one — unless it is a spanning-tree link. The new row is appended to _reselected, for Link to move in.
+    private void Reselect(int node, int newId, int layer, int maxLinks)
     {
-        Span<int> row = Links(node, layer);
-        int linkCount = row[0];
-        if (linkCount < maxLinks)
-        {
-            row[linkCount + 1] = newId;
-            row[0] = linkCount + 1;
-            return;
-        }
-
+        ReadOnlySpan<int> links = Links(node, layer).Slice(1, maxLinks);
         ReadOnlySpan<float> origin = VectorOf(node);
-        Span<Candidate> pool = _prune.AsSpan(0, linkCount + 1);
-        for (int i = 0; i < linkCount; i++)
-            pool[i] = new Candidate(row[i + 1], Distance(origin, row[i + 1]));
-        pool[linkCount] = new Candidate(newId, Distance(origin, newId));
+        Span<Candidate> pool = _prune.AsSpan(0, maxLinks + 1);
+        for (int i = 0; i < links.Length; i++)
+            pool[i] = new Candidate(links[i], Distance(origin, links[i]));
+        pool[maxLinks] = new Candidate(newId, Distance(origin, newId));
         pool.Sort(ByDistance);
 
+        int end = _reselectedLength + maxLinks + 1;
+        if (end > _reselected.Length)
+            Array.Resize(ref _reselected, Math.Max(end, _reselected.Length * 2));
+
+        Span<int> row = _reselected.AsSpan(_reselectedLength, maxLinks + 1);
         row[0] = SelectNeighbors(pool, maxLinks, row[1..], topUpAll: true);
         if (layer == 0)
             KeepTreeLink(pool, row, node);
+        _reselectedLength = end;
     }
 
     // The new node's parent in the base layer's spanning tree: the nearest node the search found that has fewer
@@ -662,8 +739,10 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
         int count = _resultCount;
         if (_drain.Length < count)
         {
-            _drain = new Candidate[Math.Max(count, _drain.Length * 2)];
-            _passedOver = new byte[Math.Max(_drain.Length, _prune.Length)];
+            // _passedOver first: _drain's length is what records that both are long enough.
+            int length = Math.Max(count, _drain.Length * 2);
+            _passedOver = new byte[Math.Max(length, _prune.Length)];
+            _drain = new Candidate[length];
         }
 
         for (int i = count - 1; i >= 0; i--)
@@ -671,9 +750,9 @@ public sealed class HnswIndex<TValue, TDistance> : IReadOnlyList<TValue>
         return _drain.AsSpan(0, count);
     }
 
-    private int DrawLevel()
+    private int DrawLevel(ref SplitMix64 rng)
     {
-        double uniform = 1.0 - _rng.NextDouble(); // in (0, 1], so the logarithm is finite
+        double uniform = 1.0 - rng.NextDouble(); // in (0, 1], so the logarithm is finite
         return Math.Min((int)(-Math.Log(uniform) * _levelMultiplier), MaxLayer);
     }
 

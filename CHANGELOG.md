@@ -4,6 +4,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- `HnswIndex`: a custom `IVectorDistance` that threw during `Add` left the new vector counted but only partly linked, or not linked at all, so even a search as wide as the index could miss it. `Add` now leaves the index as it was. A distance that calls `Add`, `Search` or `Clear` on the index during an `Add` now gets an `InvalidOperationException`. The built-in distances were not affected. Closes #732.
+
 ## [4.4.0] - 2026-12-20
 
 ### Added
