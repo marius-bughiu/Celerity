@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `MinMaxHeap`: a comparer that throws during `Enqueue`, a dequeue or a fused push-pop no longer loses an element, counts a phantom `default` entry or breaks heap order. The heap is now left exactly as it was. Heaps ordered by numbers, dates or enums with the default comparer run as fast as before. Closes #728.
+- `MinMaxHeap`: a comparer that throws during `Enqueue`, a dequeue or a fused push-pop no longer loses an element, counts a phantom `default` entry or breaks heap order. The heap is now left exactly as it was. Heaps ordered by built-in numeric types, dates or enums with the default comparer run as fast as before. Closes #728.
 
 ## [4.4.0] - 2026-12-20
 

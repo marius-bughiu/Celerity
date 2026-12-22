@@ -49,8 +49,9 @@ public class MinMaxHeapThrowingComparerTests
         }
     }
 
-    // A priority whose own CompareTo throws. The default comparer calls it, and only a primitive's is known not to
-    // throw. It holds no reference, which must not be mistaken for being a primitive, so its countdown is static.
+    // A priority whose own CompareTo throws. The default comparer calls it, and only those of the built-in types are
+    // known not to throw. It holds no reference, which must not be mistaken for being one of them, so its countdown is
+    // static.
     private readonly record struct ThrowingPriority(int Value) : IComparable<ThrowingPriority>
     {
         [ThreadStatic]
@@ -215,7 +216,7 @@ public class MinMaxHeapThrowingComparerTests
     }
 
     [Fact]
-    public void Undo_IsLeftOut_ExactlyWhereNoComparisonCanThrow()
+    public void Undo_IsLeftOut_OnlyForBuiltInPrioritiesInDefaultOrder()
     {
         AssertLeftOut<byte>();
         AssertLeftOut<sbyte>();
