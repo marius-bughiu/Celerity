@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `FenwickTree<T>`: for a checked type such as `decimal`, an `Add` or indexer set that overflowed part way up the tree left some cells updated, so values read back wrong afterwards; it now throws before writing anything. The docs now state the numeric domain: integers round-trip exactly, floating-point and `decimal` readback suffer from cancellation (and non-finite values), and checked types can throw `OverflowException`. Closes #719.
+- `FenwickTree<T>`: for a checked type such as `decimal`, an `Add` or indexer set that overflowed part way up the tree left some cells updated, so values read back wrong afterwards. It now throws before writing anything, which makes `Add` 1.1–1.3x slower for `decimal`. An empty `RangeSum` is now always zero, where it could be NaN past an infinity. The docs now state the numeric domain, including when floating-point and `decimal` values lose precision. Closes #719.
 
 ## [4.4.0] - 2026-12-20
 

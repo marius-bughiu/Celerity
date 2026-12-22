@@ -83,7 +83,6 @@ public class FenwickTreeFlakyAdditionTests
     /// A decimal-backed number whose <c>+</c> throws on the armed call. The counter is per thread so tests running
     /// in parallel do not see each other's additions.
     /// </summary>
-    [ExcludeFromCodeCoverage(Justification = "Test-only INumber<T> shim; most members exist only to satisfy the interface.")]
     private readonly struct FlakyNumber(decimal value) : INumber<FlakyNumber>
     {
         [ThreadStatic] private static int s_calls;

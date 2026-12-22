@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using Celerity.Collections;
 
 namespace Celerity.Tests.Collections;
@@ -518,11 +520,43 @@ public class FenwickTreeTests
     }
 
     [Fact]
-    public void Add_ShouldWork_ForTypeOutsideTheNonThrowingList()
+    public void Add_ShouldReachEveryCell_WhenAdditionIsChecked()
     {
-        // BigInteger takes the check-before-write path too; its sums never overflow, so the add just lands.
-        var big = System.Numerics.BigInteger.Pow(2, 100);
-        var tree = new FenwickTree<System.Numerics.BigInteger>(new[] { big, big, big });
+        // The checked path computes the whole ascent into scratch cells before it stores any. An add at index 0 has the
+        // longest ascent, one cell per power of two up to the length, so sweep the lengths where that count changes.
+        foreach (int length in new[] { 1, 2, 3, 4, 7, 8, 9, 15, 16, 17, 63, 64, 65, 1023, 1024, 1025 })
+        {
+            for (int index = 0; index < length; index += 1 + index / 4)
+            {
+                var tree = new FenwickTree<decimal>(length);
+                tree.Add(index, 1m);
+                tree[index] = 3m;
+                for (int end = 0; end <= length; end++)
+                    Assert.Equal(end > index ? 3m : 0m, tree.PrefixSum(end));
+            }
+        }
+    }
+
+    [Fact]
+    public void Add_ShouldInvalidateEnumerators_WhenAdditionIsChecked()
+    {
+        var tree = new FenwickTree<decimal>(new[] { 1m, 2m });
+
+        var enumerator = tree.GetEnumerator();
+        tree.Add(0, 1m);
+        Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
+
+        enumerator = tree.GetEnumerator();
+        tree[0] = 5m;
+        Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext());
+    }
+
+    [Fact]
+    public void Add_ShouldWork_ForAnUncheckedTypeThatHoldsReferences()
+    {
+        // BigInteger is not one of the types known never to throw, so it takes the checked path as well.
+        var big = BigInteger.Pow(2, 100);
+        var tree = new FenwickTree<BigInteger>(new[] { big, big, big });
 
         tree.Add(0, big);
 
@@ -540,11 +574,47 @@ public class FenwickTreeTests
     public void Add_ShouldWrap_ForIntegerTypes()
     {
         // Integer addition wraps instead of throwing, so values still round-trip exactly past the type's range.
-        var tree = new FenwickTree<int>(new[] { int.MaxValue, int.MaxValue, 1 });
+        AssertWraps<byte>();
+        AssertWraps<sbyte>();
+        AssertWraps<short>();
+        AssertWraps<ushort>();
+        AssertWraps<char>();
+        AssertWraps<int>();
+        AssertWraps<uint>();
+        AssertWraps<long>();
+        AssertWraps<ulong>();
+        AssertWraps<nint>();
+        AssertWraps<nuint>();
+        AssertWraps<Int128>();
+        AssertWraps<UInt128>();
 
-        tree.Add(0, 1);
+        static void AssertWraps<T>() where T : struct, INumber<T>, IMinMaxValue<T>
+        {
+            var tree = new FenwickTree<T>(new[] { T.MaxValue, T.MaxValue, T.One });
+            tree.Add(0, T.One);
+            Assert.Equal(new[] { T.MinValue, T.MaxValue, T.One }, tree.ToArray());
+            tree[1] = T.MinValue;
+            Assert.Equal(new[] { T.MinValue, T.MinValue, T.One }, tree.ToArray());
+        }
+    }
 
-        Assert.Equal(new[] { int.MinValue, int.MaxValue, 1 }, tree.ToArray());
+    [Fact]
+    public void Add_ShouldOverflowToInfinity_ForFloatingPointTypes()
+    {
+        AssertOverflows<Half>();
+        AssertOverflows<float>();
+        AssertOverflows<double>();
+        AssertOverflows<NFloat>();
+
+        static void AssertOverflows<T>() where T : struct, IFloatingPointIeee754<T>, IMinMaxValue<T>
+        {
+            var tree = new FenwickTree<T>(new[] { T.MaxValue, T.Zero, T.One });
+            tree.Add(1, T.MaxValue);
+
+            // Every value is finite. The running sum is not, so the value that tipped it over reads back infinite and
+            // the one after it NaN.
+            Assert.Equal(new[] { T.MaxValue, T.PositiveInfinity, T.NaN }, tree.ToArray());
+        }
     }
 
     [Fact]
@@ -572,5 +642,55 @@ public class FenwickTreeTests
         tree[1] = 5.0;
         Assert.Equal(0.0, tree[1]);
         Assert.Equal(0.0, tree.RangeSum(1, 2));
+
+        // Overwriting the large value does not bring the small one back.
+        tree[0] = 0.0;
+        Assert.Equal(0.0, tree[1]);
+    }
+
+    [Fact]
+    public void Decimal_ShouldRoundAValue_WhenThePrefixSumLeavesTooFewDigitsForIt()
+    {
+        // The documented example: 8 + 1/3 has one digit fewer behind the point than 1/3 does.
+        var tree = new FenwickTree<decimal>(new[] { 8m, 1m / 3m });
+
+        Assert.Equal(0.3333333333333333333333333333m, 1m / 3m);
+        Assert.Equal(0.333333333333333333333333333m, tree[1]);
+    }
+
+    [Fact]
+    public void Decimal_ShouldThrowOnRead_WhenOnlyThePrefixSumOverflows()
+    {
+        // Each value is in range and so is every sum the tree stores, so building it succeeds. Reading the last value
+        // forms the sum of all three.
+        var tree = new FenwickTree<decimal>(new[] { 0m, decimal.MaxValue, decimal.MaxValue });
+
+        Assert.Equal(decimal.MaxValue, tree[1]);
+        Assert.Throws<OverflowException>(() => tree[2]);
+        Assert.Throws<OverflowException>(() => tree.Total);
+    }
+
+    [Fact]
+    public void RangeSum_ShouldBeZero_ForAnEmptyRange_PastAnInfinityOrAnOverflow()
+    {
+        var infinite = new FenwickTree<double>(new[] { double.PositiveInfinity, 1.0 });
+        var overflowing = new FenwickTree<decimal>(new[] { 0m, decimal.MaxValue, decimal.MaxValue });
+
+        Assert.Equal(0.0, infinite.RangeSum(1, 1));
+        Assert.Equal(0.0, infinite.RangeSum(2, 2));
+        Assert.Equal(0m, overflowing.RangeSum(3, 3));
+    }
+
+    [Fact]
+    public void SegmentTreeWithSumMonoid_ShouldReadBackExactly_WhereAFenwickTreeCannot()
+    {
+        // The alternative the docs name for data outside the numeric domain.
+        var absorbed = new SegmentTree<double, SumMonoid<double>>(new[] { 1e20, 1.0, 2.0 });
+        var infinite = new SegmentTree<double, SumMonoid<double>>(new[] { double.PositiveInfinity, 1.0, 2.0 });
+
+        Assert.Equal(1.0, absorbed[1]);
+        Assert.Equal(3.0, absorbed.Query(1, 3));
+        Assert.Equal(1.0, infinite[1]);
+        Assert.Equal(3.0, infinite.Query(1, 3));
     }
 }
