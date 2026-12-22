@@ -41,8 +41,8 @@
 
 	<ItemGroup>
 		<!-- Built on Celerity's probabilistic sketches: CountMinSketch, TopKSketch,
-		     HyperLogLog, and BloomFilter, each hashing the key through an inlined
-		     IHashProvider. -->
+		     HyperLogLog, and BloomFilter. The tracker hashes each key once, through an
+		     IHashProvider, and feeds them the hash. -->
 		<ProjectReference Include="..\Celerity\Celerity.csproj" />
 	</ItemGroup>
 

@@ -26,7 +26,8 @@ namespace Celerity.Collections;
 /// <para>
 /// For range sums under range add with <i>no</i> other fold, two <see cref="FenwickTree{T}"/> instances over a
 /// difference sequence also do the job, in less memory and with a shorter constant. Prefer that pair when range add
-/// and range sum are the whole workload.
+/// and range sum are the whole workload. With floating-point or <see cref="decimal"/> values, mind the numeric domain
+/// described in that tree's remarks: a large update there also costs later elements their precision.
 /// </para>
 /// </remarks>
 public readonly struct SumAddAction<T> : IRangeAction<T, T>

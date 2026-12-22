@@ -23,7 +23,8 @@ namespace Celerity.Collections;
 /// is constrained to <c>INumber&lt;T&gt;</c> and answers sums only. A segment tree stores each node's fold
 /// outright and never subtracts, so range <b>minimum</b>, <b>maximum</b>, <b>gcd</b>, bitwise
 /// <b>and</b>/<b>or</b> — and any user-written associative fold — are all in reach. Where sums are what you want,
-/// prefer <see cref="FenwickTree{T}"/> — it does the same job in half the memory.
+/// prefer <see cref="FenwickTree{T}"/> — it does the same job in half the memory — unless the values are
+/// floating-point or <see cref="decimal"/> and must read back exactly (see <b>Numeric domain</b> in its remarks).
 /// </para>
 /// <para>
 /// The BCL has no range-aggregate structure at all, so the baseline is a plain <c>T[]</c> and a loop that folds

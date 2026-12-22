@@ -35,14 +35,14 @@ public sealed class AbuseTrackerOptions
     /// <summary>
     /// The number of distinct offenders the Space-Saving sketch monitors at once (<c>k</c>) — its memory is
     /// <c>O(k)</c> regardless of stream cardinality, and it never misses a key whose true frequency exceeds
-    /// <c>TotalObservations / OffenderCapacity</c>. Default <c>128</c>.
+    /// <c>TotalObservations / OffenderCapacity</c>. Must be between 1 and 805,306,368. Default <c>128</c>.
     /// </summary>
     public int OffenderCapacity { get; init; } = 128;
 
     /// <summary>
     /// The HyperLogLog precision used to estimate the distinct-key count from a fixed register array (memory is
-    /// <c>2^precision</c> bytes, error ≈ <c>1.04 / sqrt(2^precision)</c>). Default <c>14</c> (16&#160;KB, ≈0.8%
-    /// error).
+    /// <c>2^precision</c> bytes, error ≈ <c>1.04 / sqrt(2^precision)</c>). Must be between 4 and 16. Default
+    /// <c>14</c> (16&#160;KB, ≈0.8% error).
     /// </summary>
     public int DistinctPrecision { get; init; } = 14;
 
@@ -58,14 +58,15 @@ public sealed class AbuseTrackerOptions
     public bool TrackFirstSeen { get; init; } = true;
 
     /// <summary>
-    /// The number of distinct keys the first-seen Bloom filter is sized for. Ignored when
+    /// The number of distinct keys the first-seen Bloom filter is sized for, at least 1. Ignored when
     /// <see cref="TrackFirstSeen"/> is <c>false</c>. Default <c>1,000,000</c>.
     /// </summary>
     public int ExpectedDistinctKeys { get; init; } = 1_000_000;
 
     /// <summary>
     /// The target false-positive rate of the first-seen Bloom filter (the chance an actually-new key is reported
-    /// as already seen). Ignored when <see cref="TrackFirstSeen"/> is <c>false</c>. Default <c>0.01</c>.
+    /// as already seen), strictly between 0 and 1. Ignored when <see cref="TrackFirstSeen"/> is <c>false</c>.
+    /// Default <c>0.01</c>.
     /// </summary>
     public double FirstSeenFalsePositiveRate { get; init; } = 0.01;
 }
