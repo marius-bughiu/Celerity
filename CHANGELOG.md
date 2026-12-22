@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `IndexedPriorityQueue`: a priority comparer that throws no longer corrupts the queue. A throw during `Enqueue` left the element queued out of order, one during `Dequeue` or `Remove` lost the element, and one during `Update` broke the heap order, so later dequeues came out wrong. Each call now works out where every moving element lands before it moves any, so a throw leaves the queue, its capacity and live enumerators as they were. On an Apple M4, decrease-key ran 3–18% faster and enqueue held level, while removing an arbitrary element took 5–18% longer. Closes #729.
+- `IndexedPriorityQueue`: a priority comparer that throws no longer corrupts the queue. A throw during `Enqueue` left the element queued out of order, one during `Dequeue` or `Remove` lost the element, and one during `Update` broke the heap order, so later dequeues came out wrong. Now a throw leaves the queue, its capacity and live enumerators as they were, and a comparer that modifies the queue it serves makes the call throw `InvalidOperationException`. Closes #729.
 
 ## [4.4.0] - 2026-12-20
 

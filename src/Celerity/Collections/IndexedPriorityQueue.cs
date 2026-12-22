@@ -56,6 +56,8 @@ namespace Celerity.Collections;
 /// changes any element, priority or <see cref="Count"/>, so a hasher that throws leaves every element and
 /// priority where it was. Likewise every call works out where each moving element comes to rest using the
 /// priority comparer alone, before it moves any, so a comparer that throws leaves the queue as it was too.
+/// Neither the comparer, the hasher nor an element's <c>Equals</c> may modify the queue that is calling it: a call
+/// that notices throws, normally <see cref="InvalidOperationException"/>, without a change of its own.
 /// This type is not thread-safe; concurrent callers must synchronize externally.
 /// </para>
 /// </remarks>
@@ -217,19 +219,12 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// </returns>
     public bool TryEnqueue(TElement element, TPriority priority)
     {
-        // Refuse a duplicate before any comparison; then find the new leaf's resting slot, so a comparer that
-        // throws changes nothing; then grow, before the index learns the element, so a failed allocation
-        // cannot leave it indexed but not queued. The index finds the element's entry once and fills it last.
-        if (!_index.TryFindForInsertion(element, out int entry))
+        // A duplicate is refused before any comparison.
+        int version = _version;
+        if (!_index.TryFindForInsertion(element, out int entry, out _))
             return false;
 
-        int target = PlanClimb(_count, priority);
-        if (_count == _elements.Length)
-            Grow();
-
-        int handle = NextHandle();
-        _index.InsertFound(entry, element, handle);
-        Append(handle, element, priority, target);
+        Append(entry, element, priority, version);
         return true;
     }
 
@@ -244,20 +239,14 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// </returns>
     public bool EnqueueOrUpdate(TElement element, TPriority priority)
     {
-        if (_index.TryGetValue(element, out int handle))
+        int version = _version;
+        if (!_index.TryFindForInsertion(element, out int entry, out int handle))
         {
-            UpdateAt(_positions[handle], priority);
+            UpdateAt(_positions[handle], priority, version);
             return false;
         }
 
-        // Known absent: find its resting slot, grow, as TryEnqueue does, then file it under a handle.
-        int target = PlanClimb(_count, priority);
-        if (_count == _elements.Length)
-            Grow();
-
-        handle = NextHandle();
-        _index.Add(element, handle);
-        Append(handle, element, priority, target);
+        Append(entry, element, priority, version);
         return true;
     }
 
@@ -370,10 +359,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <exception cref="KeyNotFoundException"><paramref name="element"/> is not present.</exception>
     public void Update(TElement element, TPriority priority)
     {
-        if (!_index.TryGetValue(element, out int handle))
+        int version = _version;
+        if (!_index.TryFind(element, out _, out int handle))
             throw new KeyNotFoundException("The element is not present in the priority queue.");
 
-        UpdateAt(_positions[handle], priority);
+        UpdateAt(_positions[handle], priority, version);
     }
 
     /// <summary>
@@ -384,10 +374,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <returns><c>true</c> if the element was present and updated; otherwise <c>false</c>.</returns>
     public bool TryUpdate(TElement element, TPriority priority)
     {
-        if (!_index.TryGetValue(element, out int handle))
+        int version = _version;
+        if (!_index.TryFind(element, out _, out int handle))
             return false;
 
-        UpdateAt(_positions[handle], priority);
+        UpdateAt(_positions[handle], priority, version);
         return true;
     }
 
@@ -406,7 +397,8 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <returns><c>true</c> if the element was present and removed; otherwise <c>false</c>.</returns>
     public bool Remove(TElement element, out TPriority priority)
     {
-        if (!_index.TryFindForRemoval(element, out int entry, out int handle))
+        int version = _version;
+        if (!_index.TryFind(element, out int entry, out int handle))
         {
             priority = default!;
             return false;
@@ -417,10 +409,9 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
 
         // Plan before the index forgets the element, so a comparer that throws leaves both as they were; the
         // removal then reuses the lookup above instead of hashing the element again.
-        Placement placement = PlanRemoval(slot);
+        int target = PlanRemoval(slot, version);
         _index.RemoveFound(entry);
-        RemoveAt(slot, placement);
-        _version++;
+        RemoveAt(slot, target, handle, version);
         return true;
     }
 
@@ -481,7 +472,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     public void TrimExcess()
     {
         if (_elements.Length == _count)
+        {
+            // The arrays fit, but an enqueue that the comparer refused may have grown the index.
+            _index.TrimExcess();
             return;
+        }
 
         if (_freeHandle < 0)
         {
@@ -541,151 +536,179 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     // index, before it changes any element, priority or _count; and an index add or remove that throws leaves
     // the index's contents as they were (#720). So a hasher that throws cannot leave the two out of step (#718).
     //
-    // The comparer is called only by the Plan* methods, which write nothing: every sift is planned in full
-    // first and then carried out by Place, which calls neither. So a comparer that throws leaves the heap as
-    // it was too (#729). Each call plans before the index learns or forgets an element.
+    // The comparer is called only by Plan, which writes nothing: every sift is planned in full first and then
+    // carried out by Place, which calls neither. So a comparer that throws leaves the heap as it was too (#729).
+    // Each call plans before the index learns or forgets an element.
+    //
+    // All of this is user code, so it can modify this queue as well. A plan does not fit a queue that changed while
+    // it was made, and an index entry found before the change may lie outside the index's arrays by then. So each
+    // call reads _version before its first callback, and Plan gives up if the queue or the index has changed since,
+    // before the call uses either.
 
-    // The handle the next new element takes: the most recently freed one, else the next never-used one.
-    private int NextHandle() => _freeHandle < 0 ? _count : _freeHandle;
+    // Changes whenever the queue or its index does, given the queue's _version. The index counts separately because
+    // an enqueue the comparer refuses can have grown the index and changed nothing else.
+    private long Stamp(int version) => ((long)version << 32) | (uint)_index.Version;
 
-    // Files an element the index has just accepted under `handle` (NextHandle's answer) as a fresh leaf and
-    // moves it up to `target`, the slot PlanClimb chose for it. The caller has already grown the arrays if they
-    // were full.
-    private void Append(int handle, TElement element, TPriority priority, int target)
+    // Adds an element the index does not hold, given the vacant index entry it found for it and _version from before
+    // it looked. Finds the new leaf's resting slot first, so a comparer that throws changes nothing; then grows,
+    // before the index learns the element, so a failed allocation cannot leave it indexed but not queued.
+    private void Append(int entry, TElement element, TPriority priority, int version)
     {
-        if (handle == _freeHandle)
+        int slot = _count;
+        int target = Plan(slot, priority, slot, version);
+        if (slot == _elements.Length)
+            Grow();
+
+        // Take the most recently freed handle, else the next never-used one.
+        int handle = _freeHandle;
+        if (handle < 0)
+            handle = slot;
+        else
             _freeHandle = _positions[handle];
 
-        int slot = _count;
+        _index.InsertFound(entry, element, handle);
         _count = slot + 1;
-        Place(slot, new Placement(target, 0, 0), element, priority, handle);
+        Place(slot, target, element, priority, handle);
         _version++;
     }
 
-    // Changes the priority at a known slot and re-heapifies from there. Setting a priority is an observable
-    // mutation (even when the element does not move), so this always bumps _version to invalidate enumerators.
-    private void UpdateAt(int slot, TPriority priority)
+    // Changes the priority at a slot, found since `version` was read, and re-heapifies from there. Setting a priority
+    // is an observable mutation (even when the element does not move), so this always bumps _version to invalidate
+    // enumerators.
+    private void UpdateAt(int slot, TPriority priority, int version)
     {
-        Placement placement = PlanSift(slot, _count, priority);
-        Place(slot, placement, _elements[slot], priority, _handles[slot]);
+        int target = Plan(slot, priority, _count, version);
+        Place(slot, target, _elements[slot], priority, _handles[slot]);
         _version++;
     }
 
-    // Removes the root, the element Dequeue is returning: plan where the last element lands when it takes the
-    // root's place, then drop the root from the index (the only hasher call), then move. A comparer or a hasher
-    // that throws leaves the queue as it was.
+    // Removes the root, the element Dequeue is returning: find its index entry, plan where the last element lands
+    // when it takes the root's place, then drop the root from the index, then move. A comparer or a hasher that
+    // throws leaves the queue as it was. An element whose hash changed while it was queued has no entry to find; it
+    // is still the root, so it is dequeued all the same.
     private void RemoveRoot(TElement element)
     {
-        Placement placement = PlanRemoval(0);
-        _index.Remove(element);
-        RemoveAt(0, placement);
-        _version++;
+        int version = _version;
+        int handle = _handles[0];
+        bool indexed = _index.TryFind(element, out int entry, out _);
+        int target = PlanRemoval(0, version);
+        if (indexed)
+            _index.RemoveFound(entry);
+
+        RemoveAt(0, target, handle, version);
     }
 
-    // Plans the removal of the element at slot: where the last heap element, which takes its place, comes to
-    // rest. Calls only the comparer and changes nothing.
-    private Placement PlanRemoval(int slot)
+    // Removes the element with this handle, at slot, which the caller has just dropped from the index: frees the
+    // handle, moves the last heap element to `target`, the resting slot PlanRemoval chose for it, and drops the tail.
+    private void RemoveAt(int slot, int target, int handle, int version)
     {
-        int last = _count - 1;
-        return slot == last ? new Placement(slot, 0, 0) : PlanSift(slot, last, _priorities[last]);
-    }
+        // The index hashes the removed element's neighbours to close the gap it leaves. If that changed the queue, the
+        // plan no longer fits it, so make a new one from where the element is now.
+        if (version != _version)
+        {
+            slot = _positions[handle];
+            target = PlanRemoval(slot, _version);
+        }
 
-    // Removes the element occupying slot, which the caller has already dropped from the index, carrying out the
-    // plan PlanRemoval made for it: free its handle, move the last heap element into the gap along the planned
-    // path, and drop the tail. Calls neither the comparer nor the hasher. Caller bumps _version.
-    private void RemoveAt(int slot, Placement placement)
-    {
-        int handle = _handles[slot];
         _positions[handle] = _freeHandle;
         _freeHandle = handle;
 
         int last = --_count;
         if (slot != last)
-            Place(slot, placement, _elements[last], _priorities[last], _handles[last]);
+            Place(slot, target, _elements[last], _priorities[last], _handles[last]);
 
         ClearSlot(last);
+        _version++;
     }
 
-    // Where an entry comes to rest after a sift that starts at slot: up to Target, or, when it does not climb,
-    // down Depth levels taking the right child at level i when bit i of Path is set. A heap holds fewer than
-    // 2^31 entries, so it is at most 31 levels deep and the path fits in 32 bits.
-    private readonly struct Placement(int target, int depth, uint path)
+    // Where the last heap entry comes to rest once it takes the place of the one being removed at slot, or slot
+    // itself if that is the last one. Calls only the comparer and changes nothing.
+    private int PlanRemoval(int slot, int version)
     {
-        public readonly int Target = target;
-        public readonly int Depth = depth;
-        public readonly uint Path = path;
-    }
+        int last = _count - 1;
+        if (slot != last)
+            return Plan(slot, _priorities[last], last, version);
 
-    // Plans the sift of `priority` from slot in a heap of `count` entries, slot's own entry aside: up while it
-    // orders before its parent, otherwise down while a child orders before it. Calls only the comparer, with
-    // the same arguments in the same order the old in-place sift did, and writes nothing; so a comparer that
-    // throws leaves the heap as it was.
-    private Placement PlanSift(int slot, int count, TPriority priority)
-    {
-        int target = PlanClimb(slot, priority);
-        if (target != slot)
-            return new Placement(target, 0, 0);
-
-        int depth = 0;
-        uint path = 0;
-        while (true)
-        {
-            int left = (slot << 1) + 1;
-            if (left >= count)
-                break;
-
-            int child = left;
-            int right = left + 1;
-            if (right < count && Less(right, left))
-                child = right;
-
-            if (_comparer.Compare(_priorities[child], priority) >= 0)
-                break;
-
-            path |= (uint)(child - left) << depth;
-            depth++;
-            slot = child;
-        }
-
-        return new Placement(target, depth, path);
-    }
-
-    // The slot an entry with `priority` placed at slot climbs to: the highest ancestor position it orders
-    // before, or slot itself. Calls only the comparer.
-    private int PlanClimb(int slot, TPriority priority)
-    {
-        while (slot > 0)
-        {
-            int parent = Parent(slot);
-            if (_comparer.Compare(priority, _priorities[parent]) >= 0)
-                break;
-
-            slot = parent;
-        }
+        if (version != _version)
+            ThrowModified();
 
         return slot;
     }
 
-    // Carries out a plan: shifts each entry on the path from slot to the resting place one step toward slot,
-    // then writes the given entry at the resting place. Overwrites slot's entry; calls nothing outside the
-    // queue, so it cannot fail part-way.
-    private void Place(int slot, Placement placement, TElement element, TPriority priority, int handle)
+    // Where an entry with this priority comes to rest when it is put at slot in a heap of `count` entries: up while it
+    // orders before its parent, otherwise down while a child orders before it. Calls only the comparer and changes
+    // nothing. Throws if the queue or its index has changed since the caller read `version`, before its first callback;
+    // the index may have grown during the lookup, so its own version counts from here. Reads the array it started
+    // with, so it stays in bounds even if the comparer makes the queue replace it.
+    private int Plan(int slot, TPriority priority, int count, int version)
     {
-        int target = placement.Target;
+        long stamp = Stamp(version);
+        TPriority[] priorities = _priorities;
+        int target = slot;
+        while (target > 0)
+        {
+            int parent = Parent(target);
+            if (_comparer.Compare(priority, priorities[parent]) >= 0)
+                break;
+
+            target = parent;
+        }
+
+        if (target == slot)
+        {
+            while (true)
+            {
+                int left = (target << 1) + 1;
+                if (left >= count)
+                    break;
+
+                int right = left + 1;
+                int child = right < count && _comparer.Compare(priorities[right], priorities[left]) < 0 ? right : left;
+                if (_comparer.Compare(priorities[child], priority) >= 0)
+                    break;
+
+                target = child;
+            }
+        }
+
+        if (stamp != Stamp(_version))
+            ThrowModified();
+
+        return target;
+    }
+
+    // Carries out a plan for the entry at slot, whose storage it overwrites: writes the given entry at target,
+    // an ancestor or a descendant of slot, and moves each entry on the way one level towards slot. Calls nothing
+    // outside the queue, so it cannot fail part-way.
+    private void Place(int slot, int target, TElement element, TPriority priority, int handle)
+    {
+        // Upwards: each ancestor passed moves down into the gap.
         while (slot > target)
         {
             int parent = Parent(slot);
-            MoveInto(slot, parent);
+            _elements[slot] = _elements[parent];
+            _priorities[slot] = _priorities[parent];
+            int moved = _handles[parent];
+            _handles[slot] = moved;
+            _positions[moved] = slot;
             slot = parent;
         }
 
-        uint path = placement.Path;
-        for (int level = placement.Depth; level > 0; level--)
+        // Downwards, from the far end: the entry takes target's place, the one it displaces takes its parent's,
+        // and so on up to slot.
+        while (target > slot)
         {
-            int child = (slot << 1) + 1 + (int)(path & 1);
-            MoveInto(slot, child);
-            slot = child;
-            path >>= 1;
+            TElement displacedElement = _elements[target];
+            TPriority displacedPriority = _priorities[target];
+            int displacedHandle = _handles[target];
+            _elements[target] = element;
+            _priorities[target] = priority;
+            _handles[target] = handle;
+            _positions[handle] = target;
+            element = displacedElement;
+            priority = displacedPriority;
+            handle = displacedHandle;
+            target = Parent(target);
         }
 
         _elements[slot] = element;
@@ -694,20 +717,11 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         _positions[handle] = slot;
     }
 
+    [DoesNotReturn]
+    private static void ThrowModified() => throw new InvalidOperationException(
+        "The priority queue was modified by its own comparer or hasher, or by an element's Equals.");
+
     private static int Parent(int slot) => (slot - 1) >> 1;
-
-    // True when the priority at slot a orders before the priority at slot b under the comparer.
-    private bool Less(int a, int b) => _comparer.Compare(_priorities[a], _priorities[b]) < 0;
-
-    // Copies the element at slot `from` into slot `to` and repoints its handle. Does not touch `from`.
-    private void MoveInto(int to, int from)
-    {
-        _elements[to] = _elements[from];
-        _priorities[to] = _priorities[from];
-        int handle = _handles[from];
-        _handles[to] = handle;
-        _positions[handle] = to;
-    }
 
     // Clears reference-bearing storage in a slot so a removed element/priority is not pinned by the array.
     private void ClearSlot(int slot)
@@ -727,10 +741,8 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
         int newCapacity = current == 0 ? DefaultCapacity : current * 2;
         newCapacity = ClampGrowth(newCapacity, current);
 
-        // The enqueue that grows the queue can still be refused after this, by a hasher that throws inside the
-        // index's add, so the reallocation bumps _version itself rather than leaving it to the enqueue.
+        // Nothing can refuse the enqueue any more, so the version bump is left to it.
         Resize(newCapacity);
-        _version++;
     }
 
     // The growth ceiling, split out because neither arm is reachable from the public API. Grow() runs only

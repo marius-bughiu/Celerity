@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 using Celerity.Collections;
 using Celerity.Hashing;
 
@@ -6,7 +7,8 @@ namespace Celerity.Tests.Collections;
 
 /// <summary>
 /// A priority comparer that throws partway through a call must leave an
-/// <see cref="IndexedPriorityQueue{TElement, TPriority, THasher}"/> exactly as it was (#729).
+/// <see cref="IndexedPriorityQueue{TElement, TPriority, THasher}"/> exactly as it was (#729), and one that modifies
+/// the queue must make the call throw and leave only the comparer's own change behind.
 ///
 /// <para>
 /// The queue used to commit first and sift after: <c>Enqueue</c> appended the element, and <c>Dequeue</c> /
@@ -180,7 +182,8 @@ public class IndexedPriorityQueueThrowingComparerTests
                     if (threw)
                     {
                         string name = what[..what.IndexOf('(')];
-                        failuresBy[name] = failuresBy.GetValueOrDefault(name) + 1;
+                        if (n > 1)
+                            failuresBy[name] = failuresBy.GetValueOrDefault(name) + 1;
 
                         string context = $"step {step}: {what} threw on comparer call {n}";
                         AssertSameAsTwin(queue, twin, context);
@@ -210,9 +213,9 @@ public class IndexedPriorityQueueThrowingComparerTests
             }
         }
 
-        // Every comparing call failed part-way many times over, not only on its first comparison.
+        // Every comparing call failed after its first comparison many times over.
         foreach (string name in new[] { "Enqueue", "TryEnqueue", "EnqueueOrUpdate", "Update", "TryUpdate", "Remove", "Dequeue", "TryDequeue" })
-            Assert.True(failuresBy.GetValueOrDefault(name) >= 50, $"{name} threw only {failuresBy.GetValueOrDefault(name)} times");
+            Assert.True(failuresBy.GetValueOrDefault(name) >= 20, $"{name} threw only {failuresBy.GetValueOrDefault(name)} times");
 
         var drained = new List<KeyValuePair<int, int>>();
         while (queue.TryDequeue(out int element, out int priority))
@@ -279,7 +282,7 @@ public class IndexedPriorityQueueThrowingComparerTests
     [Fact]
     public void Remove_ComparerThrows_KeepsTheElementIndexed()
     {
-        // Removing b moves d into b's slot and compares it with a; the throw must put b back in the index.
+        // Removing b moves d into b's slot and compares it with a; a throw there must leave b in the index.
         var (queue, comparer) = IssueQueue();
         comparer.Arm(1);
         Assert.Throws<ArmedComparerException>(() => queue.Remove("b"));
@@ -350,5 +353,354 @@ public class IndexedPriorityQueueThrowingComparerTests
         Assert.Equal(capacity, queue.Capacity);
         Assert.False(queue.Contains(100));
         Assert.True(live.MoveNext());
+    }
+
+    // Orders ints ascending; when armed, runs an action during its Nth call from then on.
+    private sealed class MeddlingComparer : IComparer<int>
+    {
+        private int _remaining;
+        private Action? _action;
+
+        public void Arm(int n, Action action) => (_remaining, _action) = (n, action);
+
+        // Returns whether the action ran.
+        public bool Disarm()
+        {
+            bool ran = _remaining == 0;
+            _remaining = 0;
+            return ran;
+        }
+
+        public int Compare(int x, int y)
+        {
+            if (_remaining > 0 && --_remaining == 0)
+                _action!();
+
+            return x.CompareTo(y);
+        }
+    }
+
+    private static Action<IndexedPriorityQueue<int, int, Int32WangHasher>> PickComparingCall(Random random, out string what)
+    {
+        int key = random.Next(KeySpan);
+        int priority = random.Next(60);
+        switch (random.Next(5))
+        {
+            case 0:
+                what = $"TryEnqueue({key}, {priority})";
+                return q => q.TryEnqueue(key, priority);
+            case 1:
+                what = $"EnqueueOrUpdate({key}, {priority})";
+                return q => q.EnqueueOrUpdate(key, priority);
+            case 2:
+                what = $"TryUpdate({key}, {priority})";
+                return q => q.TryUpdate(key, priority);
+            case 3:
+                what = $"Remove({key})";
+                return q => q.Remove(key);
+            default:
+                what = "TryDequeue()";
+                return q => q.TryDequeue(out _, out _);
+        }
+    }
+
+    private static Action<IndexedPriorityQueue<int, int, Int32WangHasher>> PickMeddling(Random random, out string what)
+    {
+        int key = random.Next(KeySpan);
+        int priority = random.Next(60);
+        int extra = random.Next(1, 100);
+        switch (random.Next(10))
+        {
+            case 0:
+                what = $"TryEnqueue({key}, {priority})";
+                return q => q.TryEnqueue(key, priority);
+            case 1:
+                what = $"TryUpdate({key}, {priority})";
+                return q => q.TryUpdate(key, priority);
+            case 2:
+                what = $"Remove({key})";
+                return q => q.Remove(key);
+            case 3:
+                what = "TryDequeue()";
+                return q => q.TryDequeue(out _, out _);
+            case 4:
+                what = "TrimExcess()";
+                return q => q.TrimExcess();
+            case 5:
+                what = $"EnsureCapacity(+{extra})";
+                return q => q.EnsureCapacity(q.Capacity + extra);
+            case 6:
+                what = "Clear()";
+                return q => q.Clear();
+            case 7:
+                what = "Clear() and TrimExcess()";
+                return q =>
+                {
+                    q.Clear();
+                    q.TrimExcess();
+                };
+            default:
+                what = "a read";
+                return q =>
+                {
+                    q.TryPeek(out _, out _);
+                    q.TryGetPriority(key, out _);
+                    Assert.Equal(q.Count, q.Count());
+                };
+        }
+    }
+
+    [Fact]
+    public void ComparerThatModifiesTheQueue_MakesTheCallThrow_AndLeavesOnlyItsOwnChange()
+    {
+        // An index entry found before the comparer ran may lie outside the index's arrays once the comparer has
+        // trimmed the queue, so using it would write into other memory.
+        var comparer = new MeddlingComparer();
+        var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>(comparer);
+        var twin = new IndexedPriorityQueue<int, int, Int32WangHasher>();
+        var random = new Random(737);
+        int refused = 0, unaffected = 0;
+
+        for (int step = 0; step < 20_000; step++)
+        {
+            // Clearing keeps the queue small, so refill it now and then.
+            if (queue.Count < 3)
+            {
+                for (int key = 0; key < KeySpan; key += 2)
+                {
+                    int priority = random.Next(60);
+                    queue.EnqueueOrUpdate(key, priority);
+                    twin.EnqueueOrUpdate(key, priority);
+                }
+            }
+
+            Action<IndexedPriorityQueue<int, int, Int32WangHasher>> act = PickComparingCall(random, out string what);
+            Action<IndexedPriorityQueue<int, int, Int32WangHasher>> meddle = PickMeddling(random, out string meddling);
+            int at = random.Next(1, 6);
+            string context = $"step {step}: {what}, whose comparer call {at} did {meddling}";
+
+            comparer.Arm(at, () => meddle(queue));
+            bool threw = false;
+            try
+            {
+                act(queue);
+            }
+            catch (InvalidOperationException)
+            {
+                threw = true;
+            }
+
+            bool changed = false;
+            if (comparer.Disarm())
+            {
+                IndexedPriorityQueue<int, int, Int32WangHasher>.Enumerator live = twin.GetEnumerator();
+                meddle(twin);
+                try
+                {
+                    live.MoveNext();
+                }
+                catch (InvalidOperationException)
+                {
+                    changed = true;
+                }
+            }
+
+            Assert.True(threw == changed, $"{context}: {(threw ? "threw" : "completed")}");
+            if (threw)
+            {
+                refused++;
+            }
+            else
+            {
+                act(twin);
+                unaffected++;
+            }
+
+            AssertSameAsTwin(queue, twin, context);
+        }
+
+        Assert.True(refused > 2000 && unaffected > 2000, $"{refused} calls refused, {unaffected} unaffected");
+    }
+
+    [Fact]
+    public void ComparerWhoseOwnEnqueueFails_CannotMisplaceTheElementInTheIndex()
+    {
+        // The comparer enqueues an element and swallows the failure. That changes nothing in the queue, but it can
+        // have grown the index first, which moves the entry the outer call is about to use. The removed element is not
+        // 0, which the index keeps apart from its table.
+        int refused = 0;
+        for (int count = 3; count < 40; count++)
+        {
+            foreach (bool remove in new[] { false, true })
+            {
+                var comparer = new MeddlingComparer();
+                var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>(64, comparer);
+                var twin = new IndexedPriorityQueue<int, int, Int32WangHasher>();
+                for (int i = 0; i < count; i++)
+                {
+                    queue.Enqueue(i, i);
+                    twin.Enqueue(i, i);
+                }
+
+                // Trimmed, the index has the smallest table these elements fit, which some counts fill exactly.
+                queue.TrimExcess();
+                Action<IndexedPriorityQueue<int, int, Int32WangHasher>> act =
+                    remove ? q => Assert.True(q.Remove(1)) : q => Assert.True(q.TryEnqueue(100, -1));
+                comparer.Arm(1, () =>
+                {
+                    comparer.Arm(1, () => throw new ArmedComparerException());
+                    Assert.Throws<ArmedComparerException>(() => queue.TryEnqueue(200, -1));
+                });
+
+                try
+                {
+                    act(queue);
+                    act(twin);
+                }
+                catch (InvalidOperationException)
+                {
+                    refused++;
+                }
+
+                Assert.True(comparer.Disarm());
+                Assert.False(queue.Contains(200));
+                Assert.Equal(twin.Count, queue.Count);
+                foreach (KeyValuePair<int, int> entry in twin)
+                    Assert.Equal(entry.Value, queue.GetPriority(entry.Key));
+                while (twin.TryDequeue(out int element, out _))
+                    Assert.Equal(element, queue.Dequeue());
+            }
+        }
+
+        Assert.True(refused > 0);
+    }
+
+    [Fact]
+    public void ComparerWhoseOwnRemoveFails_CannotMisplaceTheElementInTheIndex()
+    {
+        // The comparer removes an element and swallows the hasher's failure to finish it. The element is still queued,
+        // but the index has moved entries by then, so the one the outer Remove found may belong to another element.
+        int refused = 0;
+        for (int seed = 0; seed < 300; seed++)
+        {
+            var random = new Random(seed);
+            var comparer = new MeddlingComparer();
+            var queue = new IndexedPriorityQueue<int, int, ArmableIntHasher>(comparer);
+            var twin = new IndexedPriorityQueue<int, int, ArmableIntHasher>();
+            int count = random.Next(8, 30);
+            for (int i = 1; i <= count; i++)
+            {
+                int priority = random.Next(50);
+                queue.Enqueue(i, priority);
+                twin.Enqueue(i, priority);
+            }
+
+            int element = random.Next(1, count + 1);
+            int other = 1 + (element + random.Next(count - 1)) % count;
+            int at = random.Next(2, 6);
+            bool failed = false;
+            comparer.Arm(1, () =>
+            {
+                HasherCountdown.Arm(at);
+                try
+                {
+                    queue.Remove(other);
+                }
+                catch (ArmedHasherException)
+                {
+                    failed = true;
+                }
+                finally
+                {
+                    HasherCountdown.Disarm();
+                }
+            });
+
+            bool removed = false;
+            try
+            {
+                removed = queue.Remove(element);
+            }
+            catch (InvalidOperationException)
+            {
+                refused++;
+            }
+
+            comparer.Disarm();
+            if (!failed)
+                continue;
+
+            if (removed)
+                Assert.True(twin.Remove(element));
+
+            Assert.Equal(!removed, queue.Contains(element));
+            Assert.Equal(twin.Count, queue.Count);
+            foreach (KeyValuePair<int, int> entry in twin)
+                Assert.Equal(entry.Value, queue.GetPriority(entry.Key));
+        }
+
+        Assert.True(refused > 100, $"only {refused} calls were refused");
+    }
+
+    [Fact]
+    public void TrimExcess_ReleasesTheIndexGrowthOfARefusedEnqueue()
+    {
+        // 48 elements fill a 64-slot index. Enqueueing another grows it before the comparer refuses, and the queue's own
+        // arrays are full, so the trim has nothing else to release.
+        var comparer = new ArmableComparer();
+        var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>(48, comparer);
+        for (int i = 1; i <= 48; i++)
+            queue.Enqueue(i, i);
+        int before = IndexSlots(queue);
+
+        comparer.Arm(1);
+        Assert.Throws<ArmedComparerException>(() => queue.Enqueue(49, 0));
+        Assert.Equal(2 * before, IndexSlots(queue));
+
+        queue.TrimExcess();
+        Assert.Equal(before, IndexSlots(queue));
+        Assert.Equal(48, queue.Capacity);
+        for (int i = 1; i <= 48; i++)
+            Assert.Equal(i, queue.Dequeue());
+
+        static int IndexSlots(IndexedPriorityQueue<int, int, Int32WangHasher> queue)
+        {
+            const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Instance;
+            object index = queue.GetType().GetField("_index", Hidden)!.GetValue(queue)!;
+            return ((Array)index.GetType().GetField("_keys", Hidden)!.GetValue(index)!).Length;
+        }
+    }
+
+    private sealed class CountingComparer : IComparer<int>
+    {
+        public int Calls { get; private set; }
+
+        public int Compare(int x, int y)
+        {
+            Calls++;
+            return x.CompareTo(y);
+        }
+    }
+
+    [Fact]
+    public void EveryMutation_StopsAtTheFirstLevel_WhenEveryPriorityIsEqual()
+    {
+        // Dijkstra seeds every vertex at the same priority, so an entry must not travel past its equals: neither to the
+        // top when it is added or updated, nor to the bottom when it fills the gap that a removal leaves.
+        var comparer = new CountingComparer();
+        var queue = new IndexedPriorityQueue<int, int, Int32WangHasher>(1000, comparer);
+        for (int i = 0; i < 1000; i++)
+            queue.Enqueue(i, int.MaxValue);
+        Assert.Equal(999, comparer.Calls);
+
+        // Element 999 is a leaf, so an update only looks up.
+        int before = comparer.Calls;
+        queue.Update(999, int.MaxValue);
+        Assert.Equal(1, comparer.Calls - before);
+
+        before = comparer.Calls;
+        for (int i = 0; i < 500; i++)
+            queue.Dequeue();
+        Assert.Equal(1000, comparer.Calls - before);
     }
 }

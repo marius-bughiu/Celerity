@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Celerity.Hashing;
@@ -969,26 +970,43 @@ public class CelerityDictionary<TKey, TValue, THasher>
         }
     }
 
+    // Changes whenever an entry is added, removed or moved. A slot from TryFindForInsertion or TryFind is good only while
+    // it stays the same: InsertFound and RemoveFound use the slot unchecked, so a caller that runs user code in between
+    // must compare it.
+    internal int Version => _version;
+
     // For a caller that must make sure a key is absent, then do work that can fail, and only then add it
-    // (IndexedPriorityQueue.TryEnqueue, #729): finds where TryAdd would put the key, growing the table first if
-    // TryAdd would, but adds nothing. Returns false if the key is present. index is the vacant slot, or -1 for
-    // the out-of-band default key. Pass it to InsertFound with no mutation in between.
-    internal bool TryFindForInsertion(TKey key, out int index)
+    // (IndexedPriorityQueue's enqueues, #729): finds where TryAdd would put the key, growing the table first if
+    // TryAdd would, but adds nothing. index is the slot to pass to InsertFound, or -1 for the out-of-band default
+    // key. Returns false if the key is present, with its value.
+    internal bool TryFindForInsertion(TKey key, out int index, out TValue? value)
     {
         if (IsDefaultKey(key))
         {
             index = -1;
+            value = _defaultKeyValue;
             return !_hasDefaultKey;
         }
 
+        int version = _version;
         index = ProbeForInsert(key, out bool wasEmpty);
-        if (!wasEmpty)
-            return false;
+        if (version != _version)
+            ThrowModifiedDuringLookup();
 
+        if (!wasEmpty)
+        {
+            value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
+            return false;
+        }
+
+        value = default;
         if (_count >= _threshold)
         {
+            // The rest of the add bumps the version again, but it may never come, and the slots found before this
+            // resize are void either way.
             int hash = _hasher.Hash(key);
             Resize();
+            _version++;
             index = VacantSlot(hash);
         }
 
@@ -1013,10 +1031,10 @@ public class CelerityDictionary<TKey, TValue, THasher>
         _version++;
     }
 
-    // For a caller that must find a key, then do work that can fail, and only then remove it
-    // (IndexedPriorityQueue.Remove, #729): finds the key as Remove would, changing nothing. index is the key's
-    // slot, or -1 for the out-of-band default key. Pass it to RemoveFound with no mutation in between.
-    internal bool TryFindForRemoval(TKey key, out int index, out TValue? value)
+    // For a caller that must find a key, then do work that can fail, and only then change its entry
+    // (IndexedPriorityQueue's updates and removals, #729): finds the key as Remove would, changing nothing. index is the
+    // slot to pass to RemoveFound, or -1 for the out-of-band default key.
+    internal bool TryFind(TKey key, out int index, out TValue? value)
     {
         if (IsDefaultKey(key))
         {
@@ -1025,7 +1043,11 @@ public class CelerityDictionary<TKey, TValue, THasher>
             return _hasDefaultKey;
         }
 
+        int version = _version;
         index = ProbeForKey(key);
+        if (version != _version)
+            ThrowModifiedDuringLookup();
+
         if (index < 0)
         {
             value = default;
@@ -1036,7 +1058,13 @@ public class CelerityDictionary<TKey, TValue, THasher>
         return true;
     }
 
-    // Removes the entry TryFindForRemoval just found, exactly as Remove would have.
+    // The hasher or a key's Equals changed the table while one of the two lookups above was probing it, so the slot
+    // it found may not even lie inside the table any more.
+    [DoesNotReturn]
+    private static void ThrowModifiedDuringLookup() =>
+        throw new InvalidOperationException("The collection was modified by its own hasher, or by a key's Equals.");
+
+    // Removes the entry TryFind just found, exactly as Remove would have.
     internal void RemoveFound(int index)
     {
         if (index < 0)
@@ -1048,6 +1076,7 @@ public class CelerityDictionary<TKey, TValue, THasher>
             return;
         }
 
+        // Bumped before the shift, as in Remove: a hasher that throws part-way has moved entries by then.
         _version++;
         BackwardShiftRemove(index);
         _count--;
