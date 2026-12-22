@@ -35,6 +35,31 @@ public class SegmentTreeThrowingMonoidTests
     }
 
     [Fact]
+    public void IndexerSet_ShouldLeaveTheTreeUnchanged_WhenACallersFoldOverAPrimitiveOverflows()
+    {
+        // The library's own monoids cannot throw over a primitive, so their updates are not undone. This one can.
+        var tree = new SegmentTree<long, CheckedSum>(new[] { 1L, 2L, 3L, long.MaxValue - 10L });
+
+        Assert.Throws<OverflowException>(() => tree[0] = 100L);
+
+        Assert.Equal(new[] { 1L, 2L, 3L, long.MaxValue - 10L }, tree);
+        Assert.Equal(3L, tree.Query(0, 2));
+        Assert.Equal(long.MaxValue - 4L, tree.Aggregate);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void ATreeWithoutAncestors_ShouldWorkWithAMonoidThatMayThrow(int length)
+    {
+        var tree = CreateTree(length, new CallbackState());
+        if (length > 0)
+            tree[0] = "X";
+
+        Assert.Equal(length > 0 ? "X" : "", tree.Aggregate);
+    }
+
+    [Fact]
     public void FailedUpdate_ShouldKeepEnumeratorsValid()
     {
         var callbacks = new CallbackState();
@@ -70,9 +95,20 @@ public class SegmentTreeThrowingMonoidTests
             tree[2] = "X";
         }
 
-        FieldInfo? field = tree.GetType().GetField("_undo", BindingFlags.NonPublic | BindingFlags.Instance);
-        Assert.NotNull(field);
-        Assert.All(Assert.IsType<string?[]>(field.GetValue(tree)), Assert.Null);
+        string?[] undo = Cells(tree, "_undo");
+        Assert.NotEmpty(undo);
+        Assert.All(undo, Assert.Null);
+    }
+
+    [Fact]
+    public void Update_ShouldNotRetainOverwrittenReferences_InsideAStruct()
+    {
+        var tree = new SegmentTree<(string? Name, int Rank), BestRanked>([("a", 1), ("b", 2), ("c", 3), ("d", 4)]);
+        tree[2] = ("X", 9);
+
+        (string? Name, int Rank)[] undo = Cells(tree, "_undo");
+        Assert.NotEmpty(undo);
+        Assert.All(undo, cell => Assert.Equal(default, cell));
     }
 
     private static void AssertEveryFailureIsUndone(
@@ -107,9 +143,12 @@ public class SegmentTreeThrowingMonoidTests
         }
     }
 
-    // Checks every element and every range, so no node on the refolded path can be stale unseen.
+    // Checks every element, every range and every node. Some nodes only show in the last check: when the length is not
+    // a power of two, they span a wrapped range that no query reads, but later updates still combine through them.
     private static void AssertMatches(string[] values, SegmentTree<string, ThrowingConcatMonoid> tree)
     {
+        var rebuilt = new SegmentTree<string, ThrowingConcatMonoid>(values, new ThrowingConcatMonoid(new CallbackState()));
+        Assert.Equal(Cells(rebuilt, "_tree"), Cells(tree, "_tree"));
         Assert.Equal(values, tree);
         Assert.Equal(string.Concat(values), tree.Aggregate);
         for (int start = 0; start <= values.Length; start++)
@@ -117,6 +156,13 @@ public class SegmentTreeThrowingMonoidTests
             for (int end = start; end <= values.Length; end++)
                 Assert.Equal(string.Concat(values[start..end]), tree.Query(start, end));
         }
+    }
+
+    private static T[] Cells<T, TMonoid>(SegmentTree<T, TMonoid> tree, string name) where TMonoid : struct, IMonoid<T>
+    {
+        FieldInfo? field = tree.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.NotNull(field);
+        return Assert.IsType<T[]>(field.GetValue(tree));
     }
 
     private static string[] Values(int length) =>
@@ -131,7 +177,7 @@ public class SegmentTreeThrowingMonoidTests
 
         public int Calls { get; private set; }
 
-        /// <summary>Restarts the count and fails the given call; 0 never fails.</summary>
+        /// <summary>Restarts the count and fails the given call and every later one; 0 never fails.</summary>
         public void Arm(int failAt)
         {
             Calls = 0;
@@ -140,7 +186,8 @@ public class SegmentTreeThrowingMonoidTests
 
         public void OnCall()
         {
-            if (++Calls == _failAt)
+            // Every later call fails too, so that undoing a failed update by refolding it would be noticed.
+            if (++Calls >= _failAt && _failAt != 0)
                 throw new InjectedException();
         }
     }
@@ -156,5 +203,20 @@ public class SegmentTreeThrowingMonoidTests
             callbacks.OnCall();
             return left + right;
         }
+    }
+
+    private readonly struct CheckedSum : IMonoid<long>
+    {
+        public long Identity => 0;
+
+        public long Combine(long left, long right) => checked(left + right);
+    }
+
+    private readonly struct BestRanked : IMonoid<(string? Name, int Rank)>
+    {
+        public (string? Name, int Rank) Identity => (null, int.MinValue);
+
+        public (string? Name, int Rank) Combine((string? Name, int Rank) left, (string? Name, int Rank) right) =>
+            left.Rank >= right.Rank ? left : right;
     }
 }

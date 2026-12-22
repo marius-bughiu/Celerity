@@ -21,7 +21,7 @@ namespace Celerity.Collections;
 /// <c>O(1)</c> and is the right tool.
 /// </para>
 /// </remarks>
-public readonly struct SumMonoid<T> : IMonoid<T>
+public readonly struct SumMonoid<T> : IMonoid<T>, IOperatorMonoid
     where T : struct, INumberBase<T>
 {
     /// <summary>Gets the additive identity, <c>zero</c>.</summary>

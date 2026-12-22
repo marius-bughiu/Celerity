@@ -10223,7 +10223,7 @@ That example is written over `uint` deliberately. A signed gcd has to normalize 
 
 ### How it works
 
-The logical element at index `i` lives at `tree[n + i]`, and every internal node `k` in `[1, n)` holds `Combine(tree[2k], tree[2k + 1])` — exactly `2n` cells, with index `0` unused. (A separate buffer of at most 31 cells holds the values an update overwrites, so a throwing monoid can be undone.) A point update writes the leaf and refolds each ancestor from its two children. A range query walks outward from both ends, taking each node that is fully inside the range and halving the bounds one level per step.
+The logical element at index `i` lives at `tree[n + i]`, and every internal node `k` in `[1, n)` holds `Combine(tree[2k], tree[2k + 1])` — exactly `2n` cells, with index `0` unused. (Unless the fold is one of the five shipped monoids over a primitive type, which cannot throw, a separate buffer of at most 31 cells holds the values an update overwrites, so that a throwing monoid can be undone.) A point update writes the leaf and refolds each ancestor from its two children. A range query walks outward from both ends, taking each node that is fully inside the range and halving the bounds one level per step.
 
 The usual segment-tree layout pads the leaf count up to a power of two and pays up to `4n` cells. This one does not, and the reason it can get away with `2n` is worth stating: at a length that is not a power of two the leaves sit in a rotated order, so an internal node can span a wrapped, non-contiguous range — but a query that keeps its two directions in separate accumulators never combines such a node into the wrong side. One visible consequence is that `tree[1]` is the whole-sequence fold *only* at power-of-two lengths, which is why `Aggregate` is a query rather than a root read. The claim is pinned by an exhaustive differential sweep over every length and every range under a non-commutative fold, which is the only kind that can observe a violation.
 
@@ -10262,7 +10262,7 @@ It implements `IReadOnlyList<T>`, not merely `IReadOnlyCollection<T>` as `Fenwic
 
 Index and range arguments are bounds-checked (`ArgumentOutOfRangeException`): `index` must be in `[0, Count)`, and a range must satisfy `0 ≤ start ≤ endExclusive ≤ Count`. Reads never mutate, so they never invalidate an enumerator. **Every** mutation bumps the version: unlike `FenwickTree<T>`, an assignment that stores the value already there is not detected as a no-op, because `IMonoid<T>` carries no equality obligation and the tree will not impose one. Not thread-safe.
 
-If the monoid throws during an update, the exception propagates unchanged and the tree is left as it was: the element and every aggregate keep their old values, and live enumerators stay valid. That differs from [`LazySegmentTree`](#lazysegmenttreet-tupdate-tmonoid-taction), where a failed callback faults the tree until `Clear`.
+If the monoid throws during an update, the exception propagates unchanged and the tree is left as it was: the element and every aggregate keep their old values, and live enumerators stay valid. The monoid must not modify the tree it is folding. That differs from [`LazySegmentTree`](#lazysegmenttreet-tupdate-tmonoid-taction), where a failed callback faults the tree until `Clear`.
 
 ### Choosing it
 
