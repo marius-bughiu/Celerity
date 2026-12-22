@@ -717,10 +717,9 @@ public sealed class TimerWheel<TValue> : IReadOnlyCollection<ScheduledTimer<TVal
 
     // The growth ceiling, split out because neither arm is reachable from the public API. Grow() has exactly
     // one caller — AllocateSlot(), and only when the free list is empty and every slot is pending — so the
-    // clamp needs 2^30 simultaneously pending timers. Each is a 24-byte record, which puts _entries past the
-    // 2 GiB single-object array limit long before the count gets there, at any available memory.
-    [ExcludeFromCodeCoverage(Justification = "Unreachable: needs 2^30 pending timers of 24 bytes each, which " +
-        "exceeds the 2 GiB single-object array limit regardless of available memory.")]
+    // clamp needs 2^30 simultaneously pending timers. Each is a 24-byte record, so _entries alone would take 24 GiB.
+    [ExcludeFromCodeCoverage(Justification = "Needs 2^30 pending timers of 24 bytes each: 24 GiB in the entry " +
+        "array alone.")]
     private static int ClampGrowth(int capacity, int current)
     {
         if ((uint)capacity > (uint)Array.MaxLength)

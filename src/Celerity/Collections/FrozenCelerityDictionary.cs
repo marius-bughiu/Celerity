@@ -350,13 +350,12 @@ public class FrozenCelerityDictionary<TValue, THasher>
     /// </summary>
     public ValueCollection Values => new ValueCollection(this);
 
-    // The key-count ceiling. Unreachable from any caller: `n` counts the keys already materialized into a
-    // List<string>, so reaching 2^30 needs an 8.6 GB backing string[] — past the 2 GiB single-object array
-    // limit — before this check is even read. A source that merely *reports* a huge ICollection.Count cannot
-    // reach it either; that count is used only as the list's initial capacity hint. Kept because it documents
-    // and enforces the invariant the fallback table's sizing depends on.
-    [ExcludeFromCodeCoverage(Justification = "Unreachable: 2^30 materialized keys exceed the 2 GiB " +
-        "single-object array limit, so the guard cannot be reached regardless of available memory.")]
+    // The key-count ceiling. Out of a test's reach: `n` counts the keys already materialized into a List<string>,
+    // so reaching 2^30 needs an 8.6 GB backing string[] before this check is even read. A source that merely
+    // *reports* a huge ICollection.Count cannot reach it either; that count is used only as the list's initial
+    // capacity hint. Kept because it documents and enforces the invariant the fallback table's sizing depends on.
+    [ExcludeFromCodeCoverage(Justification = "Needs 2^30 materialized keys: an 8.6 GB string[] before this " +
+        "check is read.")]
     private static void ThrowIfKeyCountExceedsCeiling(int n, string paramName)
     {
         if (n >= FastUtils.MaxPowerOfTwoCapacity)
