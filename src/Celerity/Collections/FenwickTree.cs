@@ -2,6 +2,7 @@ using System.Collections;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 
 namespace Celerity.Collections;
 
@@ -102,12 +103,13 @@ public sealed class FenwickTree<T> : IReadOnlyCollection<T>
 
     // Whether T's addition can throw, so a point update has to find out before it writes (see AddCore). False for the
     // built-in types that wrap (the integers) or round to ±∞ (binary floating point); true for decimal, BigInteger and
-    // every type not named here, the safe default for a user INumber<T>. A property over type tests, not a static
-    // readonly field, because the JIT and the Native AOT compiler both fold the tests and only the JIT folds the field.
+    // every type not named here, the safe default for a user INumber<T>. Vector128 supports exactly the built-in
+    // integers, float and double. Every runtime folds these tests to a constant. Native AOT would not fold a static
+    // readonly field, and Mono (Blazor WebAssembly) would call typeof(T).IsPrimitive on every update.
     private static bool AdditionMayThrow
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => !(typeof(T).IsPrimitive ||
+        get => !(Vector128<T>.IsSupported || typeof(T) == typeof(char) ||
             typeof(T) == typeof(Int128) || typeof(T) == typeof(UInt128) ||
             typeof(T) == typeof(Half) || typeof(T) == typeof(NFloat));
     }
