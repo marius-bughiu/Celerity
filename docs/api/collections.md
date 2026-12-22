@@ -11599,7 +11599,7 @@ Measured against the hand-roll — a `List<Interval<int, int>>` kept sorted by s
 
 | | 1,000 ranges | 100,000 ranges |
 | --- | --- | --- |
-| `Set` — a short random assignment | 3.4–3.6x **slower** | **8.6–8.8x faster** |
+| `Set` — a short random assignment | 2.1–2.2x **slower** | **13.8–14.0x faster** |
 | `TryGetValue` | 1.5x slower | 1.5x slower |
 | `EnumerateOverlapping` — a window touching about five ranges | 3.7x slower | 3.1x slower |
 
