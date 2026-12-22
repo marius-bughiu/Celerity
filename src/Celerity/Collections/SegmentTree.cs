@@ -349,7 +349,7 @@ public sealed class SegmentTree<T, TMonoid> : IReadOnlyList<T>
     {
         // The node being refolded: when the monoid throws there, exactly the path nodes below it have been written.
         // The loop is written out here rather than in a method inlined into the try, because the JIT then stopped
-        // inlining some larger folds: with the benchmark's 2x2 matrix product, an update took twice as long.
+        // inlining some larger folds: with a 2x2 matrix product, an update took twice as long.
         int leaf = _length + index;
         int reached = leaf;
         try

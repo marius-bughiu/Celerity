@@ -10184,7 +10184,7 @@ An implementation must satisfy the two monoid laws, because the tree relies on b
 - **Associativity** — `Combine(Combine(a, b), c)` equals `Combine(a, Combine(b, c))`. The tree chooses its own bracketing, so a non-associative operation gives an unspecified answer.
 - **Identity** — `Combine(Identity, a)` and `Combine(a, Identity)` both equal `a`. `Identity` is the aggregate of an empty range and the value of every element of a freshly constructed tree.
 
-Both laws are required only over the implementation's **domain** — the set of values it declares itself defined for — not over every bit pattern `T` can hold. An implementation that restricts its domain must say so, because a value outside it produces an unspecified aggregate rather than a thrown exception. Two of the shipped monoids do restrict it: `MinMonoid<T>` and `MaxMonoid<T>` are defined over the *finite* values of a floating-point `T` (see the caveat below). The other three are defined over all of `T`.
+Both laws are required only over the implementation's **domain** — the set of values it declares itself defined for — not over every bit pattern `T` can hold. An implementation that restricts its domain must say so, because a value outside it produces an unspecified aggregate, or an exception from `Combine`. Three of the shipped monoids do restrict it. `MinMonoid<T>` and `MaxMonoid<T>` are defined over the *finite* values of a floating-point `T` (see the caveat below). `SumMonoid<T>` over a checked type such as `decimal` is defined while the sums stay in its range, and throws `OverflowException` beyond it. The two bitwise monoids are defined over all of `T`.
 
 **Commutativity is not required.** The query folds the nodes it takes from the left and from the right into two separate accumulators and combines them in index order at the end, so a non-commutative operation (matrix product, "first non-zero wins", string concatenation) gets the same answer a left-to-right scan would.
 
@@ -10262,7 +10262,7 @@ It implements `IReadOnlyList<T>`, not merely `IReadOnlyCollection<T>` as `Fenwic
 
 Index and range arguments are bounds-checked (`ArgumentOutOfRangeException`): `index` must be in `[0, Count)`, and a range must satisfy `0 ≤ start ≤ endExclusive ≤ Count`. Reads never mutate, so they never invalidate an enumerator. **Every** mutation bumps the version: unlike `FenwickTree<T>`, an assignment that stores the value already there is not detected as a no-op, because `IMonoid<T>` carries no equality obligation and the tree will not impose one. Not thread-safe.
 
-If the monoid throws during an update, the exception propagates unchanged and the tree is left as it was: the element and every aggregate keep their old values, and live enumerators stay valid. The monoid must not modify the tree it is folding. That differs from [`LazySegmentTree`](#lazysegmenttreet-tupdate-tmonoid-taction), where a failed callback faults the tree until `Clear`.
+If the monoid throws during an update, the exception propagates unchanged and the tree is left as it was: the element and every aggregate keep their old values, and live enumerators stay valid. That differs from [`LazySegmentTree`](#lazysegmenttreet-tupdate-tmonoid-taction), where a failed callback faults the tree until `Clear`. The monoid must not modify the tree it is folding.
 
 ### Choosing it
 

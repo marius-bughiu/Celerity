@@ -31,5 +31,7 @@ public readonly struct SumMonoid<T> : IMonoid<T>, IOperatorMonoid
     /// <param name="left">The first addend.</param>
     /// <param name="right">The second addend.</param>
     /// <returns>The sum of the two values.</returns>
+    /// <exception cref="OverflowException"><typeparamref name="T"/> is a checked type, such as <see cref="decimal"/>,
+    /// and cannot hold the sum.</exception>
     public T Combine(T left, T right) => left + right;
 }

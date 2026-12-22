@@ -31,11 +31,13 @@ namespace Celerity.Collections;
 /// <para>
 /// Both laws are required only over the implementation's <b>domain</b> — the set of values it declares itself
 /// defined for — not over every bit pattern <typeparamref name="T"/> can hold. An implementation that restricts
-/// its domain must say so, because a value outside it produces an unspecified aggregate rather than a thrown
-/// exception. Two shipped monoids do restrict it: <see cref="MinMonoid{T}"/> and <see cref="MaxMonoid{T}"/> are
-/// defined over the <i>finite</i> values of a floating-point <typeparamref name="T"/>, since their identity is
-/// the largest / smallest finite value and <c>NaN</c> loses every comparison. The other three are defined over
-/// all of <typeparamref name="T"/>.
+/// its domain must say so, because a value outside it produces an unspecified aggregate, or an exception from
+/// <see cref="Combine"/>. Three shipped monoids do restrict it. <see cref="MinMonoid{T}"/> and
+/// <see cref="MaxMonoid{T}"/> are defined over the <i>finite</i> values of a floating-point
+/// <typeparamref name="T"/>, since their identity is the largest / smallest finite value and <c>NaN</c> loses
+/// every comparison. <see cref="SumMonoid{T}"/> over a checked type such as <see cref="decimal"/> is defined while
+/// the sums stay in its range, and throws <see cref="OverflowException"/> beyond it. The two bitwise monoids are
+/// defined over all of <typeparamref name="T"/>.
 /// </para>
 /// <para>
 /// Commutativity is <b>not</b> required. <see cref="SegmentTree{T, TMonoid}"/> preserves index order when it

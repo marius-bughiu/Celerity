@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Celerity.Collections;
 
 namespace Celerity.Tests.Collections;
@@ -241,6 +242,8 @@ public class SegmentTreeThrowingMonoidTests
     {
         public string Identity => string.Empty;
 
+        // Not inlined, so that it is in the stack trace FailedUpdate_ShouldKeepTheStackTraceOfTheThrow looks at.
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public string Combine(string left, string right)
         {
             callbacks.OnCall();
