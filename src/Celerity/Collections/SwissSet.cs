@@ -853,6 +853,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         int oldGroupsMask = _numGroupsMask;
         int oldThreshold = _threshold;
         int oldGrowthLeft = _growthLeft;
+        int oldVersion = _version;
         int oldCount = _count;
         bool oldHasDefault = _hasDefaultValue;
 
@@ -887,6 +888,10 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             // Only a hasher that changed the table makes these differ. What it did went into the arrays dropped here.
             _count = oldCount;
             _hasDefaultValue = oldHasDefault;
+            // An enumerator that the hasher made after its change would otherwise go on, over the old arrays. A hasher
+            // that only threw leaves the version, and live enumerators, alone.
+            if (_version != oldVersion)
+                _version++;
             throw;
         }
     }

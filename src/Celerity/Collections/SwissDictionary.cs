@@ -1188,6 +1188,7 @@ public class SwissDictionary<TKey, TValue, THasher>
         int oldGroupsMask = _numGroupsMask;
         int oldThreshold = _threshold;
         int oldGrowthLeft = _growthLeft;
+        int oldVersion = _version;
         int oldCount = _count;
         bool oldHasDefault = _hasDefaultKey;
         TValue? oldDefaultValue = _defaultKeyValue;
@@ -1227,6 +1228,10 @@ public class SwissDictionary<TKey, TValue, THasher>
             _count = oldCount;
             _hasDefaultKey = oldHasDefault;
             _defaultKeyValue = oldDefaultValue;
+            // An enumerator that the hasher made after its change would otherwise go on, over the old arrays. A hasher
+            // that only threw leaves the version, and live enumerators, alone.
+            if (_version != oldVersion)
+                _version++;
             throw;
         }
     }

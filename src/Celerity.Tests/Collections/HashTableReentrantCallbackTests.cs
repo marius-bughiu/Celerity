@@ -1028,6 +1028,27 @@ public class HashTableReentrantCallbackTests
         AssertHolds(table, [1, 2, 3], id => id, key => key);
     }
 
+    [Theory]
+    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>))]
+    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>))]
+    public void SwissResize_ThatIsPutBack_InvalidatesAnEnumeratorItsHasherMade(string kind)
+    {
+        Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+        IEnumerator<int>? enumerator = null;
+        Callback.OnHash(2, () =>
+        {
+            table.TryAdd(100, 100);
+            enumerator = table.Keys().GetEnumerator();
+            Assert.True(enumerator.MoveNext());
+        });
+
+        Assert.Throws<InvalidOperationException>(table.TrimExcess);
+
+        Assert.True(Callback.Disarm());
+        Assert.Throws<InvalidOperationException>(() => enumerator!.MoveNext());
+        AssertHolds(table, [1, 2, 3], id => id, key => key);
+    }
+
     [Fact]
     public void PooledDictionary_DisposedByTheDefaultKeysValueInContainsValue_Throws()
     {
