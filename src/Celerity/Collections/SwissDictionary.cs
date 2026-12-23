@@ -1009,9 +1009,10 @@ public class SwissDictionary<TKey, TValue, THasher>
     // keeps at least one Empty slot in the table at all times, and linear group
     // probing wraps through every group.
     //
-    // The callers check the version around this call (see CallbackGuard), where the other tables check it in the
-    // probe. With the checks in here the JIT inlined all of TryGetValue into its caller's loop, and then had no
-    // budget left to inline a string hasher, which made string lookups 1.3x to 1.9x slower (arm64, .NET 10).
+    // This checks the version after each key that did not match, and leaves the final check to the callers, where the
+    // other tables make it in the probe (see CallbackGuard). With the final checks in here the JIT inlined all of
+    // TryGetValue into its caller's loop, and then had no budget left to inline a string hasher, which made string
+    // lookups 1.3x to 1.9x slower (arm64, .NET 10).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(TKey key, int hash, int version)
     {
