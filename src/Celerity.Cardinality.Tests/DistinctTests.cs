@@ -1,3 +1,5 @@
+using Celerity.Tests;
+
 namespace Celerity.Cardinality.Tests;
 
 public class DistinctTests
@@ -151,6 +153,35 @@ public class DistinctTests
     public void Constructor_NegativeThreshold_Throws()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new StringDistinct(exactThreshold: -1));
+    }
+
+    [Fact]
+    public void PromotedEstimator_DoesNotAllocate_ForStringKeys()
+    {
+        AssertPromotedEstimatorDoesNotAllocate<StringFnV1AHasher>();
+        AssertPromotedEstimatorDoesNotAllocate<StringXxHash3Hasher>();
+    }
+
+    private static void AssertPromotedEstimatorDoesNotAllocate<THasher>()
+        where THasher : struct, IHashProvider<string>
+    {
+        string[] keys = [.. Enumerable.Range(0, 64).Select(i => $"key-{i}")];
+        var distinct = new Distinct<string, THasher>(exactThreshold: 0);
+        var exact = new Distinct<string, THasher>();
+        foreach (string key in keys)
+            exact.Add(key);
+
+        Action run = () =>
+        {
+            foreach (string key in keys)
+                distinct.Add(key);
+            distinct.Merge(exact);
+            distinct.Count();
+        };
+
+        run(); // promotes, and a hasher is boxed once per process
+        Assert.False(distinct.IsExact);
+        Assert.Equal(0, AllocationProbe.Quietest(run));
     }
 
     [Fact]

@@ -518,7 +518,8 @@ public class ThetaSketch<T, THasher> where THasher : struct, IHashProvider<T>
     // Produces the 64-bit hash the sample value is derived from, exactly as HyperLogLog does:
     // an IHashProvider64<T> hasher's own result is used as-is, a 32-bit code is avalanched by
     // the SplitMix64 finalizer, and a null reference maps to a fixed hash so the hasher is
-    // never invoked with null. Both guards are JIT-time constants.
+    // never invoked with null. Over an element type like int both guards are JIT-time
+    // constants; over string they are null checks (see Hash64Source).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ulong Hash64(T item)
     {

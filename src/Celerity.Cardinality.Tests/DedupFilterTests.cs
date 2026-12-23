@@ -1,3 +1,5 @@
+using Celerity.Tests;
+
 namespace Celerity.Cardinality.Tests;
 
 public class DedupFilterTests
@@ -126,6 +128,32 @@ public class DedupFilterTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new StringDedupFilter(1000, 1d));
         // #481: above the backing filter's 2^30-slot ceiling, rejected instead of built empty.
         Assert.Throws<ArgumentOutOfRangeException>(() => new StringDedupFilter(int.MaxValue));
+    }
+
+    [Fact]
+    public void Deduplication_DoesNotAllocate_ForStringKeys()
+    {
+        AssertDeduplicationDoesNotAllocate<StringFnV1AHasher>();
+        AssertDeduplicationDoesNotAllocate<StringXxHash3Hasher>();
+    }
+
+    private static void AssertDeduplicationDoesNotAllocate<THasher>()
+        where THasher : struct, IHashProvider<string>
+    {
+        string[] keys = [.. Enumerable.Range(0, 64).Select(i => $"key-{i}")];
+        var dedup = new DedupFilter<string, THasher>(keys.Length);
+        Action run = () =>
+        {
+            foreach (string key in keys)
+            {
+                dedup.TryMarkSeen(key);
+                dedup.Contains(key);
+                dedup.Remove(key);
+            }
+        };
+
+        run(); // a hasher is boxed once per process
+        Assert.Equal(0, AllocationProbe.Quietest(run));
     }
 
     [Fact]

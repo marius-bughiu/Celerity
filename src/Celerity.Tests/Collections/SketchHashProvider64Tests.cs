@@ -16,11 +16,11 @@ namespace Celerity.Tests.Collections;
 /// defect this interface exists to remove.
 /// </para>
 /// <para>
-/// The dispatch itself is internal and compiled away per instantiation, so it cannot be
-/// asserted directly. Instead these tests use <see cref="DisagreeingHasher"/>, whose 32-bit
-/// and 64-bit surfaces deliberately disagree: <c>Hash</c> is a constant, so a sketch still on
-/// the 32-bit path collapses every element onto one slot, while <c>Hash64</c> separates them.
-/// Any sketch that fails to take the 64-bit path shows up as a total loss of resolution.
+/// The dispatch itself is internal, so it cannot be asserted directly. Instead these tests
+/// use <see cref="DisagreeingHasher"/>, whose 32-bit and 64-bit surfaces deliberately
+/// disagree: <c>Hash</c> is a constant, so a sketch still on the 32-bit path collapses every
+/// element onto one slot, while <c>Hash64</c> separates them. Any sketch that fails to take
+/// the 64-bit path shows up as a total loss of resolution.
 /// </para>
 /// </remarks>
 public class SketchHashProvider64Tests

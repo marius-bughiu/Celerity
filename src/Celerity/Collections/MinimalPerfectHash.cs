@@ -400,8 +400,9 @@ public class MinimalPerfectHash<T, THasher> where THasher : struct, IHashProvide
 
     // The key's 64-bit hash, independent of level. A hasher implementing IHashProvider64<T> supplies it
     // directly; a 32-bit code is avalanched with fmix64, which spreads it but cannot add entropy. A null
-    // reference maps to a fixed hash so the hasher is never called with null. Both tests are JIT-time
-    // constants, so each instantiation compiles to one straight-line path.
+    // reference maps to a fixed hash so the hasher is never called with null. Over a key type like int both
+    // tests are JIT-time constants, which leaves one straight-line path; over string they are null checks
+    // (see Hash64Source).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ulong KeyHash(T key)
     {
