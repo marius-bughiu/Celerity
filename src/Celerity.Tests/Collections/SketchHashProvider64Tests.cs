@@ -29,7 +29,9 @@ public class SketchHashProvider64Tests
     /// A hasher whose two surfaces disagree: <c>Hash</c> is constant, <c>Hash64</c> is a
     /// bijective mix. Only useful as a probe — it is deliberately a broken 32-bit hasher.
     /// </summary>
-    private struct DisagreeingHasher : IHashProvider<long>, IHashProvider64<long>
+    private struct DisagreeingHasher :
+        IHashProvider<long>, IHashProvider<string>, IHashProvider<(string, int)>,
+        IHashProvider64<long>, IHashProvider64<string>, IHashProvider64<(string, int)>
     {
         public int Hash(long key) => 0;
 
@@ -43,6 +45,15 @@ public class SketchHashProvider64Tests
             x ^= x >> 33;
             return x;
         }
+
+        // A string hashes as the number it spells, so sketches over either see the same hashes.
+        public int Hash(string key) => 0;
+
+        public ulong Hash64(string key) => Hash64(long.Parse(key));
+
+        public int Hash((string, int) key) => 0;
+
+        public ulong Hash64((string, int) key) => Hash64(key.Item1);
     }
 
     /// <summary>The same mix, published only as a 32-bit fold — the reduced-entropy path.</summary>
@@ -238,6 +249,43 @@ public class SketchHashProvider64Tests
         // element's estimate would be the whole stream. The 64-bit path keeps them apart.
         for (long i = 0; i < N; i += 97)
             Assert.InRange(sketch.EstimateCount(i), 1L, 10L);
+    }
+
+    // The sketches ask in another way whether the hasher has a 64-bit result when the element is a reference or
+    // holds one. The tests above cover numbers, so the same hashes have to give the same answers here.
+    [Fact]
+    public void EverySketch_UsesHash64_OverElementsThatAreOrHoldAReference()
+    {
+        var overNumbers = Answers<long, DisagreeingHasher>(i => i);
+
+        Assert.Equal(overNumbers, Answers<string, DisagreeingHasher>(i => i.ToString()));
+        Assert.Equal(overNumbers, Answers<(string, int), DisagreeingHasher>(i => (i.ToString(), 0)));
+    }
+
+    // For each sketch, an answer that changes when every element has the same hash.
+    private static (string Sketch, double Answer)[] Answers<T, THasher>(Func<int, T> element)
+        where THasher : struct, IHashProvider<T>
+    {
+        T[] added = [.. Enumerable.Range(0, N).Select(element)];
+        T[] halfAdded = [.. Enumerable.Range(N / 2, N).Select(element)];
+
+        var sliding = new SlidingHyperLogLog<T, THasher>();
+        foreach (T item in added)
+            sliding.Add(item, 0);
+
+        return
+        [
+            ("HyperLogLog", new HyperLogLog<T, THasher>(added).EstimateCardinality()),
+            ("SlidingHyperLogLog", sliding.EstimateCardinality()),
+            ("ThetaSketch", new ThetaSketch<T, THasher>(added).EstimateCardinality()),
+            ("MinHashSketch", new MinHashSketch<T, THasher>(added).EstimateJaccard(new MinHashSketch<T, THasher>(halfAdded))),
+            ("CountMinSketch", new CountMinSketch<T, THasher>(added).EstimateCount(added[0])),
+            ("BloomFilter", halfAdded.Count(new BloomFilter<T, THasher>(added).Contains)),
+            ("XorFilter", halfAdded.Count(new XorFilter<T, THasher>(added).Contains)),
+            ("BinaryFuseFilter", halfAdded.Count(new BinaryFuseFilter<T, THasher>(added).Contains)),
+            ("CuckooFilter", halfAdded.Count(new CuckooFilter<T, THasher>(added).Contains)),
+            ("MinimalPerfectHash", new MinimalPerfectHash<T, THasher>(added).LevelCount),
+        ];
     }
 
     // ── The 32-bit path still works, and is what a 32-bit-only hasher gets ────
