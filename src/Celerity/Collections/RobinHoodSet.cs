@@ -224,7 +224,10 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
         // hash is computed once and reused by the probe and the insert so a new
         // element costs exactly one Hash() call.
         int hash = _hasher.Hash(item);
-        if (ProbeForItem(item, hash) >= 0)
+        int version = _version;
+        int index = ProbeForItem(item, hash);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
+        if (index >= 0)
             return false;
 
         if (_count >= _threshold)
@@ -246,7 +249,7 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
         if (IsDefaultValue(item))
             return _hasDefaultValue;
 
-        return ProbeForItem(item) >= 0;
+        return ProbeForItem(item, _hasher.Hash(item)) >= 0;
     }
 
     /// <summary>
@@ -269,7 +272,10 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
             return true;
         }
 
-        int index = ProbeForItem(item);
+        int hash = _hasher.Hash(item);
+        int version = _version;
+        int index = ProbeForItem(item, hash);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 
@@ -598,11 +604,6 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
     // if present, would have displaced this shorter-distance resident), or a match
     // (found). The early distance cut is what bounds negative-lookup cost on
     // clustered distributions.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(T item) => ProbeForItem(item, _hasher.Hash(item));
-
-    // Overload taking a precomputed hash so the insert paths can share a single
-    // Hash() call between the existence probe and the subsequent insertion.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForItem(T item, int hash)
     {

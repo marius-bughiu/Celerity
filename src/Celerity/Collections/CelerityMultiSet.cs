@@ -229,8 +229,12 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         if (IsDefaultKey(element))
             return _hasDefaultKey ? _defaultKeyCount : 0;
 
-        int index = ProbeForKey(element);
-        return index < 0 ? 0 : _counts[index];
+        // Hashed before the counts are captured, and read from the captured array: neither the hasher nor an
+        // element's Equals can then make index mean another slot's count (see CallbackGuard).
+        int hash = _hasher.Hash(element);
+        int[] counts = _counts;
+        int index = ProbeForKey(element, hash);
+        return index < 0 ? 0 : counts[index];
     }
 
     /// <summary>
@@ -285,14 +289,16 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             return;
         }
 
-        int index = ProbeForInsert(element, out bool wasEmpty);
+        int hash = _hasher.Hash(element);
+        int version = _version;
+        int index = ProbeForInsert(element, hash, out bool wasEmpty);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (wasEmpty)
         {
             if (_count >= _threshold)
             {
-                // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+                // Placed by the hash from above and without a compare, so that nothing that can throw runs once
                 // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
-                int hash = _hasher.Hash(element);
                 Resize();
                 index = VacantSlot(hash);
             }
@@ -338,7 +344,10 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             return true;
         }
 
-        int index = ProbeForKey(element);
+        int hash = _hasher.Hash(element);
+        int version = _version;
+        int index = ProbeForKey(element, hash);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 
@@ -380,7 +389,10 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             return true;
         }
 
-        int index = ProbeForKey(element);
+        int hash = _hasher.Hash(element);
+        int version = _version;
+        int index = ProbeForKey(element, hash);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 
@@ -435,7 +447,10 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             return previous;
         }
 
-        int index = ProbeForKey(element);
+        int hash = _hasher.Hash(element);
+        int version = _version;
+        int index = ProbeForKey(element, hash);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         int prior = index < 0 ? 0 : _counts[index];
         if (count == prior)
             return prior;
@@ -451,11 +466,11 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         }
         else if (index < 0)
         {
-            // The element is known absent (ProbeForKey returned -1 above), so a
-            // single probe-to-empty after any resize is sufficient.
+            // The element is known absent (ProbeForKey returned -1 above), so the first vacant
+            // slot after any resize is its own, found without comparing it again.
             if (_count >= _threshold)
                 Resize();
-            int insertIndex = ProbeForInsert(element, out _);
+            int insertIndex = VacantSlot(hash);
             _elements[insertIndex] = element;
             _counts[insertIndex] = count;
             _count++;
@@ -587,13 +602,13 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(T element, out bool wasEmpty)
+    private int ProbeForInsert(T element, int hash, out bool wasEmpty)
     {
         T?[] elements = _elements;
         ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
         int mask = elements.Length - 1;
         var comparer = EqualityComparer<T>.Default;
-        int index = _hasher.Hash(element) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -620,13 +635,13 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(T element)
+    private int ProbeForKey(T element, int hash)
     {
         T?[] elements = _elements;
         ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
         int mask = elements.Length - 1;
         var comparer = EqualityComparer<T>.Default;
-        int index = _hasher.Hash(element) & mask;
+        int index = hash & mask;
 
         while (true)
         {

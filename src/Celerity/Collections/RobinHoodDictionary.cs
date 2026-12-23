@@ -209,11 +209,15 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            int index = ProbeForKey(key);
+            // Hashed before the values are captured, and read from the captured array: neither the hasher nor a
+            // key's Equals can then leave index pointing outside it (see CallbackGuard).
+            int hash = _hasher.Hash(key);
+            TValue?[] values = _values;
+            int index = ProbeForKey(key, hash);
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
-            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index)!;
+            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index)!;
         }
         set
         {
@@ -236,7 +240,9 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
             // hash is computed once and threaded through both the probe and the
             // insert so a new-key set costs exactly one Hash() call.
             int hash = _hasher.Hash(key);
+            int version = _version;
             int index = ProbeForKey(key, hash);
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             if (index >= 0)
             {
                 // Pure value overwrite of an existing key: no structural change,
@@ -265,7 +271,7 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         if (IsDefaultKey(key))
             return _hasDefaultKey;
 
-        return ProbeForKey(key) >= 0;
+        return ProbeForKey(key, _hasher.Hash(key)) >= 0;
     }
 
     /// <summary>
@@ -328,14 +334,16 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
             return false;
         }
 
-        int index = ProbeForKey(key);
+        int hash = _hasher.Hash(key);
+        TValue?[] values = _values;
+        int index = ProbeForKey(key, hash);
         if (index < 0)
         {
             value = default;
             return false;
         }
 
-        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
+        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index);
         return true;
     }
 
@@ -380,7 +388,10 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
             return true;
         }
 
-        int index = ProbeForKey(key);
+        int hash = _hasher.Hash(key);
+        int version = _version;
+        int index = ProbeForKey(key, hash);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
         {
             value = default;
@@ -438,7 +449,10 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         // hash is computed once and reused by the probe and the insert so a new
         // entry costs exactly one Hash() call.
         int hash = _hasher.Hash(key);
-        if (ProbeForKey(key, hash) >= 0)
+        int version = _version;
+        int index = ProbeForKey(key, hash);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
+        if (index >= 0)
             return false;
 
         if (_count >= _threshold)
@@ -927,11 +941,10 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
     // references grabbed at the top, so per-iteration bounds checks disappear.
     // The bound is structural: `mask = keys.Length - 1` and `index = ... & mask`
     // keep `index ∈ [0, keys.Length)`; `(nint)(uint)index` hints non-negativity.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(TKey key) => ProbeForKey(key, _hasher.Hash(key));
-
-    // Overload taking a precomputed hash so the insert paths can share a single
-    // Hash() call between the existence probe and the subsequent insertion.
+    //
+    // Takes a precomputed hash, so that the insert paths share a single Hash() call
+    // between the existence probe and the subsequent insertion, and so that every
+    // caller has hashed the key before any array is read (see CallbackGuard).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key, int hash)
     {

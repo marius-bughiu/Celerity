@@ -396,12 +396,17 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return true;
         }
 
-        int index = ProbeForKey(key);
+        int hash = _hasher.Hash(key);
+        int version = _version;
+        int index = ProbeForKey(key, hash);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
             return false;
 
         List<TValue?> group = _groups[index]!;
         int valueIndex = group.IndexOf(value);
+        // Finding the value ran its Equals, which can change the map as well as a key's can.
+        CallbackGuard.ThrowIfModified<TValue>(version, _version);
         if (valueIndex < 0)
             return false;
 
@@ -446,7 +451,10 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return true;
         }
 
-        int index = ProbeForKey(key);
+        int hash = _hasher.Hash(key);
+        int version = _version;
+        int index = ProbeForKey(key, hash);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
             return false;
 
@@ -590,7 +598,10 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return _defaultKeyGroup;
         }
 
-        int index = ProbeForInsert(key, out bool wasEmpty);
+        int hash = _hasher.Hash(key);
+        int version = _version;
+        int index = ProbeForInsert(key, hash, out bool wasEmpty);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (wasEmpty)
         {
             // The group comes with room for its first value (four, as its first append would allocate), so that
@@ -598,11 +609,10 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             List<TValue?> group;
             if (_count >= _threshold)
             {
-                // Hashed and allocated before Resize, and placed without a compare, so that nothing that can throw
+                // Allocated before Resize, and placed without a hash or a compare, so that nothing that can throw
                 // runs once the entries have moved: a failed add leaves the table, and live enumerators, as they
                 // were. The common path allocates after this check instead, as a group allocated above it would
                 // stay live across the resize and be spilled on every add.
-                int hash = _hasher.Hash(key);
                 group = new List<TValue?>(FirstGroupCapacity);
                 Resize();
                 index = VacantSlot(hash);
@@ -629,18 +639,22 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         if (IsDefaultKey(key))
             return _defaultKeyGroup;
 
-        int index = ProbeForKey(key);
-        return index < 0 ? null : _groups[index];
+        // Hashed before the groups are captured, and read from the captured array: neither the hasher nor a key's
+        // Equals can then make index mean another slot's group (see CallbackGuard).
+        int hash = _hasher.Hash(key);
+        List<TValue?>?[] groups = _groups;
+        int index = ProbeForKey(key, hash);
+        return index < 0 ? null : groups[index];
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(TKey key, out bool wasEmpty)
+    private int ProbeForInsert(TKey key, int hash, out bool wasEmpty)
     {
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
         var comparer = EqualityComparer<TKey>.Default;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -667,13 +681,13 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(TKey key)
+    private int ProbeForKey(TKey key, int hash)
     {
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
         var comparer = EqualityComparer<TKey>.Default;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {

@@ -63,12 +63,12 @@ public class CelerityDictionaryReentrantHasherTests
     [InlineData(Call.TrimExcess)]
     public void HasherThatAddsEntries_WhileTheTableIsRebuilt_MakesTheCallThrow_AndKeepsThem(Call call)
     {
-        // Twelve entries fill a table of 16 to its limit, so adding one rebuilds it. An add hashes its key twice first. A
+        // Twelve entries fill a table of 16 to its limit, so adding one rebuilds it. An add hashes its key first. A
         // trim to three entries builds a table of four slots, which the three that the hasher adds would overfill.
         Key.Disarm();
         bool isAdd = call is Call.Add or Call.Set;
         int count = call == Call.TrimExcess ? 3 : 12;
-        int hashesBefore = isAdd ? 2 : 0;
+        int hashesBefore = isAdd ? 1 : 0;
         for (int n = 1; n <= count; n++)
         {
             var dictionary = new CelerityDictionary<Key, int, DefaultHasher<Key>>();

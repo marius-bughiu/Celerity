@@ -250,7 +250,9 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         // table — no resize, no _version bump, no array swap — so an active
         // enumerator stays valid (mirrors the #92 ordering on the rest of the family).
         int hash = _hasher.Hash(item);
+        int version = _version;
         ProbeForInsert(item, hash, out int slot, out bool existing);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (existing)
             return false;
 
@@ -291,7 +293,10 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             return true;
         }
 
-        int index = Find(item, _hasher.Hash(item));
+        int hash = _hasher.Hash(item);
+        int version = _version;
+        int index = Find(item, hash);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 

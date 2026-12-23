@@ -218,11 +218,15 @@ public class HashCachingDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            int index = ProbeForKey(key);
+            // Hashed before the values are captured, and read from the captured array: neither the hasher nor a
+            // key's Equals can then leave index pointing outside it (see CallbackGuard).
+            int fingerprint = Fingerprint(key);
+            TValue?[] values = _values;
+            int index = ProbeForKey(key, fingerprint);
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
-            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index)!;
+            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index)!;
         }
         set
         {
@@ -243,7 +247,9 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             // the threshold. On a new-key-at-threshold insert we resize and
             // place the key in the doubled table without comparing keys.
             int fingerprint = Fingerprint(key);
+            int version = _version;
             int index = ProbeForInsert(fingerprint, key, out bool isNewEntry);
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             if (isNewEntry && _count >= _threshold)
             {
                 Resize();
@@ -273,7 +279,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         if (IsDefaultKey(key))
             return _hasDefaultKey;
 
-        return ProbeForKey(key) >= 0;
+        return ProbeForKey(key, Fingerprint(key)) >= 0;
     }
 
     /// <summary>
@@ -336,14 +342,16 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             return false;
         }
 
-        int index = ProbeForKey(key);
+        int fingerprint = Fingerprint(key);
+        TValue?[] values = _values;
+        int index = ProbeForKey(key, fingerprint);
         if (index < 0)
         {
             value = default;
             return false;
         }
 
-        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
+        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index);
         return true;
     }
 
@@ -388,7 +396,10 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             return true;
         }
 
-        int index = ProbeForKey(key);
+        int fingerprint = Fingerprint(key);
+        int version = _version;
+        int index = ProbeForKey(key, fingerprint);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
         {
             value = default;
@@ -446,7 +457,9 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing arrays under an active enumerator.
         int fingerprint = Fingerprint(key);
+        int version = _version;
         int index = ProbeForInsert(fingerprint, key, out bool wasEmpty);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (!wasEmpty)
             return false;
 
@@ -994,7 +1007,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(TKey key)
+    private int ProbeForKey(TKey key, int fingerprint)
     {
         int[] fingerprints = _fingerprints;
         TKey?[] keys = _keys;
@@ -1002,7 +1015,6 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = fingerprints.Length - 1;
         var comparer = EqualityComparer<TKey>.Default;
-        int fingerprint = Fingerprint(key);
         int index = fingerprint & mask;
 
         while (true)

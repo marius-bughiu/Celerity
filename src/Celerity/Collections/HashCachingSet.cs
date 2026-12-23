@@ -226,7 +226,9 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
         // fingerprint carries the hash, so the probe and the insert share a single
         // Hash() call.
         int fingerprint = Fingerprint(item);
+        int version = _version;
         int index = ProbeForInsert(fingerprint, item, out bool wasEmpty);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (!wasEmpty)
             return false;
 
@@ -252,7 +254,7 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
         if (IsDefaultValue(item))
             return _hasDefaultValue;
 
-        return ProbeForItem(item) >= 0;
+        return ProbeForItem(item, Fingerprint(item)) >= 0;
     }
 
     /// <summary>
@@ -275,7 +277,10 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
             return true;
         }
 
-        int index = ProbeForItem(item);
+        int fingerprint = Fingerprint(item);
+        int version = _version;
+        int index = ProbeForItem(item, fingerprint);
+        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 
@@ -661,7 +666,7 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(T item)
+    private int ProbeForItem(T item, int fingerprint)
     {
         int[] fingerprints = _fingerprints;
         T?[] items = _items;
@@ -669,7 +674,6 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
         int mask = fingerprints.Length - 1;
         var comparer = EqualityComparer<T>.Default;
-        int fingerprint = Fingerprint(item);
         int index = fingerprint & mask;
 
         while (true)

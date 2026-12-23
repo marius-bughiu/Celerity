@@ -241,7 +241,7 @@ public class IntDictionary<TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            int index = ProbeForKey(key);
+            int index = ProbeForKey(key, _hasher.Hash(key));
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
@@ -266,12 +266,12 @@ public class IntDictionary<TValue, THasher>
             // the threshold. (Mirrors the TryAdd ordering fixed in #92, which
             // this parallel path had missed.) On a new-key-at-threshold insert
             // we resize and place the key in the doubled table.
-            int index = ProbeForInsert(key, out bool isNewEntry);
+            int hash = _hasher.Hash(key);
+            int index = ProbeForInsert(key, hash, out bool isNewEntry);
             if (isNewEntry && _count >= _threshold)
             {
-                // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+                // Placed by the hash from above and without a compare, so that nothing that can throw runs once
                 // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
-                int hash = _hasher.Hash(key);
                 Resize();
                 index = VacantSlot(hash);
             }
@@ -302,7 +302,7 @@ public class IntDictionary<TValue, THasher>
         if (key == EmptyKey)
             return _hasZeroKey;
 
-        return ProbeForKey(key) >= 0;
+        return ProbeForKey(key, _hasher.Hash(key)) >= 0;
     }
 
     /// <summary>
@@ -363,7 +363,7 @@ public class IntDictionary<TValue, THasher>
             return false;
         }
 
-        int index = ProbeForKey(key);
+        int index = ProbeForKey(key, _hasher.Hash(key));
         if (index < 0)
         {
             value = default;
@@ -415,7 +415,7 @@ public class IntDictionary<TValue, THasher>
             return true;
         }
 
-        int index = ProbeForKey(key);
+        int index = ProbeForKey(key, _hasher.Hash(key));
         if (index < 0)
         {
             value = default;
@@ -474,15 +474,15 @@ public class IntDictionary<TValue, THasher>
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing arrays under an active enumerator (see
         // issue #92).
-        int index = ProbeForInsert(key, out bool wasEmpty);
+        int hash = _hasher.Hash(key);
+        int index = ProbeForInsert(key, hash, out bool wasEmpty);
         if (!wasEmpty)
             return false;
 
         if (_count >= _threshold)
         {
-            // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+            // Placed by the hash from above and without a compare, so that nothing that can throw runs once
             // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
-            int hash = _hasher.Hash(key);
             Resize();
             index = VacantSlot(hash);
         }
@@ -973,12 +973,12 @@ public class IntDictionary<TValue, THasher>
     // gives the JIT the additional hint that `index` is non-negative, which
     // unlocks a zero-extending load on x64.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(int key, out bool wasEmpty)
+    private int ProbeForInsert(int key, int hash, out bool wasEmpty)
     {
         int[] keys = _keys;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -1003,13 +1003,15 @@ public class IntDictionary<TValue, THasher>
         return index;
     }
 
+    // Takes the hash rather than computing it, so that a hasher that changes the table has done so before any array is
+    // read (see CallbackGuard). Nothing after that calls code outside this type.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(int key)
+    private int ProbeForKey(int key, int hash)
     {
         int[] keys = _keys;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {

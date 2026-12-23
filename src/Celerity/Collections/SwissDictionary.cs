@@ -240,12 +240,15 @@ public class SwissDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
+            // Hashed before the values are captured, and read from the captured array: neither the hasher nor a
+            // key's Equals can then leave index pointing outside it (see CallbackGuard).
             int hash = _hasher.Hash(key);
+            TValue?[] values = _values;
             int index = Find(key, hash);
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
-            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index)!;
+            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index)!;
         }
         set
         {
@@ -265,7 +268,9 @@ public class SwissDictionary<TKey, TValue, THasher>
             // the insertion: a pure overwrite never resizes, only a genuinely new
             // entry can.
             int hash = _hasher.Hash(key);
+            int version = _version;
             ProbeForInsert(key, hash, out int slot, out bool existing);
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             if (existing)
             {
                 // Pure value overwrite of an existing key: no structural change,
@@ -353,14 +358,16 @@ public class SwissDictionary<TKey, TValue, THasher>
             return false;
         }
 
-        int index = Find(key, _hasher.Hash(key));
+        int hash = _hasher.Hash(key);
+        TValue?[] values = _values;
+        int index = Find(key, hash);
         if (index < 0)
         {
             value = default;
             return false;
         }
 
-        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
+        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index);
         return true;
     }
 
@@ -405,7 +412,10 @@ public class SwissDictionary<TKey, TValue, THasher>
             return true;
         }
 
-        int index = Find(key, _hasher.Hash(key));
+        int hash = _hasher.Hash(key);
+        int version = _version;
+        int index = Find(key, hash);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
         {
             value = default;
@@ -460,7 +470,9 @@ public class SwissDictionary<TKey, TValue, THasher>
         // table — no resize, no _version bump, no array swap — so an active
         // enumerator stays valid (mirrors the #92 ordering on the rest of the family).
         int hash = _hasher.Hash(key);
+        int version = _version;
         ProbeForInsert(key, hash, out int slot, out bool existing);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (existing)
             return false;
 

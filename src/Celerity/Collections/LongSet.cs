@@ -248,10 +248,11 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing array under an active enumerator (see
         // issue #92).
+        int hash = _hasher.Hash(item);
         long[] slots = _slots;
         ref long slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = _hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -263,9 +264,8 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
 
         if (_count >= _threshold)
         {
-            // Hashed before Resize, so that nothing that can throw runs once the entries have moved: a failed
+            // The item was hashed above, so that nothing that can throw runs once the entries have moved: a failed
             // add leaves the table, and live enumerators, as they were.
-            int hash = _hasher.Hash(item);
             Resize();
             slots = _slots;
             slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
@@ -291,7 +291,7 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
         if (item == EmptySlot)
             return _hasZero;
 
-        return ProbeForItem(item) >= 0;
+        return ProbeForItem(item, _hasher.Hash(item)) >= 0;
     }
 
     /// <summary>
@@ -314,7 +314,7 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
             return true;
         }
 
-        int index = ProbeForItem(item);
+        int index = ProbeForItem(item, _hasher.Hash(item));
         if (index < 0)
             return false;
 
@@ -632,13 +632,15 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
         public void Dispose() { }
     }
 
+    // Takes the hash rather than computing it, so that a hasher that changes the table has done so before any array is
+    // read (see CallbackGuard). Nothing after that calls code outside this type.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(long item)
+    private int ProbeForItem(long item, int hash)
     {
         long[] slots = _slots;
         ref long slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = _hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {

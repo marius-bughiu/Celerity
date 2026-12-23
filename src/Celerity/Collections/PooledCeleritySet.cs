@@ -249,26 +249,37 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         // no array swap. The threshold check is deferred to after the
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing array under an active enumerator (see #92).
+        int hash = _hasher.Hash(item);
+        ThrowIfDisposed(); // Again: see ProbeForItem.
+        int version = _version;
         T?[] slots = _slots;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = _mask;
         var comparer = EqualityComparer<T>.Default;
-        int index = _hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             T? slot = Unsafe.Add(ref slotsRef, (nint)(uint)index);
             if (EmptySlot.Is(slot)) break;
-            if (comparer.Equals(slot, item)) return false;
+            if (comparer.Equals(slot, item))
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
+                return false;
+            }
+
+            // After each compare: see ProbeForItem.
+            CallbackGuard.ThrowIfModified<T>(version, _version);
             index = (index + 1) & mask;
         }
 
+        CallbackGuard.ThrowIfModified<T>(version, _version);
+
         if (_count >= _threshold)
         {
-            // Hashed before Resize, and the vacancy test after it reads bits (for a value type, EmptySlot.Is would
-            // call the item's Equals), so that nothing that can throw runs once the entries have moved: a failed
-            // add leaves the table, and live enumerators, as they were.
-            int hash = _hasher.Hash(item);
+            // The item was hashed above, and the vacancy test after Resize reads bits (for a value type, EmptySlot.Is
+            // would call the item's Equals), so that nothing that can throw runs once the entries have moved: a
+            // failed add leaves the table, and live enumerators, as they were.
             Resize();
             slots = _slots;
             slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
@@ -296,7 +307,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         if (IsDefaultValue(item))
             return _hasDefaultValue;
 
-        return ProbeForItem(item) >= 0;
+        return ProbeForItem(item, _hasher.Hash(item)) >= 0;
     }
 
     /// <summary>
@@ -321,7 +332,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
             return true;
         }
 
-        int index = ProbeForItem(item);
+        int index = ProbeForItem(item, _hasher.Hash(item));
         if (index < 0)
             return false;
 
@@ -440,6 +451,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         _count = 0;
         _hasDefaultValue = false;
         _disposed = true;
+        _version++;
         GC.SuppressFinalize(this);
     }
 
@@ -730,20 +742,38 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
 
     // Probes against the logical mask (_mask), not slots.Length - 1, because the
     // rented array may be larger than the logical table.
+    //
+    // Checks the version after each item it compares, rather than once at the end like CeleritySet: an item's
+    // Equals that resizes or disposes the set returns the array being probed to the pool, and a new owner could
+    // then fill it, leaving no empty slot to stop at.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(T item)
+    private int ProbeForItem(T item, int hash)
     {
+        // The hasher, or a value-type item's Equals before it, may have disposed the table, which leaves no arrays.
+        ThrowIfDisposed();
         T?[] slots = _slots;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = _mask;
+        int version = _version;
         var comparer = EqualityComparer<T>.Default;
-        int index = _hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             T? slot = Unsafe.Add(ref slotsRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) return -1;
-            if (comparer.Equals(slot, item)) return index;
+            if (EmptySlot.Is(slot))
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
+                return -1;
+            }
+
+            if (comparer.Equals(slot, item))
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
+                return index;
+            }
+
+            CallbackGuard.ThrowIfModified<T>(version, _version);
             index = (index + 1) & mask;
         }
     }
@@ -757,6 +787,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
     // always finds a vacant slot).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         int oldSize = _size;
         T?[] oldSlots = _slots;
@@ -777,10 +808,20 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
 
             int index = _hasher.Hash(item!) & mask;
             while (!EmptySlot.Is(Unsafe.Add(ref newSlotsRef, (nint)(uint)index)))
+            {
+                // The old arrays may have a new owner by now, whose entries could fill the new table.
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+
                 index = (index + 1) & mask;
+            }
 
             Unsafe.Add(ref newSlotsRef, (nint)(uint)index) = item;
         }
+
+        // Returning the old array when a callback has already done so would put it in the pool twice.
+        if (version != _version)
+            CallbackGuard.ThrowModified();
 
         _slots = newSlots;
         _size = newSize;
@@ -793,12 +834,14 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
     // Backward-shift deletion (Knuth TAOCP Vol 3, §6.4 Algorithm R). The caller
     // has located the slot but has NOT cleared it; this helper writes the final
     // empty entry itself once the gap settles. Probes the logical mask (_mask),
-    // not slots.Length - 1.
+    // not slots.Length - 1. A hasher or an item's Equals that changes the set makes
+    // this throw before it writes to an array the pool may have handed out again.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
         T?[] slots = _slots;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
+        int version = _version;
         int mask = _mask;
         int i = startIndex;
         int j = i;
@@ -811,6 +854,8 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
                 break;
 
             int k = _hasher.Hash(candidate!) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift slots[j] into the gap at i iff the probe chain from its natural
             // slot k to its current slot j passes through i (so leaving i empty
@@ -830,6 +875,9 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
             gap = candidate;
             i = j;
         }
+
+        // The last thing called was an item's Equals, on the vacant slot that ended the loop.
+        CallbackGuard.ThrowIfModified<T>(version, _version);
 
         Unsafe.Add(ref slotsRef, (nint)(uint)i) = default;
     }

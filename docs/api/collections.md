@@ -34,7 +34,15 @@ public class CelerityDictionary<TKey, TValue, THasher>
 
 The `where THasher : struct, IHashProvider<TKey>` constraint lets the JIT devirtualize and inline the `Hash()` call. This is a deliberate design choice; passing hash providers as interfaces or classes would add a virtual-dispatch cost on every probe.
 
-Neither the hasher nor a key's `Equals` may add or remove entries of the dictionary that is calling it. A call that resizes the table throws `InvalidOperationException` if one does so while the entries are being rehashed.
+### Callbacks must not change the table
+
+Neither the hasher nor a key's `Equals` may change the table that is calling it, by adding, removing, clearing or resizing. This holds for every open-addressed table: this type, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood` and `HashCaching` relatives, `CelerityMultiMap` and `CelerityMultiSet`. None of them reads or writes outside its arrays if it happens, and:
+
+- A call that adds, sets or removes throws `InvalidOperationException` when an `Equals` it ran to compare the key with those in the table changed the table. The table keeps what that `Equals` did and nothing else.
+- A lookup answers from the table as it was when the key was hashed. In `PooledCelerityDictionary` and `PooledCeleritySet` it throws `InvalidOperationException` instead, because an array the table has returned to the pool may already belong to someone else.
+- A call that resizes a `CelerityDictionary` or a pooled table throws `InvalidOperationException` if entries are added or removed while it rehashes the others.
+
+Other changes are not detected, and can leave the contents and `Count` wrong: one made while a removal closes the gap it leaves (the pooled tables do detect it), or while any other table is resized.
 
 ### Constructors
 
