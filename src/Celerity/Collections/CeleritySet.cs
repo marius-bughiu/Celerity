@@ -550,8 +550,9 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
                 ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
                 while (++_index < length)
                 {
-                    T? slot = Unsafe.Add(ref slotsRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(slot))
+                    // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
+                    ref T? slot = ref Unsafe.Add(ref slotsRef, (nint)(uint)_index);
+                    if (!EmptySlot.IsZeroed(ref slot))
                     {
                         _current = slot;
                         return true;

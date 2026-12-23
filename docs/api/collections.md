@@ -40,9 +40,9 @@ Neither the hasher nor a key's `Equals` may change the table that is calling it,
 
 It applies to this type, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, and the `Int` and `Long` dictionaries and sets, with these exceptions:
 
-- A change made while the key passed in is being hashed is harmless: the table has not been read yet, so the call runs on the changed table.
-- When `SwissDictionary` or `SwissSet` throws during a resize, the callback's changes are undone, and the table holds what it did before the resize.
-- Overwriting the value of a key that is already present does not count as a change.
+- A change made while the key passed in is being hashed is harmless: the table has not been read yet, so the call runs on the changed table. If the change was to dispose a pooled table, the call throws `ObjectDisposedException`.
+- When `SwissDictionary` or `SwissSet` throws during a resize, the callback's changes are undone, and the table holds what it did before the resize. During that resize the hasher sees a partly filled table, so it can fail to find or remove a key that has not been moved yet.
+- Overwriting the value of a key that is already present does not count as a change. A value that the hasher overwrites during a resize can be lost.
 - A *value's* `Equals` is checked in `CelerityMultiMap.Remove(key, value)` and in the pooled dictionary's `ContainsValue`, but not elsewhere.
 
 ### Constructors

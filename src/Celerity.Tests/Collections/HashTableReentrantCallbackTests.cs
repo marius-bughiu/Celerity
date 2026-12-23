@@ -915,24 +915,72 @@ public class HashTableReentrantCallbackTests
         set.Dispose();
     }
 
-    [Fact]
-    public void PooledEnumerators_CallNoEquals()
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void EnumeratingAndResizing_CallNoEquals(string kind)
     {
-        // One that did could be left reading a buffer that Equals returned to the pool.
-        using var dictionary = new PooledCelerityDictionary<StructKey, int, LastSlotHasher<StructKey>>(LargeCapacity);
-        using var set = new PooledCeleritySet<StructKey, LastSlotHasher<StructKey>>(LargeCapacity);
-        for (int id = 1; id <= 3; id++)
-        {
-            dictionary.Add(new StructKey(id), id);
-            set.Add(new StructKey(id));
-        }
+        // One that did could change the table, or return its arrays to the pool, with nothing left to notice it.
+        Table<StructKey> table = CreateFilled<StructKey, LastSlotHasher<StructKey>>(kind, StructKey.Create);
+        Callback.OnEquals(1, () => throw new InvalidOperationException("Equals was called."));
 
-        Callback.OnEquals(1, () => Assert.Fail("Equals was called."));
-        int[] ids = [.. dictionary.Select(entry => entry.Key.Id)];
-        int[] setIds = [.. set.Select(key => key.Id)];
+        int[] ids = [.. table.Keys().Select(key => key.Id)];
+        table.EnsureCapacity(2 * LargeCapacity);
+        table.TrimExcess();
+
         Assert.False(Callback.Disarm());
         Assert.Equal([1, 2, 3], ids.Order());
-        Assert.Equal([1, 2, 3], setIds.Order());
+        AssertHolds(table, [1, 2, 3], StructKey.Create, key => key.Id);
+    }
+
+    [Theory]
+    [InlineData(nameof(CelerityDictionary<int, int, LastSlotIntHasher>))]
+    [InlineData(nameof(CeleritySet<int, LastSlotIntHasher>))]
+    [InlineData(nameof(CelerityMultiMap<int, int, LastSlotIntHasher>))]
+    [InlineData(nameof(CelerityMultiSet<int, LastSlotIntHasher>))]
+    public void Removal_WhoseKeyChangesTheTableOnTheVacantSlotAfterTheLastEntry_Throws(string kind)
+    {
+        // Finding key 1: is it default, is its slot vacant, is it key 1. Closing the gap: are the next three slots vacant.
+        foreach (Change change in Enum.GetValues<Change>())
+        {
+            Table<StructKey> table = CreateFilled<StructKey, LastSlotHasher<StructKey>>(kind, StructKey.Create);
+            int[] expected = [];
+            Callback.OnEquals(6, () => expected = Apply(table, change, StructKey.Create));
+
+            Assert.Throws<InvalidOperationException>(() => table.Remove(new StructKey(1)));
+
+            Assert.True(Callback.Disarm());
+            if (change != Change.RemoveOther) // Which removes key 1 itself.
+                AssertHolds(table, expected, StructKey.Create, key => key.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>), false)]
+    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>), true)]
+    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>), false)]
+    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>), true)]
+    public void SwissResize_WhoseHasherChangesTheDefaultKey_PutsItBack(string kind, bool present)
+    {
+        Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+        if (present)
+            table.TryAdd(0, 7);
+        Callback.OnHash(2, () =>
+        {
+            Assert.Equal(present, table.Remove(0));
+            table.TryAdd(0, 8);
+            if (present)
+                table.Remove(0);
+        });
+
+        Assert.Throws<InvalidOperationException>(table.TrimExcess);
+
+        Assert.True(Callback.Disarm());
+        Assert.Equal(present, table.Contains(0));
+        Assert.Equal(present ? 4 : 3, table.Count());
+        if (table.TryGet is not null)
+            Assert.Equal(present ? 7 : null, table.TryGet(0));
+        Assert.Equal(present, table.Remove(0));
+        AssertHolds(table, [1, 2, 3], id => id, key => key);
     }
 
     [Fact]

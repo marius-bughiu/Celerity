@@ -1057,8 +1057,9 @@ public class CelerityMultiMap<TKey, TValue, THasher>
                 ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
                 while (++_index < length)
                 {
-                    TKey? key = Unsafe.Add(ref keysRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(key))
+                    // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
+                    ref TKey? key = ref Unsafe.Add(ref keysRef, (nint)(uint)_index);
+                    if (!EmptySlot.IsZeroed(ref key))
                     {
                         _current = new Grouping(_map, key!, groups[_index]);
                         return true;

@@ -815,8 +815,9 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
                 ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
                 while (++_index < length)
                 {
-                    T? element = Unsafe.Add(ref elementsRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(element))
+                    // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
+                    ref T? element = ref Unsafe.Add(ref elementsRef, (nint)(uint)_index);
+                    if (!EmptySlot.IsZeroed(ref element))
                     {
                         _current = new KeyValuePair<T, int>(element!, counts[_index]);
                         return true;

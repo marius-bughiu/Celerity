@@ -278,7 +278,7 @@ public class CelerityDictionary<TKey, TValue, THasher>
         int length = keys.Length;
         for (int i = 0; i < length; i++)
         {
-            if (!EmptySlot.Is(Unsafe.Add(ref keysRef, (nint)(uint)i)) &&
+            if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)i)) &&
                 valueComparer.Equals(Unsafe.Add(ref valuesRef, (nint)(uint)i), value))
             {
                 return true;
@@ -639,8 +639,9 @@ public class CelerityDictionary<TKey, TValue, THasher>
                 ref TValue? valuesRef = ref MemoryMarshal.GetArrayDataReference(values);
                 while (++_index < length)
                 {
-                    TKey? key = Unsafe.Add(ref keysRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(key))
+                    // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
+                    ref TKey? key = ref Unsafe.Add(ref keysRef, (nint)(uint)_index);
+                    if (!EmptySlot.IsZeroed(ref key))
                     {
                         _current = new KeyValuePair<TKey, TValue?>(key!, Unsafe.Add(ref valuesRef, (nint)(uint)_index));
                         return true;

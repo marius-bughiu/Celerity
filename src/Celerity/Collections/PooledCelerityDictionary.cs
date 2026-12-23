@@ -1228,7 +1228,12 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
 
             int index = _hasher.Hash(key!) & mask;
             if (version != _version)
+            {
+                // The new rentals are still this call's own. The old ones may have gone back already.
+                ArrayPool<TKey?>.Shared.Return(newKeys, ClearKeysOnReturn);
+                ArrayPool<TValue?>.Shared.Return(newValues, ClearValuesOnReturn);
                 CallbackGuard.ThrowModified();
+            }
 
             while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
                 index = (index + 1) & mask;

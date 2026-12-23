@@ -554,8 +554,9 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
                 ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
                 while (++_index < length)
                 {
-                    T? item = Unsafe.Add(ref itemsRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(item))
+                    // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
+                    ref T? item = ref Unsafe.Add(ref itemsRef, (nint)(uint)_index);
+                    if (!EmptySlot.IsZeroed(ref item))
                     {
                         _current = item;
                         return true;

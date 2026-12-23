@@ -806,7 +806,11 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
 
             int index = _hasher.Hash(item!) & mask;
             if (version != _version)
+            {
+                // The new rentals are still this call's own. The old ones may have gone back already.
+                ArrayPool<T?>.Shared.Return(newSlots, ClearSlotsOnReturn);
                 CallbackGuard.ThrowModified();
+            }
 
             while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newSlotsRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
