@@ -718,8 +718,14 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         public void Dispose() { }
     }
 
-    private static bool IsDefaultValue(T item) =>
-        EmptySlot.Is(item);
+    private bool IsDefaultValue(T item)
+    {
+        bool isDefault = EmptySlot.Is(item);
+        // Only a value type's own Equals runs above, and it may have disposed the table.
+        if (typeof(T).IsValueType)
+            ThrowIfDisposed();
+        return isDefault;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ThrowIfDisposed()
@@ -740,13 +746,12 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
     // Probes against the logical mask (_mask), not slots.Length - 1, because the
     // rented array may be larger than the logical table.
     //
-    // Checks the version after each item it compares, rather than once at the end like CeleritySet: an item's
-    // Equals that resizes or disposes the set returns the array being probed to the pool, and a new owner could
-    // then fill it, leaving no empty slot to stop at.
+    // Checks the version after each item it compares: an item's Equals that resizes or disposes the set returns
+    // the array being probed to the pool, and a new owner could then fill it, leaving no empty slot to stop at.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForItem(T item, int hash)
     {
-        // The hasher, or a value-type item's Equals before it, may have disposed the table, which leaves no arrays.
+        // The hasher may have disposed the table, which leaves no arrays.
         ThrowIfDisposed();
         T?[] slots = _slots;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);

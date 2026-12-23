@@ -595,6 +595,7 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForInsert(T element, int hash, out bool wasEmpty)
     {
+        int version = _version;
         T?[] elements = _elements;
         ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
         int mask = elements.Length - 1;
@@ -606,6 +607,8 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             T? slot = Unsafe.Add(ref elementsRef, (nint)(uint)index);
             if (EmptySlot.Is(slot)) { wasEmpty = true; return index; }
             if (comparer.Equals(slot, element)) { wasEmpty = false; return index; }
+
+            CallbackGuard.ThrowIfModified<T>(version, _version);
             index = (index + 1) & mask;
         }
     }
@@ -648,6 +651,8 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
                 CallbackGuard.ThrowIfModified<T>(version, _version);
                 return index;
             }
+
+            CallbackGuard.ThrowIfModified<T>(version, _version);
             index = (index + 1) & mask;
         }
     }

@@ -964,6 +964,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForInsert(int fingerprint, TKey key, out bool wasEmpty)
     {
+        int version = _version;
         int[] fingerprints = _fingerprints;
         TKey?[] keys = _keys;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
@@ -982,6 +983,8 @@ public class HashCachingDictionary<TKey, TValue, THasher>
                 wasEmpty = false;
                 return index;
             }
+
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             index = (index + 1) & mask;
         }
     }
@@ -1026,6 +1029,8 @@ public class HashCachingDictionary<TKey, TValue, THasher>
                 CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 return index;
             }
+
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             index = (index + 1) & mask;
         }
     }

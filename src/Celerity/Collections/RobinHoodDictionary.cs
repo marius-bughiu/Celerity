@@ -967,6 +967,8 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
                 CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 return index;
             }
+
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             index = (index + 1) & mask;
             dist++;
         }

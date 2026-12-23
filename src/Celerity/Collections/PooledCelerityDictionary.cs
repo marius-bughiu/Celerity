@@ -1079,8 +1079,14 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         return Remove(item.Key);
     }
 
-    private static bool IsDefaultKey(TKey key) =>
-        EmptySlot.Is(key);
+    private bool IsDefaultKey(TKey key)
+    {
+        bool isDefault = EmptySlot.Is(key);
+        // Only a value type's own Equals runs above, and it may have disposed the table.
+        if (typeof(TKey).IsValueType)
+            ThrowIfDisposed();
+        return isDefault;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ThrowIfDisposed()
@@ -1110,13 +1116,13 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     // or already held the same key (false → overwrite). Probes against the logical
     // mask (_mask), not keys.Length - 1, because the rented array may be larger.
     //
-    // Both probes check the version after each key they compare, rather than once at the end like
-    // CelerityDictionary: a key's Equals that resizes or disposes the dictionary returns the array being probed
-    // to the pool, and a new owner could then fill it, leaving no empty slot to stop at.
+    // Both probes check the version after each key they compare: a key's Equals that resizes or disposes the
+    // dictionary returns the array being probed to the pool, and a new owner could then fill it, leaving no
+    // empty slot to stop at.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForInsert(TKey key, int hash, out bool wasEmpty)
     {
-        // The hasher, or a value-type key's Equals before it, may have disposed the table, which leaves no arrays.
+        // The hasher may have disposed the table, which leaves no arrays.
         ThrowIfDisposed();
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -1165,7 +1171,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key, int hash)
     {
-        // The hasher, or a value-type key's Equals before it, may have disposed the table, which leaves no arrays.
+        // The hasher may have disposed the table, which leaves no arrays.
         ThrowIfDisposed();
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);

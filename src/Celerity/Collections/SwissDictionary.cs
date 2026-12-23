@@ -242,7 +242,7 @@ public class SwissDictionary<TKey, TValue, THasher>
 
             int hash = _hasher.Hash(key);
             int version = _version;
-            int index = Find(key, hash);
+            int index = Find(key, hash, version);
             CallbackGuard.ThrowIfModified<TKey>(version, _version);
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
@@ -295,7 +295,7 @@ public class SwissDictionary<TKey, TValue, THasher>
 
         int hash = _hasher.Hash(key);
         int version = _version;
-        int index = Find(key, hash);
+        int index = Find(key, hash, version);
         CallbackGuard.ThrowIfModified<TKey>(version, _version);
         return index >= 0;
     }
@@ -363,7 +363,7 @@ public class SwissDictionary<TKey, TValue, THasher>
 
         int hash = _hasher.Hash(key);
         int version = _version;
-        int index = Find(key, hash);
+        int index = Find(key, hash, version);
         CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
         {
@@ -418,7 +418,7 @@ public class SwissDictionary<TKey, TValue, THasher>
 
         int hash = _hasher.Hash(key);
         int version = _version;
-        int index = Find(key, hash);
+        int index = Find(key, hash, version);
         CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
         {
@@ -1013,7 +1013,7 @@ public class SwissDictionary<TKey, TValue, THasher>
     // probe. With the checks in here the JIT inlined all of TryGetValue into its caller's loop, and then had no
     // budget left to inline a string hasher, which made string lookups 1.3x to 1.9x slower (arm64, .NET 10).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int Find(TKey key, int hash)
+    private int Find(TKey key, int hash, int version)
     {
         sbyte[] controls = _controls;
         TKey?[] keys = _keys;
@@ -1037,6 +1037,8 @@ public class SwissDictionary<TKey, TValue, THasher>
                 int slot = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)slot), key))
                     return slot;
+
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 matches &= matches - 1;
             }
 
@@ -1055,6 +1057,7 @@ public class SwissDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ProbeForInsert(TKey key, int hash, out int slot, out bool existing)
     {
+        int version = _version;
         sbyte[] controls = _controls;
         TKey?[] keys = _keys;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
@@ -1083,6 +1086,8 @@ public class SwissDictionary<TKey, TValue, THasher>
                     existing = true;
                     return;
                 }
+
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 matches &= matches - 1;
             }
 

@@ -15,10 +15,14 @@ namespace Celerity.Collections;
 /// could reach past their end.
 /// </para>
 /// <para>
-/// So each operation hashes the key first, and only then reads the version and the arrays. Once it has found its slot
-/// it compares the version, and throws if it moved. The rebuild and the removal shift hash stored keys while they
-/// move entries, so they compare it after each hash. The tables that rent their arrays also compare it after each key,
-/// because an array the table has returned to the pool may already belong to someone else.
+/// So each operation hashes the key first, and only then reads the version and the arrays. It compares the version once
+/// it has found its slot, and also after each key that did not match, because an <c>Equals</c> that kept moving entries
+/// ahead of the search could make it go on forever. It throws if the version moved. The rebuild and the removal shift
+/// hash stored keys while they move entries, so they compare it after each hash.
+/// </para>
+/// <para>
+/// The tables that rent their arrays need this most: an array the table has returned to the pool may already belong to
+/// someone else, who may have filled it.
 /// </para>
 /// </remarks>
 internal static class CallbackGuard

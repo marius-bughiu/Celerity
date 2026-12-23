@@ -207,6 +207,8 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
                 CallbackGuard.ThrowIfModified<T>(version, _version);
                 return false;
             }
+
+            CallbackGuard.ThrowIfModified<T>(version, _version);
             index = (index + 1) & mask;
         }
 
@@ -659,6 +661,8 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
                 CallbackGuard.ThrowIfModified<T>(version, _version);
                 return index;
             }
+
+            CallbackGuard.ThrowIfModified<T>(version, _version);
             index = (index + 1) & mask;
         }
     }

@@ -652,6 +652,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForInsert(TKey key, int hash, out bool wasEmpty)
     {
+        int version = _version;
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
@@ -663,6 +664,8 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
             if (EmptySlot.Is(slot)) { wasEmpty = true; return index; }
             if (comparer.Equals(slot, key)) { wasEmpty = false; return index; }
+
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             index = (index + 1) & mask;
         }
     }
@@ -705,6 +708,8 @@ public class CelerityMultiMap<TKey, TValue, THasher>
                 CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 return index;
             }
+
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             index = (index + 1) & mask;
         }
     }

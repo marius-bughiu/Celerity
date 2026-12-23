@@ -703,6 +703,8 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                     CallbackGuard.ThrowIfModified<T>(version, _version);
                     return slot;
                 }
+
+                CallbackGuard.ThrowIfModified<T>(version, _version);
                 matches &= matches - 1;
             }
 
@@ -724,6 +726,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ProbeForInsert(T item, int hash, out int slot, out bool existing)
     {
+        int version = _version;
         sbyte[] controls = _controls;
         T?[] items = _items;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
@@ -752,6 +755,8 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                     existing = true;
                     return;
                 }
+
+                CallbackGuard.ThrowIfModified<T>(version, _version);
                 matches &= matches - 1;
             }
 

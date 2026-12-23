@@ -621,6 +621,35 @@ public class HashTableReentrantCallbackTests
     }
 
     [Theory]
+    [MemberData(nameof(Tables))]
+    public void AnyCall_StopsAtTheFirstKeyThatChangedTheTable(string kind)
+    {
+        // An Equals that removed the key it was called on and added another ahead of the search, every time, would
+        // otherwise keep the search going forever.
+        StopsAtTheFirst<ClassKey>(kind, 1);
+        StopsAtTheFirst<StructKey>(kind, EqualsToFindKey3<StructKey>(kind) == 7 ? 3 : 2);
+    }
+
+    private static void StopsAtTheFirst<TKey>(string kind, int firstCompare) where TKey : IKey<TKey>
+    {
+        List<Action<Table<TKey>>> calls =
+            [.. Mutations(Create<TKey, LastSlotHasher<TKey>>(kind), TKey.Create).Select(call => call.Run)];
+        calls.Add(t => t.Contains(TKey.Create(3)));
+        foreach (Action<Table<TKey>> call in calls)
+        {
+            Table<TKey> table = CreateFilled<TKey, LastSlotHasher<TKey>>(kind, TKey.Create);
+            Callback.OnEquals(firstCompare, () =>
+            {
+                table.EnsureCapacity(2 * LargeCapacity);
+                Callback.OnEquals(1, () => throw new TimeoutException("Still comparing keys."));
+            });
+            Assert.Throws<InvalidOperationException>(() => call(table));
+            Assert.False(Callback.Disarm());
+            AssertHolds(table, [1, 2, 3], TKey.Create, key => key.Id);
+        }
+    }
+
+    [Theory]
     [MemberData(nameof(TablesAndChanges))]
     public void AnyCall_WhoseHasherChangesTheTable_SeesTheChange(string kind, Change change)
     {
@@ -779,6 +808,22 @@ public class HashTableReentrantCallbackTests
                 Assert.True(Callback.Disarm());
                 Assert.IsType(expected, thrown);
                 Assert.Throws<ObjectDisposedException>(() => table.Contains(TKey.Create(1)));
+            }
+        }
+
+        // The first Equals of a struct key asks whether it is the default one, which is kept outside the arrays.
+        foreach (bool present in (bool[])[false, true])
+        {
+            foreach (Action<Table<StructKey>> call in (Action<Table<StructKey>>[])
+                [t => t.TryAdd(default, 1), t => t.Remove(default), t => t.Contains(default), t => t.Set?.Invoke(default, 1), t => t.TryGet?.Invoke(default), t => t.Get?.Invoke(default)])
+            {
+                Table<StructKey> table = CreateFilled<StructKey, LastSlotHasher<StructKey>>(kind, StructKey.Create);
+                if (present)
+                    table.TryAdd(default, 7);
+                Callback.OnEquals(1, table.Dispose!);
+                Exception? thrown = Record.Exception(() => call(table));
+                if (Callback.Disarm()) // A set has no Set or Get to call.
+                    Assert.IsType<ObjectDisposedException>(thrown);
             }
         }
 

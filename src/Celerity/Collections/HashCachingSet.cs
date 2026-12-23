@@ -627,6 +627,7 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForInsert(int fingerprint, T item, out bool wasEmpty)
     {
+        int version = _version;
         int[] fingerprints = _fingerprints;
         T?[] items = _items;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
@@ -645,6 +646,8 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
                 wasEmpty = false;
                 return index;
             }
+
+            CallbackGuard.ThrowIfModified<T>(version, _version);
             index = (index + 1) & mask;
         }
     }
@@ -689,6 +692,8 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
                 CallbackGuard.ThrowIfModified<T>(version, _version);
                 return index;
             }
+
+            CallbackGuard.ThrowIfModified<T>(version, _version);
             index = (index + 1) & mask;
         }
     }
