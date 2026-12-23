@@ -15,22 +15,34 @@ namespace Celerity.Collections;
 /// could reach past their end.
 /// </para>
 /// <para>
-/// So each operation hashes the key first, and only then reads the version and the arrays. It compares the version once
+/// So each operation hashes the key first, and only then reads the arrays and the version. It compares the version once
 /// it has found its slot, and also after each key that did not match, because an <c>Equals</c> that kept moving entries
-/// ahead of the search could make it go on forever. It throws if the version moved. The rebuild and the removal shift
-/// hash stored keys while they move entries, so they compare it after each hash.
+/// ahead of the search could make it go on forever. It throws if the version moved. A search that ends at a vacant slot
+/// compares the version there only if it asked a key's <c>Equals</c> whether the slot is vacant. For a value type,
+/// <see cref="EmptySlot.Is{T}"/> does; a reference it tests for <c>null</c>, and the tables that keep a hash or a tag
+/// per slot look at that. The rebuild and the removal shift hash stored keys while they move entries, so they compare
+/// it after each hash.
 /// </para>
 /// <para>
 /// The tables that rent their arrays need this most: an array the table has returned to the pool may already belong to
 /// someone else, who may have filled it.
+/// </para>
+/// <para>
+/// Most searches hash the key themselves, and all of them write the comparison out instead of calling
+/// <see cref="ThrowIfModified"/>. Both are for speed. The JIT inlines a lookup into its caller's loop one call at a
+/// time, in the order they are written, until the loop's inlining budget is spent, and a string hasher alone can spend
+/// it. What comes after the hash then stays a call: the search itself, if the key were hashed in front of it, or a
+/// helper for the check, once for every key compared. Keys whose <c>Equals</c> the JIT inlines, such as the built-in
+/// numbers, are spared the comparison without a helper: the JIT sees that the search changes nothing, and drops it.
 /// </para>
 /// </remarks>
 internal static class CallbackGuard
 {
     /// <summary>
     /// Whether comparing two <typeparamref name="T"/> values may run code outside the framework. <c>false</c> only for
-    /// the built-in numbers, <see cref="char"/> and <see cref="Guid"/>, whose comparison the JIT knows; a JIT-time
-    /// constant, so tables keyed by those compile without the checks.
+    /// the built-in numbers, <see cref="char"/> and <see cref="Guid"/>, whose comparison the JIT knows. It is a JIT-time
+    /// constant, so a check behind it costs those nothing even after a loop that writes to the table, where the JIT
+    /// cannot see that the version is still the same.
     /// </summary>
     /// <typeparam name="T">The stored element or key type.</typeparam>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

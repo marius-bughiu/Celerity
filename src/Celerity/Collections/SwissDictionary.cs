@@ -240,10 +240,7 @@ public class SwissDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            int hash = _hasher.Hash(key);
-            int version = _version;
-            int index = Find(key, hash, version);
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
+            int index = Find(key, _hasher.Hash(key));
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
@@ -267,9 +264,7 @@ public class SwissDictionary<TKey, TValue, THasher>
             // the insertion: a pure overwrite never resizes, only a genuinely new
             // entry can.
             int hash = _hasher.Hash(key);
-            int version = _version;
             ProbeForInsert(key, hash, out int slot, out bool existing);
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             if (existing)
             {
                 // Pure value overwrite of an existing key: no structural change,
@@ -293,11 +288,7 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (IsDefaultKey(key))
             return _hasDefaultKey;
 
-        int hash = _hasher.Hash(key);
-        int version = _version;
-        int index = Find(key, hash, version);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
-        return index >= 0;
+        return Find(key, _hasher.Hash(key)) >= 0;
     }
 
     /// <summary>
@@ -361,10 +352,7 @@ public class SwissDictionary<TKey, TValue, THasher>
             return false;
         }
 
-        int hash = _hasher.Hash(key);
-        int version = _version;
-        int index = Find(key, hash, version);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
+        int index = Find(key, _hasher.Hash(key));
         if (index < 0)
         {
             value = default;
@@ -416,10 +404,7 @@ public class SwissDictionary<TKey, TValue, THasher>
             return true;
         }
 
-        int hash = _hasher.Hash(key);
-        int version = _version;
-        int index = Find(key, hash, version);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
+        int index = Find(key, _hasher.Hash(key));
         if (index < 0)
         {
             value = default;
@@ -474,9 +459,7 @@ public class SwissDictionary<TKey, TValue, THasher>
         // table — no resize, no _version bump, no array swap — so an active
         // enumerator stays valid (mirrors the #92 ordering on the rest of the family).
         int hash = _hasher.Hash(key);
-        int version = _version;
         ProbeForInsert(key, hash, out int slot, out bool existing);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (existing)
             return false;
 
@@ -1009,15 +992,14 @@ public class SwissDictionary<TKey, TValue, THasher>
     // keeps at least one Empty slot in the table at all times, and linear group
     // probing wraps through every group.
     //
-    // This checks the version after each key that did not match, and leaves the final check to the callers, where the
-    // other tables make it in the probe (see CallbackGuard). With the final checks in here the JIT inlined all of
-    // TryGetValue into its caller's loop, and then had no budget left to inline a string hasher, which made string
-    // lookups 1.3x to 1.9x slower (arm64, .NET 10).
+    // Only the compare can run a callback, so the version is checked after each one and nowhere else. The checks are
+    // written out for speed: see CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int Find(TKey key, int hash, int version)
+    private int Find(TKey key, int hash)
     {
         sbyte[] controls = _controls;
         TKey?[] keys = _keys;
+        int version = _version;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         var comparer = EqualityComparer<TKey>.Default;
@@ -1037,9 +1019,14 @@ public class SwissDictionary<TKey, TValue, THasher>
             {
                 int slot = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)slot), key))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
                     return slot;
+                }
 
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 matches &= matches - 1;
             }
 
@@ -1055,12 +1042,13 @@ public class SwissDictionary<TKey, TValue, THasher>
     // slot) and, if absent, returns the slot to insert into: the first Deleted
     // (tombstone) slot seen along the sequence, or the first Empty slot if none.
     // Reusing a tombstone keeps the table compact without growing the Empty budget.
+    // Checks the version as Find does.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ProbeForInsert(TKey key, int hash, out int slot, out bool existing)
     {
-        int version = _version;
         sbyte[] controls = _controls;
         TKey?[] keys = _keys;
+        int version = _version;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         var comparer = EqualityComparer<TKey>.Default;
@@ -1083,12 +1071,15 @@ public class SwissDictionary<TKey, TValue, THasher>
                 int s = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)s), key))
                 {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
                     slot = s;
                     existing = true;
                     return;
                 }
 
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 matches &= matches - 1;
             }
 
@@ -1119,10 +1110,7 @@ public class SwissDictionary<TKey, TValue, THasher>
         bool targetEmpty = _controls[slot] == Empty;
         if (targetEmpty && _growthLeft <= 0)
         {
-            Resize();
-            // The rebuilt table has no tombstones and the key is absent, so it goes in the first Empty slot
-            // on its probe path, as during the rehash: no key is compared, and nothing after the resize can throw.
-            PlaceFresh(key, value, hash);
+            ResizeAndPlace(key, value, hash);
         }
         else
         {
@@ -1136,6 +1124,17 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (targetEmpty)
             _growthLeft--;
         _version++;
+    }
+
+    // Grows or cleans the table for a known-absent key and places it. Few adds get here, so this stays a call:
+    // inlined, it would take from the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ResizeAndPlace(TKey key, TValue? value, int hash)
+    {
+        Resize();
+        // The rebuilt table has no tombstones and the key is absent, so it goes in the first Empty slot
+        // on its probe path, as during the rehash: no key is compared, and nothing after the resize can throw.
+        PlaceFresh(key, value, hash);
     }
 
     // Tombstone-aware erase. If the slot's group still holds an Empty tag, no key
@@ -1179,6 +1178,9 @@ public class SwissDictionary<TKey, TValue, THasher>
     // the EnsureCapacity / TrimExcess re-sizers, which pass an explicit target. The caller guarantees
     // newCapacity is a power of two no smaller than GroupWidth and strictly greater than the live
     // (non-default) entry count, so every PlaceFresh terminates.
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newCapacity)
     {
         sbyte[] oldControls = _controls;

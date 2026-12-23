@@ -404,8 +404,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return true;
         }
 
-        int hash = _hasher.Hash(key);
-        int index = ProbeForKey(key, hash);
+        int index = ProbeForKey(key);
         if (index < 0)
             return false;
 
@@ -458,8 +457,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return true;
         }
 
-        int hash = _hasher.Hash(key);
-        int index = ProbeForKey(key, hash);
+        int index = ProbeForKey(key);
         if (index < 0)
             return false;
 
@@ -603,10 +601,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return _defaultKeyGroup;
         }
 
-        int hash = _hasher.Hash(key);
-        int version = _version;
-        int index = ProbeForInsert(key, hash, out bool wasEmpty);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
+        int index = ProbeForInsert(key, out int hash, out bool wasEmpty);
         if (wasEmpty)
         {
             // The group comes with room for its first value (four, as its first append would allocate), so that
@@ -619,8 +614,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
                 // were. The common path allocates after this check instead, as a group allocated above it would
                 // stay live across the resize and be spilled on every add.
                 group = new List<TValue?>(FirstGroupCapacity);
-                Resize();
-                index = VacantSlot(hash);
+                index = ResizeAndFindSlot(hash);
             }
             else
             {
@@ -644,38 +638,56 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         if (IsDefaultKey(key))
             return _defaultKeyGroup;
 
-        int hash = _hasher.Hash(key);
-        int index = ProbeForKey(key, hash);
+        int index = ProbeForKey(key);
         return index < 0 ? null : _groups[index];
     }
 
+    // Both probes hash the key themselves, before they read the arrays, and write their version checks out: see
+    // CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(TKey key, int hash, out bool wasEmpty)
+    private int ProbeForInsert(TKey key, out int hash, out bool wasEmpty)
     {
-        int version = _version;
+        var comparer = EqualityComparer<TKey>.Default;
+        hash = _hasher.Hash(key);
         TKey?[] keys = _keys;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        var comparer = EqualityComparer<TKey>.Default;
         int index = hash & mask;
 
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) { wasEmpty = true; return index; }
-            if (comparer.Equals(slot, key)) { wasEmpty = false; return index; }
+            if (EmptySlot.Is(slot))
+            {
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = true;
+                return index;
+            }
+            if (comparer.Equals(slot, key))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = false;
+                return index;
+            }
 
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
 
-    // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
-    // since none can match. A growing add finds its slot with this after the resize, so the vacancy test reads
-    // the slot's bits: for a value-type key, EmptySlot.Is would call the key's Equals.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int VacantSlot(int hash)
+    // Doubles the table and returns the slot for a key that is not in it: the first vacant one on the probe path of
+    // the key's hash. Nothing that can throw runs once the entries have moved: no key is compared, since none can
+    // match, and the vacancy test reads the slot's bits, where EmptySlot.Is would call a value-type key's Equals.
+    // Only an add that grows the table gets here, so this stays a call: inlined, it would take from the JIT's budget
+    // for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int hash)
     {
+        Resize(FastUtils.DoubleCapacity(_keys.Length));
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
@@ -686,13 +698,14 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(TKey key, int hash)
+    private int ProbeForKey(TKey key)
     {
-        int version = _version;
+        var comparer = EqualityComparer<TKey>.Default;
+        int hash = _hasher.Hash(key);
         TKey?[] keys = _keys;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        var comparer = EqualityComparer<TKey>.Default;
         int index = hash & mask;
 
         while (true)
@@ -700,26 +713,30 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
             if (EmptySlot.Is(slot))
             {
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
                 return -1;
             }
             if (comparer.Equals(slot, key))
             {
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return index;
             }
 
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
-
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_keys.Length));
 
     // Rehashes every live key (and its value-group reference) into a freshly allocated key table of
     // the given power-of-two size. Shared by the doubling growth path and the EnsureCapacity /
     // TrimExcess re-sizers, which pass an explicit target. The caller guarantees newSize is a power
     // of two strictly greater than the in-table distinct-key count (so the probe loop terminates).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int version = _version;
@@ -803,8 +820,9 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             i = j;
         }
 
-        // The last thing called was a stored key's Equals, on the vacant slot that ended the loop.
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
+        // For a value type, the last thing called was a stored key's Equals, on the vacant slot that ended the loop.
+        if (typeof(TKey).IsValueType)
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
 
         Unsafe.Add(ref keysRef, (nint)(uint)i) = default;
         groups[i] = null;

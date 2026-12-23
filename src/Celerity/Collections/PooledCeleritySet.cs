@@ -61,6 +61,12 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
     /// </summary>
     protected const float DefaultLoadFactor = 0.75f;
 
+    // What a disposed set has for slots: a single vacant one, never written. A hasher can dispose the set in the middle
+    // of a call. The search that follows then ends at this slot (see EmptySlot.IsOrDisposed) and throws, so the probes
+    // need no test for disposal between the hash and the loop. One there would keep the JIT from moving the constants
+    // of a Guid's hash out of a caller's loop.
+    private static readonly T?[] DisposedSlots = new T?[1];
+
     private int _count = 0;
     private T?[] _slots;
 
@@ -249,44 +255,43 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         // no array swap. The threshold check is deferred to after the
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing array under an active enumerator (see #92).
+        var comparer = EqualityComparer<T>.Default;
         int hash = _hasher.Hash(item);
-        ThrowIfDisposed(); // Again: see ProbeForItem.
-        int version = _version;
         T?[] slots = _slots;
+        int version = _version;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = _mask;
-        var comparer = EqualityComparer<T>.Default;
         int index = hash & mask;
 
         while (true)
         {
             T? slot = Unsafe.Add(ref slotsRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) break;
+            if (EmptySlot.IsOrDisposed(slot, _disposed)) break;
             if (comparer.Equals(slot, item))
             {
-                CallbackGuard.ThrowIfModified<T>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return false;
             }
 
             // After each compare: see ProbeForItem.
-            CallbackGuard.ThrowIfModified<T>(version, _version);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
 
-        CallbackGuard.ThrowIfModified<T>(version, _version);
+        if (typeof(T).IsValueType && version != _version)
+            CallbackGuard.ThrowModified();
+        // The hasher may have disposed the set: see DisposedSlots.
+        if (_disposed)
+            ThrowDisposed();
 
         if (_count >= _threshold)
         {
-            // The item was hashed above, and the vacancy test after Resize reads bits (for a value type, EmptySlot.Is
-            // would call the item's Equals), so that nothing that can throw runs once the entries have moved: a
-            // failed add leaves the table, and live enumerators, as they were.
-            Resize();
-            slots = _slots;
-            slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
-            mask = _mask;
-            index = hash & mask;
-            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref slotsRef, (nint)(uint)index)))
-                index = (index + 1) & mask;
+            // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+            // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
+            index = ResizeAndFindSlot(hash);
+            slotsRef = ref MemoryMarshal.GetArrayDataReference(_slots);
         }
 
         Unsafe.Add(ref slotsRef, (nint)(uint)index) = item;
@@ -307,7 +312,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         if (IsDefaultValue(item))
             return _hasDefaultValue;
 
-        return ProbeForItem(item, _hasher.Hash(item)) >= 0;
+        return ProbeForItem(item) >= 0;
     }
 
     /// <summary>
@@ -332,7 +337,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
             return true;
         }
 
-        int index = ProbeForItem(item, _hasher.Hash(item));
+        int index = ProbeForItem(item);
         if (index < 0)
             return false;
 
@@ -445,7 +450,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         // Drop the reference to the now-returned array so a use-after-dispose bug
         // cannot read or corrupt a buffer the pool may have handed to someone
         // else, and so the GC can reclaim anything still pinned.
-        _slots = Array.Empty<T?>();
+        _slots = DisposedSlots;
         _size = 0;
         _mask = 0;
         _count = 0;
@@ -720,19 +725,29 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
 
     private bool IsDefaultValue(T item)
     {
-        bool isDefault = EmptySlot.Is(item);
-        // Only a value type's own Equals runs above, and it may have disposed the table.
-        if (typeof(T).IsValueType)
-            ThrowIfDisposed();
-        return isDefault;
+        if (!typeof(T).IsValueType)
+            return item is null;
+
+        // A value type's own Equals runs here, and it may dispose the set.
+        if (!EmptySlot.Is(item))
+        {
+            if (CallbackGuard.MayCallBack<T>())
+                ThrowIfDisposed();
+            return false;
+        }
+
+        ThrowIfDisposed();
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ThrowIfDisposed()
     {
         if (_disposed)
-            throw new ObjectDisposedException(nameof(PooledCeleritySet<T, THasher>));
+            ThrowDisposed();
     }
+
+    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(PooledCeleritySet<T, THasher>));
 
     private static T?[] RentSlots(int size)
     {
@@ -743,50 +758,74 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         return array;
     }
 
+    // Doubles the table and returns the slot for an element that is not in it: the first vacant one on the probe path
+    // of the element's hash. Nothing that can throw runs once the entries have moved: no element is compared, since
+    // none can match, and the vacancy test reads the slot's bits, where EmptySlot.Is would call a value-type
+    // element's Equals. Only an add that grows the table gets here, so this stays a call: inlined, it would take from
+    // the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int hash)
+    {
+        Resize(FastUtils.DoubleCapacity(_size));
+        T?[] slots = _slots;
+        ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
+        int mask = _mask;
+        int index = hash & mask;
+        while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref slotsRef, (nint)(uint)index)))
+            index = (index + 1) & mask;
+        return index;
+    }
+
     // Probes against the logical mask (_mask), not slots.Length - 1, because the
     // rented array may be larger than the logical table.
     //
     // Checks the version after each item it compares: an item's Equals that resizes or disposes the set returns
     // the array being probed to the pool, and a new owner could then fill it, leaving no empty slot to stop at.
+    // Hashes the item itself and writes the checks out for speed, as TryAdd does: see CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(T item, int hash)
+    private int ProbeForItem(T item)
     {
-        // The hasher may have disposed the table, which leaves no arrays.
-        ThrowIfDisposed();
+        var comparer = EqualityComparer<T>.Default;
+        int hash = _hasher.Hash(item);
         T?[] slots = _slots;
+        int version = _version;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = _mask;
-        int version = _version;
-        var comparer = EqualityComparer<T>.Default;
         int index = hash & mask;
 
         while (true)
         {
             T? slot = Unsafe.Add(ref slotsRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot))
+            if (EmptySlot.IsOrDisposed(slot, _disposed))
             {
-                CallbackGuard.ThrowIfModified<T>(version, _version);
+                if (typeof(T).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                // The hasher may have disposed the set: see DisposedSlots.
+                if (_disposed)
+                    ThrowDisposed();
                 return -1;
             }
-
             if (comparer.Equals(slot, item))
             {
-                CallbackGuard.ThrowIfModified<T>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return index;
             }
 
-            CallbackGuard.ThrowIfModified<T>(version, _version);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
-
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_size));
 
     // Rehashes every live element into a freshly rented array of the given power-of-two size, then
     // returns the old buffer to the pool. Shared by the doubling growth path and the
     // EnsureCapacity / TrimExcess re-sizers, which pass an explicit target. The caller guarantees
     // newSize is a power of two strictly greater than the in-table live count (so the probe loop
     // always finds a vacant slot).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int version = _version;
@@ -876,8 +915,9 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
             i = j;
         }
 
-        // The last thing called was an item's Equals, on the vacant slot that ended the loop.
-        CallbackGuard.ThrowIfModified<T>(version, _version);
+        // For a value type, the last thing called was an item's Equals, on the vacant slot that ended the loop.
+        if (typeof(T).IsValueType)
+            CallbackGuard.ThrowIfModified<T>(version, _version);
 
         Unsafe.Add(ref slotsRef, (nint)(uint)i) = default;
     }

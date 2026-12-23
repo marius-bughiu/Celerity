@@ -190,12 +190,12 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing array under an active enumerator (see
         // issue #92).
+        var comparer = EqualityComparer<T>.Default;
         int hash = _hasher.Hash(item);
-        int version = _version;
         T?[] slots = _slots;
+        int version = _version;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        var comparer = EqualityComparer<T>.Default;
         int index = hash & mask;
 
         while (true)
@@ -204,28 +204,25 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
             if (EmptySlot.Is(slot)) break;
             if (comparer.Equals(slot, item))
             {
-                CallbackGuard.ThrowIfModified<T>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return false;
             }
 
-            CallbackGuard.ThrowIfModified<T>(version, _version);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
 
-        CallbackGuard.ThrowIfModified<T>(version, _version);
+        if (typeof(T).IsValueType && version != _version)
+            CallbackGuard.ThrowModified();
 
         if (_count >= _threshold)
         {
-            // The item was hashed above, and the vacancy test after Resize reads bits (for a value type, EmptySlot.Is
-            // would call the item's Equals), so that nothing that can throw runs once the entries have moved: a
-            // failed add leaves the table, and live enumerators, as they were.
-            Resize();
-            slots = _slots;
-            slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
-            mask = slots.Length - 1;
-            index = hash & mask;
-            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref slotsRef, (nint)(uint)index)))
-                index = (index + 1) & mask;
+            // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+            // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
+            index = ResizeAndFindSlot(hash);
+            slotsRef = ref MemoryMarshal.GetArrayDataReference(_slots);
         }
 
         Unsafe.Add(ref slotsRef, (nint)(uint)index) = item;
@@ -244,7 +241,7 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
         if (IsDefaultValue(item))
             return _hasDefaultValue;
 
-        return ProbeForItem(item, _hasher.Hash(item)) >= 0;
+        return ProbeForItem(item) >= 0;
     }
 
     /// <summary>
@@ -267,8 +264,7 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
             return true;
         }
 
-        int hash = _hasher.Hash(item);
-        int index = ProbeForItem(item, hash);
+        int index = ProbeForItem(item);
         if (index < 0)
             return false;
 
@@ -638,14 +634,35 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(T item, int hash)
+    // Doubles the table and returns the slot for an element that is not in it: the first vacant one on the probe path
+    // of the element's hash. Nothing that can throw runs once the entries have moved: no element is compared, since
+    // none can match, and the vacancy test reads the slot's bits, where EmptySlot.Is would call a value-type
+    // element's Equals. Only an add that grows the table gets here, so this stays a call: inlined, it would take from
+    // the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int hash)
     {
-        int version = _version;
+        Resize(FastUtils.DoubleCapacity(_slots.Length));
         T?[] slots = _slots;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
+        int index = hash & mask;
+        while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref slotsRef, (nint)(uint)index)))
+            index = (index + 1) & mask;
+        return index;
+    }
+
+    // Hashes the item itself, before it reads the array, and writes its version checks out, as TryAdd does: see
+    // CallbackGuard.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ProbeForItem(T item)
+    {
         var comparer = EqualityComparer<T>.Default;
+        int hash = _hasher.Hash(item);
+        T?[] slots = _slots;
+        int version = _version;
+        ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
+        int mask = slots.Length - 1;
         int index = hash & mask;
 
         while (true)
@@ -653,26 +670,30 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
             T? slot = Unsafe.Add(ref slotsRef, (nint)(uint)index);
             if (EmptySlot.Is(slot))
             {
-                CallbackGuard.ThrowIfModified<T>(version, _version);
+                if (typeof(T).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
                 return -1;
             }
             if (comparer.Equals(slot, item))
             {
-                CallbackGuard.ThrowIfModified<T>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return index;
             }
 
-            CallbackGuard.ThrowIfModified<T>(version, _version);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
-
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_slots.Length));
 
     // Rehashes every live element into a freshly allocated table of the given power-of-two size.
     // Shared by the doubling growth path and the EnsureCapacity / TrimExcess re-sizers, which pass
     // an explicit target. The caller guarantees newSize is a power of two strictly greater than the
     // in-table live count (so the probe loop always finds a vacant slot).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int version = _version;
@@ -768,8 +789,9 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
             i = j;
         }
 
-        // The last thing called was a stored item's Equals, on the vacant slot that ended the loop.
-        CallbackGuard.ThrowIfModified<T>(version, _version);
+        // For a value type, the last thing called was a stored item's Equals, on the vacant slot that ended the loop.
+        if (typeof(T).IsValueType)
+            CallbackGuard.ThrowIfModified<T>(version, _version);
 
         Unsafe.Add(ref slotsRef, (nint)(uint)i) = default;
     }

@@ -25,6 +25,12 @@ public class HashTableReentrantCallbackTests
     // Runs an action once, during the Nth Equals or hash after it is armed.
     private static class Callback
     {
+        // No test here comes near this many calls after arming an action. An operation that does would never end.
+        private const int CallLimit = 100_000;
+
+        [ThreadStatic]
+        private static int s_calls;
+
         [ThreadStatic]
         private static int s_equalsLeft;
 
@@ -34,24 +40,38 @@ public class HashTableReentrantCallbackTests
         [ThreadStatic]
         private static Action? s_action;
 
-        public static void OnEquals(int n, Action action) => (s_equalsLeft, s_hashesLeft, s_action) = (n, 0, action);
+        // How many keys have been hashed.
+        [ThreadStatic]
+        public static int Hashes;
 
-        public static void OnHash(int n, Action action) => (s_equalsLeft, s_hashesLeft, s_action) = (0, n, action);
+        public static void OnEquals(int n, Action action) => Arm(n, 0, action);
+
+        public static void OnHash(int n, Action action) => Arm(0, n, action);
 
         // Returns whether the action ran.
         public static bool Disarm()
         {
             bool ran = s_action is null;
-            (s_equalsLeft, s_hashesLeft, s_action) = (0, 0, null);
+            Arm(0, 0, null);
             return ran;
         }
 
+        private static void Arm(int equals, int hashes, Action? action) =>
+            (s_equalsLeft, s_hashesLeft, s_action, s_calls) = (equals, hashes, action, 0);
+
         public static void Equals() => Tick(ref s_equalsLeft);
 
-        public static void Hash() => Tick(ref s_hashesLeft);
+        public static void Hash()
+        {
+            Hashes++;
+            Tick(ref s_hashesLeft);
+        }
 
         private static void Tick(ref int left)
         {
+            if (++s_calls > CallLimit)
+                throw new TimeoutException("The call does not end.");
+
             if (left > 0 && --left == 0)
             {
                 Action action = s_action!;
@@ -88,6 +108,10 @@ public class HashTableReentrantCallbackTests
     // Equals also runs on this one to test a slot, or the key itself, for default.
     public readonly struct StructKey(int id) : IKey<StructKey>
     {
+        // What Equals answers for two ids, if not whether they are equal.
+        [ThreadStatic]
+        public static Func<int, int, bool>? Answer;
+
         public int Id => id;
 
         public static StructKey Create(int id) => new(id);
@@ -95,7 +119,7 @@ public class HashTableReentrantCallbackTests
         public bool Equals(StructKey other)
         {
             Callback.Equals();
-            return other.Id == Id;
+            return Answer is null ? other.Id == Id : Answer(Id, other.Id);
         }
 
         public override bool Equals(object? obj) => obj is StructKey other && Equals(other);
@@ -531,12 +555,18 @@ public class HashTableReentrantCallbackTests
 
     [Theory]
     [MemberData(nameof(Tables))]
-    public void Trim_WhoseHasherFillsTheTable_DoesNotSearchForAVacantSlotForever(string kind)
+    public async Task Trim_WhoseHasherFillsTheTable_DoesNotSearchForAVacantSlotForever(string kind)
     {
-        // The trimmed table has too few slots for what the hasher adds to the old one.
         if (kind.StartsWith("HashCaching"))
             return;
 
+        // On another thread, because a search that never ended would block the whole test run: it calls no key's code.
+        await Task.Run(() => TrimAndGrowWhileTheHasherChangesTheTable(kind)).WaitAsync(TimeSpan.FromMinutes(1));
+    }
+
+    private static void TrimAndGrowWhileTheHasherChangesTheTable(string kind)
+    {
+        // The trimmed table has too few slots for what the hasher adds to the old one.
         Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
         Callback.OnHash(1, () =>
         {
@@ -789,7 +819,8 @@ public class HashTableReentrantCallbackTests
     [MemberData(nameof(PooledTables))]
     public void PooledTable_DisposedByItsOwnCallback_Throws(string kind)
     {
-        void Check<TKey>(Action<int, Action> arm, int n, Type expected) where TKey : IKey<TKey>
+        void Check<TKey>(Action<int, Action> arm, int n, Type expected, Func<int, int, bool>? answer = null)
+            where TKey : IKey<TKey>
         {
             List<Action<Table<TKey>>> calls =
                 [.. Mutations(Create<TKey, LastSlotHasher<TKey>>(kind), TKey.Create).Select(call => call.Run)];
@@ -803,10 +834,18 @@ public class HashTableReentrantCallbackTests
             foreach (Action<Table<TKey>> call in calls)
             {
                 Table<TKey> table = CreateFilled<TKey, LastSlotHasher<TKey>>(kind, TKey.Create);
-                arm(n, table.Dispose!);
+                int hashes = 0;
+                arm(n, () =>
+                {
+                    table.Dispose!();
+                    hashes = Callback.Hashes;
+                    StructKey.Answer = answer;
+                });
                 Exception? thrown = Record.Exception(() => call(table));
+                StructKey.Answer = null;
                 Assert.True(Callback.Disarm());
                 Assert.IsType(expected, thrown);
+                Assert.Equal(hashes, Callback.Hashes); // The hasher is not asked for a table that is gone.
                 Assert.Throws<ObjectDisposedException>(() => table.Contains(TKey.Create(1)));
             }
         }
@@ -833,6 +872,16 @@ public class HashTableReentrantCallbackTests
         Check<ClassKey>(Callback.OnEquals, 1, typeof(InvalidOperationException));
         Check<StructKey>(Callback.OnEquals, 2, typeof(InvalidOperationException));
         Check<StructKey>(Callback.OnEquals, 3, typeof(InvalidOperationException));
+
+        // A disposed table has one vacant slot left. A struct key's Equals, which otherwise tells whether a slot is
+        // vacant, must have no say in that, as it may have lost what it needs. First the default key equals every key
+        // but itself, so that the slot seems to hold the key; then nothing equals anything, so that a search would
+        // never end.
+        foreach (Func<int, int, bool> answer in (Func<int, int, bool>[])[(a, b) => a == 0 && b != 0, (_, _) => false])
+        {
+            Check<StructKey>(Callback.OnHash, 1, typeof(ObjectDisposedException), answer);
+            Check<StructKey>(Callback.OnEquals, 1, typeof(ObjectDisposedException), answer);
+        }
     }
 
     [Theory]

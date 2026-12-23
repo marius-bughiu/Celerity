@@ -51,6 +51,36 @@ internal static class EmptySlot
     }
 
     /// <summary>
+    /// <see cref="Is{T}"/> for a pooled table, which has a single vacant slot left once it is disposed.
+    /// </summary>
+    /// <remarks>
+    /// A hasher can dispose the table in the middle of a call, and the search that follows must stop at that slot. A
+    /// value type's own <c>Equals</c> is therefore not asked about it: it might say that the slot is not vacant, and
+    /// the search would take it for an element's.
+    /// </remarks>
+    /// <typeparam name="T">The stored element or key type.</typeparam>
+    /// <param name="slot">The slot contents to test.</param>
+    /// <param name="disposed">Whether the table has been disposed.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsOrDisposed<T>(T? slot, bool disposed)
+    {
+        // In two methods because the JIT counts all of an inlined method against its budget for the caller's loop, the
+        // part that a reference type never runs included.
+        return typeof(T).IsValueType ? IsValueOrDisposed(slot, disposed) : slot is null;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsValueOrDisposed<T>(T? slot, bool disposed)
+    {
+        // These compare as the runtime does, so they are spared the test. The types are written out because the answer
+        // of CallbackGuard.MayCallBack comes too late for the JIT to compile the comparison into a plain branch.
+        if (typeof(T).IsPrimitive || typeof(T) == typeof(Guid))
+            return Is(slot);
+
+        return disposed || Is(slot);
+    }
+
+    /// <summary>
     /// Returns <c>true</c> when <paramref name="slot"/> holds <c>default(T)</c> bit for bit. Unlike
     /// <see cref="Is{T}"/>, it runs none of the element type's code.
     /// </summary>

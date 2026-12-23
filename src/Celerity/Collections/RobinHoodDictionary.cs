@@ -939,9 +939,9 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key, int hash)
     {
-        int version = _version;
         TKey?[] keys = _keys;
         int[] distances = _distances;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         ref int distRef = ref MemoryMarshal.GetArrayDataReference(distances);
         int mask = keys.Length - 1;
@@ -952,23 +952,21 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot))
+            if (EmptySlot.Is(slot) || Unsafe.Add(ref distRef, (nint)(uint)index) < dist)
             {
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
-                return -1;
-            }
-            if (Unsafe.Add(ref distRef, (nint)(uint)index) < dist)
-            {
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
                 return -1;
             }
             if (comparer.Equals(slot, key))
             {
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return index;
             }
 
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
             dist++;
         }
@@ -1034,12 +1032,18 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         }
     }
 
+    // Only an add that grows the table gets here, so this stays a call: inlined, it would take from the JIT's budget
+    // for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize() => Resize(FastUtils.DoubleCapacity(_keys.Length));
 
     // Rehashes every live entry into freshly allocated tables of the given power-of-two size via the
     // Robin Hood insertion path. Shared by the doubling growth path and the EnsureCapacity /
     // TrimExcess re-sizers, which pass an explicit target. The caller guarantees newSize is a power
     // of two strictly greater than the in-table live count (so every InsertAbsent terminates).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int version = _version;

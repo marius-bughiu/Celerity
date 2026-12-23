@@ -218,8 +218,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            int fingerprint = Fingerprint(key);
-            int index = ProbeForKey(key, fingerprint);
+            int index = ProbeForKey(key);
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
@@ -243,14 +242,10 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             // existing key never resizes: only a new entry can push Count over
             // the threshold. On a new-key-at-threshold insert we resize and
             // place the key in the doubled table without comparing keys.
-            int fingerprint = Fingerprint(key);
-            int version = _version;
-            int index = ProbeForInsert(fingerprint, key, out bool isNewEntry);
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
+            int index = ProbeForInsert(key, out int fingerprint, out bool isNewEntry);
             if (isNewEntry && _count >= _threshold)
             {
-                Resize();
-                index = VacantSlot(fingerprint);
+                index = ResizeAndFindSlot(fingerprint);
             }
 
             WriteSlot(index, fingerprint, key, value);
@@ -276,7 +271,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         if (IsDefaultKey(key))
             return _hasDefaultKey;
 
-        return ProbeForKey(key, Fingerprint(key)) >= 0;
+        return ProbeForKey(key) >= 0;
     }
 
     /// <summary>
@@ -339,8 +334,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             return false;
         }
 
-        int fingerprint = Fingerprint(key);
-        int index = ProbeForKey(key, fingerprint);
+        int index = ProbeForKey(key);
         if (index < 0)
         {
             value = default;
@@ -392,8 +386,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             return true;
         }
 
-        int fingerprint = Fingerprint(key);
-        int index = ProbeForKey(key, fingerprint);
+        int index = ProbeForKey(key);
         if (index < 0)
         {
             value = default;
@@ -450,17 +443,13 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         // no array swap. The threshold check is deferred to after the
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing arrays under an active enumerator.
-        int fingerprint = Fingerprint(key);
-        int version = _version;
-        int index = ProbeForInsert(fingerprint, key, out bool wasEmpty);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
+        int index = ProbeForInsert(key, out int fingerprint, out bool wasEmpty);
         if (!wasEmpty)
             return false;
 
         if (_count >= _threshold)
         {
-            Resize();
-            index = VacantSlot(fingerprint);
+            index = ResizeAndFindSlot(fingerprint);
         }
 
         WriteSlot(index, fingerprint, key, value);
@@ -961,39 +950,52 @@ public class HashCachingDictionary<TKey, TValue, THasher>
     // cached fingerprint matches, so cache-cold misses and expensive-equality
     // keys short-circuit on a single integer compare. The bound is structural:
     // `mask = length - 1` and `index = ... & mask` keep `index ∈ [0, length)`.
+    //
+    // Both probes hash the key themselves, before they read the arrays, and write their version checks out: see
+    // CallbackGuard. Only the compare can run a callback, so a vacant slot needs no check.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(int fingerprint, TKey key, out bool wasEmpty)
+    private int ProbeForInsert(TKey key, out int fingerprint, out bool wasEmpty)
     {
-        int version = _version;
+        var comparer = EqualityComparer<TKey>.Default;
+        fingerprint = Fingerprint(key);
         int[] fingerprints = _fingerprints;
         TKey?[] keys = _keys;
+        int version = _version;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = fingerprints.Length - 1;
-        var comparer = EqualityComparer<TKey>.Default;
         int index = fingerprint & mask;
 
         while (true)
         {
             int slotFp = Unsafe.Add(ref fpRef, (nint)(uint)index);
             if (slotFp == 0) { wasEmpty = true; return index; }
-            if (slotFp == fingerprint &&
-                comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)index), key))
+            if (slotFp == fingerprint)
             {
-                wasEmpty = false;
-                return index;
+                if (comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)index), key))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    wasEmpty = false;
+                    return index;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
             }
 
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             index = (index + 1) & mask;
         }
     }
 
-    // The first vacant slot on a fingerprint's probe path, for a key known to be absent: no key is compared,
-    // since none can match. A growing add finds its slot with this, so that nothing after the resize calls Equals.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int VacantSlot(int fingerprint)
+    // Doubles the table and returns the slot for a key that is not in it: the first vacant one on the probe path of
+    // the key's fingerprint. No key is compared, since none can match, so nothing that can throw runs once the
+    // entries have moved. Only an add that grows the table gets here, so this stays a call: inlined, it would take
+    // from the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int fingerprint)
     {
+        Resize(FastUtils.DoubleCapacity(_keys.Length));
         int[] fingerprints = _fingerprints;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
         int mask = fingerprints.Length - 1;
@@ -1004,43 +1006,46 @@ public class HashCachingDictionary<TKey, TValue, THasher>
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(TKey key, int fingerprint)
+    private int ProbeForKey(TKey key)
     {
-        int version = _version;
+        var comparer = EqualityComparer<TKey>.Default;
+        int fingerprint = Fingerprint(key);
         int[] fingerprints = _fingerprints;
         TKey?[] keys = _keys;
+        int version = _version;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = fingerprints.Length - 1;
-        var comparer = EqualityComparer<TKey>.Default;
         int index = fingerprint & mask;
 
         while (true)
         {
             int slotFp = Unsafe.Add(ref fpRef, (nint)(uint)index);
-            if (slotFp == 0)
+            if (slotFp == 0) return -1;
+            if (slotFp == fingerprint)
             {
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
-                return -1;
-            }
-            if (slotFp == fingerprint &&
-                comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)index), key))
-            {
-                CallbackGuard.ThrowIfModified<TKey>(version, _version);
-                return index;
+                if (comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)index), key))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    return index;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
             }
 
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             index = (index + 1) & mask;
         }
     }
-
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_keys.Length));
 
     // Rehashes every live entry into freshly allocated tables of the given power-of-two size.
     // Shared by the doubling growth path and the EnsureCapacity / TrimExcess re-sizers, which pass
     // an explicit target. The caller guarantees newSize is a power of two strictly greater than the
     // in-table live count (so the probe loop always finds a vacant slot).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int mask = newSize - 1;

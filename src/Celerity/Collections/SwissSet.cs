@@ -250,9 +250,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         // table — no resize, no _version bump, no array swap — so an active
         // enumerator stays valid (mirrors the #92 ordering on the rest of the family).
         int hash = _hasher.Hash(item);
-        int version = _version;
         ProbeForInsert(item, hash, out int slot, out bool existing);
-        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (existing)
             return false;
 
@@ -674,12 +672,15 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // bits, the stored control tag). Termination is guaranteed: the load factor
     // keeps at least one Empty slot in the table at all times, and linear group
     // probing wraps through every group.
+    //
+    // Only the compare can run a callback, so the version is checked after each one and nowhere else. The checks are
+    // written out for speed: see CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(T item, int hash)
     {
-        int version = _version;
         sbyte[] controls = _controls;
         T?[] items = _items;
+        int version = _version;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
         var comparer = EqualityComparer<T>.Default;
@@ -700,19 +701,18 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                 int slot = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)slot), item))
                 {
-                    CallbackGuard.ThrowIfModified<T>(version, _version);
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
                     return slot;
                 }
 
-                CallbackGuard.ThrowIfModified<T>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 matches &= matches - 1;
             }
 
             if (Vector128.Equals(ctrl, empty).ExtractMostSignificantBits() != 0)
-            {
-                CallbackGuard.ThrowIfModified<T>(version, _version);
                 return -1;
-            }
 
             group = (group + 1) & mask;
         }
@@ -723,12 +723,13 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // slot) and, if absent, returns the slot to insert into: the first Deleted
     // (tombstone) slot seen along the sequence, or the first Empty slot if none.
     // Reusing a tombstone keeps the table compact without growing the Empty budget.
+    // Checks the version as Find does.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ProbeForInsert(T item, int hash, out int slot, out bool existing)
     {
-        int version = _version;
         sbyte[] controls = _controls;
         T?[] items = _items;
+        int version = _version;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
         var comparer = EqualityComparer<T>.Default;
@@ -751,12 +752,15 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                 int s = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)s), item))
                 {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
                     slot = s;
                     existing = true;
                     return;
                 }
 
-                CallbackGuard.ThrowIfModified<T>(version, _version);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 matches &= matches - 1;
             }
 
@@ -787,10 +791,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         bool targetEmpty = _controls[slot] == Empty;
         if (targetEmpty && _growthLeft <= 0)
         {
-            Resize();
-            // The rebuilt table has no tombstones and the item is absent, so it goes in the first Empty slot
-            // on its probe path, as during the rehash: no item is compared, and nothing after the resize can throw.
-            PlaceFresh(item, hash);
+            ResizeAndPlace(item, hash);
         }
         else
         {
@@ -803,6 +804,17 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         if (targetEmpty)
             _growthLeft--;
         _version++;
+    }
+
+    // Grows or cleans the table for a known-absent item and places it. Few adds get here, so this stays a call:
+    // inlined, it would take from the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ResizeAndPlace(T item, int hash)
+    {
+        Resize();
+        // The rebuilt table has no tombstones and the item is absent, so it goes in the first Empty slot
+        // on its probe path, as during the rehash: no item is compared, and nothing after the resize can throw.
+        PlaceFresh(item, hash);
     }
 
     // Tombstone-aware erase. If the slot's group still holds an Empty tag, no
@@ -845,6 +857,9 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // the EnsureCapacity / TrimExcess re-sizers, which pass an explicit target. The caller guarantees
     // newCapacity is a power of two no smaller than GroupWidth and strictly greater than the live
     // (non-default) element count, so every PlaceFresh terminates.
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newCapacity)
     {
         sbyte[] oldControls = _controls;
