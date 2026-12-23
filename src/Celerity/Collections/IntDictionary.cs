@@ -1030,6 +1030,7 @@ public class IntDictionary<TValue, THasher>
     // than the in-table live count (so the probe loop always finds a vacant slot).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         int[] oldKeys = _keys;
         TValue?[] oldValues = _values;
@@ -1061,6 +1062,9 @@ public class IntDictionary<TValue, THasher>
                 continue;
 
             int index = _hasher.Hash(key) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
             while (Unsafe.Add(ref newKeysRef, (nint)(uint)index) != EmptyKey)
                 index = (index + 1) & mask;
 
@@ -1083,6 +1087,7 @@ public class IntDictionary<TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         int[] keys = _keys;
         TValue?[] values = _values;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -1099,6 +1104,8 @@ public class IntDictionary<TValue, THasher>
                 break;
 
             int k = _hasher.Hash(candidateKey) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift keys[j] into the gap at i iff the probe chain from its
             // natural slot k to its current slot j passes through i (so

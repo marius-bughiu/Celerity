@@ -294,9 +294,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         }
 
         int hash = _hasher.Hash(item);
-        int version = _version;
         int index = Find(item, hash);
-        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 
@@ -679,6 +677,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(T item, int hash)
     {
+        int version = _version;
         sbyte[] controls = _controls;
         T?[] items = _items;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
@@ -700,12 +699,18 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             {
                 int slot = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)slot), item))
+                {
+                    CallbackGuard.ThrowIfModified<T>(version, _version);
                     return slot;
+                }
                 matches &= matches - 1;
             }
 
             if (Vector128.Equals(ctrl, empty).ExtractMostSignificantBits() != 0)
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
                 return -1;
+            }
 
             group = (group + 1) & mask;
         }
@@ -843,6 +848,8 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         int oldGroupsMask = _numGroupsMask;
         int oldThreshold = _threshold;
         int oldGrowthLeft = _growthLeft;
+        int oldCount = _count;
+        bool oldHasDefault = _hasDefaultValue;
 
         sbyte[] newControls = new sbyte[newCapacity];
         newControls.AsSpan().Fill(Empty);
@@ -872,6 +879,9 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             _numGroupsMask = oldGroupsMask;
             _threshold = oldThreshold;
             _growthLeft = oldGrowthLeft;
+            // Only a hasher that changed the table makes these differ. What it did went into the arrays dropped here.
+            _count = oldCount;
+            _hasDefaultValue = oldHasDefault;
             throw;
         }
     }
@@ -881,6 +891,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RehashFrom(sbyte[] oldControls, T?[] oldItems, int oldCapacity)
     {
+        int version = _version;
         ref sbyte oldControlsRef = ref MemoryMarshal.GetArrayDataReference(oldControls);
         ref T? oldItemsRef = ref MemoryMarshal.GetArrayDataReference(oldItems);
         for (int i = 0; i < oldCapacity; i++)
@@ -888,7 +899,11 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             if (Unsafe.Add(ref oldControlsRef, (nint)(uint)i) >= 0)
             {
                 T item = Unsafe.Add(ref oldItemsRef, (nint)(uint)i)!;
-                PlaceFresh(item, _hasher.Hash(item));
+                int hash = _hasher.Hash(item);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+
+                PlaceFresh(item, hash);
             }
         }
     }

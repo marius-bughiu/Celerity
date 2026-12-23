@@ -36,13 +36,14 @@ The `where THasher : struct, IHashProvider<TKey>` constraint lets the JIT devirt
 
 ### Callbacks must not change the table
 
-Neither the hasher nor a key's `Equals` may change the table that is calling it, by adding, removing, clearing or resizing. This holds for every open-addressed table: this type, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood` and `HashCaching` relatives, `CelerityMultiMap` and `CelerityMultiSet`. None of them reads or writes outside its arrays if it happens, and:
+Neither the hasher nor a key's `Equals` may change the table that is calling it, by adding, removing, clearing or resizing. If one does so while the call compares keys, closes the gap a removal leaves, or rehashes entries for a resize, the call throws `InvalidOperationException` and the table keeps what the callback did. This holds for lookups as well as for adds and removals.
 
-- A call that adds, sets or removes throws `InvalidOperationException` when an `Equals` it ran to compare the key with those in the table changed the table. The table keeps what that `Equals` did and nothing else.
-- A lookup answers from the table as it was when the key was hashed. In `PooledCelerityDictionary` and `PooledCeleritySet` it throws `InvalidOperationException` instead, because an array the table has returned to the pool may already belong to someone else.
-- A call that resizes a `CelerityDictionary` or a pooled table throws `InvalidOperationException` if entries are added or removed while it rehashes the others.
+It applies to this type, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, and the `Int` and `Long` dictionaries and sets, with these exceptions:
 
-Other changes are not detected, and can leave the contents and `Count` wrong: one made while a removal closes the gap it leaves (the pooled tables do detect it), or while any other table is resized.
+- A change made while the key passed in is being hashed is harmless: the table has not been read yet, so the call runs on the changed table.
+- When `SwissDictionary` or `SwissSet` throws during a resize, the callback's changes are undone, and the table holds what it did before the resize.
+- Overwriting the value of a key that is already present does not count as a change.
+- A *value's* `Equals` is checked in `CelerityMultiMap.Remove(key, value)` and in the pooled dictionary's `ContainsValue`, but not elsewhere.
 
 ### Constructors
 

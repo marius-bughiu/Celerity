@@ -1029,6 +1029,7 @@ public class LongDictionary<TValue, THasher>
     // than the in-table live count (so the probe loop always finds a vacant slot).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         long[] oldKeys = _keys;
         TValue?[] oldValues = _values;
@@ -1060,6 +1061,9 @@ public class LongDictionary<TValue, THasher>
                 continue;
 
             int index = _hasher.Hash(key) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
             while (Unsafe.Add(ref newKeysRef, (nint)(uint)index) != EmptyKey)
                 index = (index + 1) & mask;
 
@@ -1082,6 +1086,7 @@ public class LongDictionary<TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         long[] keys = _keys;
         TValue?[] values = _values;
         ref long keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -1098,6 +1103,8 @@ public class LongDictionary<TValue, THasher>
                 break;
 
             int k = _hasher.Hash(candidateKey) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift keys[j] into the gap at i iff the probe chain from its
             // natural slot k to its current slot j passes through i (so

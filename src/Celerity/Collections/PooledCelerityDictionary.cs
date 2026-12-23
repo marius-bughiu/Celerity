@@ -323,12 +323,17 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     public bool ContainsValue(TValue? value)
     {
         ThrowIfDisposed();
+        int version = _version;
         var valueComparer = EqualityComparer<TValue?>.Default;
 
-        if (_hasDefaultKey && valueComparer.Equals(_defaultKeyValue, value))
-            return true;
+        if (_hasDefaultKey)
+        {
+            bool isDefaultValue = valueComparer.Equals(_defaultKeyValue, value);
+            CallbackGuard.ThrowIfModified<TValue>(version, _version);
+            if (isDefaultValue)
+                return true;
+        }
 
-        int version = _version;
         TKey?[] keys = _keys;
         TValue?[] values = _values;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -336,23 +341,20 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         // Bound by the logical size, not keys.Length: the rented array may have a
         // garbage tail beyond _size that was never cleared.
         int length = _size;
-        bool found = false;
         for (int i = 0; i < length; i++)
         {
-            if (!EmptySlot.Is(Unsafe.Add(ref keysRef, (nint)(uint)i)) &&
-                valueComparer.Equals(Unsafe.Add(ref valuesRef, (nint)(uint)i), value))
-            {
-                found = true;
-                break;
-            }
+            // Vacancy is read from the slot's bits, which calls no Equals. Comparing a value does, and one that resizes
+            // or disposes the dictionary returns these arrays to the pool, so stop there.
+            if (EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)i)))
+                continue;
+
+            bool found = valueComparer.Equals(Unsafe.Add(ref valuesRef, (nint)(uint)i), value);
+            CallbackGuard.ThrowIfModified<TValue>(version, _version);
+            if (found)
+                return true;
         }
 
-        // An Equals that resized or disposed the dictionary gave these arrays back to the pool, so what the loop
-        // read may have been someone else's.
-        if (version != _version)
-            CallbackGuard.ThrowModified();
-
-        return found;
+        return false;
     }
 
     /// <summary>
@@ -750,9 +752,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         /// </exception>
         public bool MoveNext()
         {
-            // Dispose() empties the table without bumping _version, so check it
-            // first: otherwise a live enumerator would just see an empty dictionary
-            // and stop early instead of failing.
+            // Dispose() bumps _version too, so check it first, to say what happened.
             _dict.ThrowIfDisposed();
             if (_version != _dict._version)
                 throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
@@ -777,8 +777,9 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
                 ref TValue? valuesRef = ref MemoryMarshal.GetArrayDataReference(values);
                 while (++_index < length)
                 {
-                    TKey? key = Unsafe.Add(ref keysRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(key))
+                    // Read from the slot's bits: a value-type key's Equals could return these arrays to the pool.
+                    ref TKey? key = ref Unsafe.Add(ref keysRef, (nint)(uint)_index);
+                    if (!EmptySlot.IsZeroed(ref key))
                     {
                         _current = new KeyValuePair<TKey, TValue?>(key!, Unsafe.Add(ref valuesRef, (nint)(uint)_index));
                         return true;
@@ -802,9 +803,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         /// </exception>
         public void Reset()
         {
-            // Dispose() empties the table without bumping _version, so check it
-            // first: otherwise a live enumerator would just see an empty dictionary
-            // and stop early instead of failing.
+            // Dispose() bumps _version too, so check it first, to say what happened.
             _dict.ThrowIfDisposed();
             if (_version != _dict._version)
                 throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
@@ -1222,27 +1221,21 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
 
         for (int i = 0; i < oldSize; i++)
         {
-            TKey? key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
-            if (EmptySlot.Is(key))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref TKey? key = ref Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref key))
                 continue;
 
             int index = _hasher.Hash(key!) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
-            {
-                // The old arrays may have a new owner by now, whose entries could fill the new table.
-                if (version != _version)
-                    CallbackGuard.ThrowModified();
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
-            }
 
             Unsafe.Add(ref newKeysRef, (nint)(uint)index) = key;
             Unsafe.Add(ref newValuesRef, (nint)(uint)index) = Unsafe.Add(ref oldValuesRef, (nint)(uint)i);
         }
-
-        // Returning the old arrays when a callback has already done so would put them in the pool twice.
-        if (version != _version)
-            CallbackGuard.ThrowModified();
 
         _keys = newKeys;
         _values = newValues;

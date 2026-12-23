@@ -278,9 +278,7 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
         }
 
         int fingerprint = Fingerprint(item);
-        int version = _version;
         int index = ProbeForItem(item, fingerprint);
-        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 
@@ -668,6 +666,7 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForItem(T item, int fingerprint)
     {
+        int version = _version;
         int[] fingerprints = _fingerprints;
         T?[] items = _items;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
@@ -679,10 +678,15 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
         while (true)
         {
             int slotFp = Unsafe.Add(ref fpRef, (nint)(uint)index);
-            if (slotFp == 0) return -1;
+            if (slotFp == 0)
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
+                return -1;
+            }
             if (slotFp == fingerprint &&
                 comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)index), item))
             {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
                 return index;
             }
             index = (index + 1) & mask;

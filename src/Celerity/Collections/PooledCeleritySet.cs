@@ -653,9 +653,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         /// </exception>
         public bool MoveNext()
         {
-            // Dispose() empties the table without bumping _version, so check it
-            // first: otherwise a live enumerator would just see an empty set
-            // and stop early instead of failing.
+            // Dispose() bumps _version too, so check it first, to say what happened.
             _set.ThrowIfDisposed();
             if (_version != _set._version)
                 throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
@@ -678,8 +676,9 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
                 ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
                 while (++_index < length)
                 {
-                    T? slot = Unsafe.Add(ref slotsRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(slot))
+                    // Read from the slot's bits: a value-type item's Equals could return this array to the pool.
+                    ref T? slot = ref Unsafe.Add(ref slotsRef, (nint)(uint)_index);
+                    if (!EmptySlot.IsZeroed(ref slot))
                     {
                         _current = slot;
                         return true;
@@ -703,9 +702,7 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
         /// </exception>
         public void Reset()
         {
-            // Dispose() empties the table without bumping _version, so check it
-            // first: otherwise a live enumerator would just see an empty set
-            // and stop early instead of failing.
+            // Dispose() bumps _version too, so check it first, to say what happened.
             _set.ThrowIfDisposed();
             if (_version != _set._version)
                 throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
@@ -802,26 +799,20 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
 
         for (int i = 0; i < oldSize; i++)
         {
-            T? item = Unsafe.Add(ref oldSlotsRef, (nint)(uint)i);
-            if (EmptySlot.Is(item))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref T? item = ref Unsafe.Add(ref oldSlotsRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref item))
                 continue;
 
             int index = _hasher.Hash(item!) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref newSlotsRef, (nint)(uint)index)))
-            {
-                // The old arrays may have a new owner by now, whose entries could fill the new table.
-                if (version != _version)
-                    CallbackGuard.ThrowModified();
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newSlotsRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
-            }
 
             Unsafe.Add(ref newSlotsRef, (nint)(uint)index) = item;
         }
-
-        // Returning the old array when a callback has already done so would put it in the pool twice.
-        if (version != _version)
-            CallbackGuard.ThrowModified();
 
         _slots = newSlots;
         _size = newSize;

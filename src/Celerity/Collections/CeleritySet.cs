@@ -266,9 +266,7 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
         }
 
         int hash = _hasher.Hash(item);
-        int version = _version;
         int index = ProbeForItem(item, hash);
-        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 
@@ -615,10 +613,11 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
         Debug.Assert(typeof(T) == typeof(string),
             "The span probe reinterprets each slot as a string; it is only valid for T == string.");
 
+        int hash = hasher.Hash(item);
         T?[] slots = _slots;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -639,6 +638,7 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForItem(T item, int hash)
     {
+        int version = _version;
         T?[] slots = _slots;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
@@ -648,8 +648,16 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
         while (true)
         {
             T? slot = Unsafe.Add(ref slotsRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) return -1;
-            if (comparer.Equals(slot, item)) return index;
+            if (EmptySlot.Is(slot))
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
+                return -1;
+            }
+            if (comparer.Equals(slot, item))
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
+                return index;
+            }
             index = (index + 1) & mask;
         }
     }
@@ -662,6 +670,7 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
     // in-table live count (so the probe loop always finds a vacant slot).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         T?[] oldSlots = _slots;
 
@@ -685,12 +694,16 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
 
         for (int i = 0; i < oldSlots.Length; i++)
         {
-            T? item = Unsafe.Add(ref oldSlotsRef, (nint)(uint)i);
-            if (EmptySlot.Is(item))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref T? item = ref Unsafe.Add(ref oldSlotsRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref item))
                 continue;
 
             int index = _hasher.Hash(item!) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref newSlotsRef, (nint)(uint)index)))
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newSlotsRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
 
             Unsafe.Add(ref newSlotsRef, (nint)(uint)index) = item;
@@ -710,6 +723,7 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         T?[] slots = _slots;
         ref T? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
@@ -724,6 +738,8 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
                 break;
 
             int k = _hasher.Hash(candidate!) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift slots[j] into the gap at i iff the probe chain from
             // its natural slot k to its current slot j passes through i
@@ -746,6 +762,9 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
             gap = candidate;
             i = j;
         }
+
+        // The last thing called was a stored item's Equals, on the vacant slot that ended the loop.
+        CallbackGuard.ThrowIfModified<T>(version, _version);
 
         Unsafe.Add(ref slotsRef, (nint)(uint)i) = default;
     }

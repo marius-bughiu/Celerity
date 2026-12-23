@@ -659,6 +659,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
     // in-table live count (so the probe loop always finds a vacant slot).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         int[] oldSlots = _slots;
 
@@ -687,6 +688,9 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
                 continue;
 
             int index = _hasher.Hash(item) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
             while (Unsafe.Add(ref newSlotsRef, (nint)(uint)index) != EmptySlot)
                 index = (index + 1) & mask;
 
@@ -707,6 +711,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         int[] slots = _slots;
         ref int slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
@@ -721,6 +726,8 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
                 break;
 
             int k = _hasher.Hash(candidate) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift slots[j] into the gap at i iff the probe chain from
             // its natural slot k to its current slot j passes through i

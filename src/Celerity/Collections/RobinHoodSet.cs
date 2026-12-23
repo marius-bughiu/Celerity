@@ -224,9 +224,7 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
         // hash is computed once and reused by the probe and the insert so a new
         // element costs exactly one Hash() call.
         int hash = _hasher.Hash(item);
-        int version = _version;
         int index = ProbeForItem(item, hash);
-        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index >= 0)
             return false;
 
@@ -273,9 +271,7 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
         }
 
         int hash = _hasher.Hash(item);
-        int version = _version;
         int index = ProbeForItem(item, hash);
-        CallbackGuard.ThrowIfModified<T>(version, _version);
         if (index < 0)
             return false;
 
@@ -607,6 +603,7 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForItem(T item, int hash)
     {
+        int version = _version;
         T?[] items = _items;
         int[] distances = _distances;
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
@@ -620,11 +617,20 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
         {
             T? slot = Unsafe.Add(ref itemsRef, (nint)(uint)index);
             if (EmptySlot.Is(slot))
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
                 return -1;
+            }
             if (Unsafe.Add(ref distRef, (nint)(uint)index) < dist)
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
                 return -1;
+            }
             if (comparer.Equals(slot, item))
+            {
+                CallbackGuard.ThrowIfModified<T>(version, _version);
                 return index;
+            }
             index = (index + 1) & mask;
             dist++;
         }
@@ -640,6 +646,9 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
     // element's hash is reused; displaced (robbed) residents carry their stored
     // probe distance forward and are never re-hashed, so the whole insertion costs
     // a single Hash() call regardless of how many residents it displaces.
+    //
+    // Vacancy is read from the slot's bits, so a value type's Equals is not called: nothing can throw or change the
+    // table between here and the caller's bookkeeping. The backward shift below does the same.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void InsertAbsent(T?[] items, int[] distances, T item, int hash)
     {
@@ -652,7 +661,7 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
         while (true)
         {
             ref T? slotItem = ref Unsafe.Add(ref itemsRef, (nint)(uint)index);
-            if (EmptySlot.Is(slotItem))
+            if (EmptySlot.IsZeroed(ref slotItem))
             {
                 slotItem = item;
                 Unsafe.Add(ref distRef, (nint)(uint)index) = dist;
@@ -686,6 +695,7 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
     // of two strictly greater than the in-table live count (so every InsertAbsent terminates).
     private void Resize(int newSize)
     {
+        int version = _version;
         T?[] oldItems = _items;
 
         // Reinsert every live element into freshly allocated arrays via the Robin
@@ -699,11 +709,16 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
 
         for (int i = 0; i < oldItems.Length; i++)
         {
-            T? item = Unsafe.Add(ref oldItemsRef, (nint)(uint)i);
-            if (EmptySlot.Is(item))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref T? item = ref Unsafe.Add(ref oldItemsRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref item))
                 continue;
 
-            InsertAbsent(newItems, newDistances, item!, _hasher.Hash(item!));
+            int hash = _hasher.Hash(item!);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
+            InsertAbsent(newItems, newDistances, item!, hash);
         }
 
         _items = newItems;
@@ -730,9 +745,9 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
         while (true)
         {
             int next = (i + 1) & mask;
-            T? nextItem = Unsafe.Add(ref itemsRef, (nint)(uint)next);
+            ref T? nextItem = ref Unsafe.Add(ref itemsRef, (nint)(uint)next);
             int nextDist = Unsafe.Add(ref distRef, (nint)(uint)next);
-            if (EmptySlot.Is(nextItem) || nextDist == 0)
+            if (EmptySlot.IsZeroed(ref nextItem) || nextDist == 0)
                 break;
 
             Unsafe.Add(ref itemsRef, (nint)(uint)i) = nextItem;

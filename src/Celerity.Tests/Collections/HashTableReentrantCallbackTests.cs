@@ -14,10 +14,8 @@ namespace Celerity.Tests.Collections;
 /// </para>
 ///
 /// <para>
-/// A lookup must now answer from the table as it was when it hashed the key, and a mutation must throw and leave only
-/// what the callback did. The tables that rent their arrays throw from a lookup too, since the old arrays may belong to
-/// someone else by then. Every table starts with 131,072 slots and holds keys that all hash to the last of them, so a
-/// slot kept from before a trim is a long way outside the table.
+/// The call must now throw, lookup or mutation, and leave only what the callback did. Every table starts with 131,072
+/// slots and holds keys that all hash to the last of them, so a slot kept from before a trim is a long way outside.
 /// </para>
 /// </summary>
 public class HashTableReentrantCallbackTests
@@ -310,6 +308,8 @@ public class HashTableReentrantCallbackTests
         RemoveOther,
     }
 
+    public static TheoryData<string> Tables() => new(s_kinds);
+
     // Applies the change, and returns the ids the table should hold after it.
     private static int[] Apply<TKey>(Table<TKey> table, Change change, Func<int, TKey> key) where TKey : notnull
     {
@@ -402,7 +402,8 @@ public class HashTableReentrantCallbackTests
             MutationThrows<ClassKey>(kind, change, n);
 
         // The first is on the key itself, before the table is read, so a change made there is harmless.
-        for (int n = 2; n <= EqualsToFindKey3<StructKey>(kind); n++)
+        bool testsSlots = EqualsToFindKey3<StructKey>(kind) == 7;
+        for (int n = 2; n <= (testsSlots ? 8 : 4); n++)
             MutationThrows<StructKey>(kind, change, n);
     }
 
@@ -420,6 +421,10 @@ public class HashTableReentrantCallbackTests
     {
         foreach ((string name, Action<Table<TKey>> run) in Mutations(Create<TKey, LastSlotHasher<TKey>>(kind), TKey.Create))
         {
+            // Only a search for an absent key gets as far as the vacant slot after the last one.
+            if (nthEquals > EqualsToFindKey3<TKey>(kind) && !name.Contains("absent"))
+                continue;
+
             Table<TKey> table = CreateFilled<TKey, LastSlotHasher<TKey>>(kind, TKey.Create);
             int[] expected = [];
             Callback.OnEquals(nthEquals, () => expected = Apply(table, change, TKey.Create));
@@ -434,50 +439,184 @@ public class HashTableReentrantCallbackTests
 
     [Theory]
     [MemberData(nameof(TablesAndChanges))]
-    public void Lookup_WhoseKeyChangesTheTableInEquals_AnswersFromTheTableItStartedWith(string kind, Change change)
+    public void Lookup_WhoseKeyChangesTheTableInEquals_ThrowsAndKeepsOnlyThatChange(string kind, Change change)
     {
-        LookupAnswers<ClassKey>(kind, change, EqualsToFindKey3<ClassKey>(kind));
-        LookupAnswers<StructKey>(kind, change, EqualsToFindKey3<StructKey>(kind));
+        for (int n = 1; n <= EqualsToFindKey3<ClassKey>(kind); n++)
+            LookupThrows<ClassKey>(kind, change, n);
+        for (int n = 2; n <= EqualsToFindKey3<StructKey>(kind); n++)
+            LookupThrows<StructKey>(kind, change, n);
     }
 
-    private static void LookupAnswers<TKey>(string kind, Change change, int nthEquals) where TKey : IKey<TKey>
+    private static void LookupThrows<TKey>(string kind, Change change, int nthEquals) where TKey : IKey<TKey>
     {
-        // Runs in the Equals that finds key 3, which is the last one of the lookup.
-        bool keepsValues = change is Change.Trim or Change.Grow or Change.Add;
-        List<Func<Table<TKey>, int?>> lookups = [t => t.Contains(TKey.Create(3)) ? 3 : null];
+        List<Action<Table<TKey>>> lookups = [t => t.Contains(TKey.Create(3)), t => t.Contains(TKey.Create(50))];
         if (Create<TKey, LastSlotHasher<TKey>>(kind) is { TryGet: not null })
         {
             lookups.Add(t => t.TryGet!(TKey.Create(3)));
             lookups.Add(t => t.Get!(TKey.Create(3)));
         }
 
-        foreach (Func<Table<TKey>, int?> lookup in lookups)
+        foreach (Action<Table<TKey>> lookup in lookups)
         {
-            // Clearing the table, or removing key 1, writes to the arrays the lookup is using. What it answers then is
-            // not specified, only that it reads nothing outside them.
-            if (!keepsValues && lookup != lookups[0])
-                continue;
-
             Table<TKey> table = CreateFilled<TKey, LastSlotHasher<TKey>>(kind, TKey.Create);
             int[] expected = [];
             Callback.OnEquals(nthEquals, () => expected = Apply(table, change, TKey.Create));
 
-            int? found = null;
-            Exception? thrown = Record.Exception(() => found = lookup(table));
+            Assert.Throws<InvalidOperationException>(() => lookup(table));
 
             Assert.True(Callback.Disarm());
-            if (table.IsPooled)
+            AssertHolds(table, expected, TKey.Create, key => key.Id);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(TablesAndChanges))]
+    public void ResizeOrRemoval_WhoseHasherChangesTheTable_Throws(string kind, Change change)
+    {
+        if (!kind.StartsWith("HashCaching")) // Keeps the hashes, so it never hashes a stored key.
+            MovingEntriesThrows(kind, () => Create<int, LastSlotIntHasher>(kind), change, id => id, key => key);
+    }
+
+    [Theory]
+    [InlineData(Change.Trim)]
+    [InlineData(Change.Grow)]
+    [InlineData(Change.Clear)]
+    [InlineData(Change.Add)]
+    [InlineData(Change.RemoveOther)]
+    public void ResizeOrRemoval_WhoseHasherChangesAnIntOrLongTable_Throws(Change change)
+    {
+        MovingEntriesThrows("IntDictionary", CreateIntDictionary, change, id => id, key => key);
+        MovingEntriesThrows("LongDictionary", CreateLongDictionary, change, id => id, key => (int)key);
+        MovingEntriesThrows("IntSet", CreateIntSet, change, id => id, key => key);
+        MovingEntriesThrows("LongSet", CreateLongSet, change, id => id, key => (int)key);
+    }
+
+    private static void MovingEntriesThrows<TKey>(
+        string kind, Func<Table<TKey>> create, Change change, Func<int, TKey> key, Func<TKey, int> idOf)
+        where TKey : notnull
+    {
+        void Check(int n, Action<Table<TKey>> call, bool isResize)
+        {
+            Table<TKey> table = create();
+            for (int id = 1; id <= 3; id++)
+                table.TryAdd(key(id), id);
+            int[] expected = [];
+            Callback.OnHash(n, () => expected = Apply(table, change, key));
+
+            Assert.Throws<InvalidOperationException>(() => call(table));
+
+            Assert.True(Callback.Disarm());
+            // A Swiss table is rebuilt in place, and put back as it was.
+            AssertHolds(table, isResize && kind.StartsWith("Swiss") ? [1, 2, 3] : expected, key, idOf);
+        }
+
+        // A Swiss table's hasher sees the new table, partly filled. There, trimming a table that is being trimmed, growing
+        // one that is being grown and removing a key not moved yet change nothing, so there is nothing to throw for.
+        bool isSwiss = kind.StartsWith("Swiss");
+        for (int n = 1; n <= 3; n++)
+        {
+            if (!isSwiss || change is not (Change.Grow or Change.RemoveOther))
+                Check(n, t => t.EnsureCapacity(4 * LargeCapacity), isResize: true);
+            if (!isSwiss || change is not (Change.Trim or Change.RemoveOther))
+                Check(n, t => t.TrimExcess(), isResize: true);
+        }
+
+        // Removing key 1 hashes it, and then keys 2 and 3 to move them. Swiss and RobinHood tables do not hash them.
+        if (!isSwiss && !kind.StartsWith("RobinHood"))
+        {
+            Check(2, t => t.Remove(key(1)), isResize: false);
+            Check(3, t => t.Remove(key(1)), isResize: false);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void Trim_WhoseHasherFillsTheTable_DoesNotSearchForAVacantSlotForever(string kind)
+    {
+        // The trimmed table has too few slots for what the hasher adds to the old one.
+        if (kind.StartsWith("HashCaching"))
+            return;
+
+        Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+        Callback.OnHash(1, () =>
+        {
+            for (int id = 300; id < 400; id++)
+                table.TryAdd(id, id);
+        });
+        Assert.Throws<InvalidOperationException>(table.TrimExcess);
+        Assert.True(Callback.Disarm());
+
+        // And here the hasher shrinks the table that is being filled.
+        table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+        for (int id = 4; id <= 40; id++)
+            table.TryAdd(id, id);
+        Callback.OnHash(1, () =>
+        {
+            table.Clear();
+            table.TrimExcess();
+        });
+        Assert.Throws<InvalidOperationException>(() => table.EnsureCapacity(4 * LargeCapacity));
+        Assert.True(Callback.Disarm());
+    }
+
+    [Theory]
+    [InlineData(nameof(RobinHoodDictionary<int, int, LastSlotIntHasher>))]
+    [InlineData(nameof(RobinHoodSet<int, LastSlotIntHasher>))]
+    public void RobinHood_CallsNoEqualsOnceItHasFoundWhereToAddOrRemove(string kind)
+    {
+        // An Equals called then could change the table, or throw, unnoticed.
+        foreach (Action<Table<StructKey>> call in (Action<Table<StructKey>>[])
+            [t => Assert.True(t.TryAdd(new StructKey(50), 50)), t => Assert.True(t.Remove(new StructKey(1)))])
+        {
+            Table<StructKey> table = CreateFilled<StructKey, LastSlotHasher<StructKey>>(kind, StructKey.Create);
+            int calls = 0;
+            void Count()
             {
-                Assert.IsType<InvalidOperationException>(thrown);
-            }
-            else
-            {
-                Assert.Null(thrown);
-                if (keepsValues)
-                    Assert.Equal(3, found);
+                calls++;
+                Callback.OnEquals(1, Count);
             }
 
-            AssertHolds(table, expected, TKey.Create, key => key.Id);
+            Callback.OnEquals(1, Count);
+            call(table);
+            Callback.Disarm();
+            // Adding: the key itself, then a slot test for each of four slots and a compare with three keys. Removing: the
+            // key itself, then one slot test and one compare.
+            Assert.Equal(table.Count() == 4 ? 8 : 3, calls);
+        }
+    }
+
+    [Fact]
+    public void SpanLookup_WhoseHasherChangesTheTable_SeesTheChange()
+    {
+        foreach (bool grow in (bool[])[false, true])
+        {
+            var dictionary = new CelerityDictionary<string, int, SpreadSpanHasher>(64);
+            var set = new CeleritySet<string, SpreadSpanHasher>(64);
+            for (int id = 1; id <= 9; id++)
+            {
+                dictionary.Add(id.ToString(), id);
+                set.Add(id.ToString());
+            }
+
+            Callback.OnHash(1, () => dictionary.TrimExcess(grow ? 1000 : 9));
+            Assert.True(dictionary.TryGetValue("7".AsSpan(), out int value));
+            Assert.Equal(7, value);
+            Assert.True(Callback.Disarm());
+
+            Callback.OnHash(1, () => set.TrimExcess(grow ? 1000 : 9));
+            Assert.True(set.Contains("7".AsSpan()));
+            Assert.True(Callback.Disarm());
+        }
+    }
+
+    private struct SpreadSpanHasher : ISpanHashProvider, IHashProvider<string>
+    {
+        public int Hash(string key) => Hash(key.AsSpan());
+
+        public int Hash(ReadOnlySpan<char> key)
+        {
+            Callback.Hash();
+            return int.Parse(key) * 37;
         }
     }
 
@@ -498,26 +637,34 @@ public class HashTableReentrantCallbackTests
     [InlineData(Change.RemoveOther)]
     public void AnyCall_WhoseHasherChangesAnIntOrLongTable_SeesTheChange(Change change)
     {
-        AnyCallSeesTheChange(() =>
-        {
-            var t = new IntDictionary<int, LastSlotIntHasher>(LargeCapacity);
-            return Table<int>.Of(t, t.TryAdd, t.TrimExcess, n => t.EnsureCapacity(n));
-        }, change, id => id, key => key);
-        AnyCallSeesTheChange(() =>
-        {
-            var t = new LongDictionary<int, LastSlotIntHasher>(LargeCapacity);
-            return Table<long>.Of(t, t.TryAdd, t.TrimExcess, n => t.EnsureCapacity(n));
-        }, change, id => id, key => (int)key);
-        AnyCallSeesTheChange(() =>
-        {
-            var t = new IntSet<LastSlotIntHasher>(LargeCapacity);
-            return Table<int>.Of(t, t.TrimExcess, n => t.EnsureCapacity(n));
-        }, change, id => id, key => key);
-        AnyCallSeesTheChange(() =>
-        {
-            var t = new LongSet<LastSlotIntHasher>(LargeCapacity);
-            return Table<long>.Of(t, t.TrimExcess, n => t.EnsureCapacity(n));
-        }, change, id => id, key => (int)key);
+        AnyCallSeesTheChange(CreateIntDictionary, change, id => id, key => key);
+        AnyCallSeesTheChange(CreateLongDictionary, change, id => id, key => (int)key);
+        AnyCallSeesTheChange(CreateIntSet, change, id => id, key => key);
+        AnyCallSeesTheChange(CreateLongSet, change, id => id, key => (int)key);
+    }
+
+    private static Table<int> CreateIntDictionary()
+    {
+        var t = new IntDictionary<int, LastSlotIntHasher>(LargeCapacity);
+        return Table<int>.Of(t, t.TryAdd, t.TrimExcess, n => t.EnsureCapacity(n));
+    }
+
+    private static Table<long> CreateLongDictionary()
+    {
+        var t = new LongDictionary<int, LastSlotIntHasher>(LargeCapacity);
+        return Table<long>.Of(t, t.TryAdd, t.TrimExcess, n => t.EnsureCapacity(n));
+    }
+
+    private static Table<int> CreateIntSet()
+    {
+        var t = new IntSet<LastSlotIntHasher>(LargeCapacity);
+        return Table<int>.Of(t, t.TrimExcess, n => t.EnsureCapacity(n));
+    }
+
+    private static Table<long> CreateLongSet()
+    {
+        var t = new LongSet<LastSlotIntHasher>(LargeCapacity);
+        return Table<long>.Of(t, t.TrimExcess, n => t.EnsureCapacity(n));
     }
 
     private static void AnyCallSeesTheChange<TKey, THasher>(
@@ -567,22 +714,39 @@ public class HashTableReentrantCallbackTests
     [InlineData(true)]
     public void MultiMapRemove_WhoseValueChangesTheMapInEquals_Throws(bool lastValue)
     {
+        foreach (int key in (int[])[0, 2])
+            MultiMapRemoveThrows(key, lastValue);
+    }
+
+    private static void MultiMapRemoveThrows(int key, bool lastValue)
+    {
         var map = new CelerityMultiMap<int, ClassKey, LastSlotIntHasher>(LargeCapacity);
         map.Add(1, new ClassKey(10));
-        map.Add(2, new ClassKey(20));
+        map.Add(key, new ClassKey(20));
         if (!lastValue)
-            map.Add(2, new ClassKey(21));
+            map.Add(key, new ClassKey(21));
         int values = map.ValueCount;
         Callback.OnEquals(1, map.TrimExcess);
 
-        Assert.Throws<InvalidOperationException>(() => map.Remove(2, new ClassKey(20)));
+        Assert.Throws<InvalidOperationException>(() => map.Remove(key, new ClassKey(20)));
 
         Assert.True(Callback.Disarm());
         Assert.Equal(2, map.Count);
         Assert.Equal(values, map.ValueCount);
         Assert.True(map.Contains(1, new ClassKey(10)));
-        Assert.True(map.Remove(2, new ClassKey(20)));
-        Assert.Equal(!lastValue, map.ContainsKey(2));
+        Assert.True(map.Remove(key, new ClassKey(20)));
+        Assert.Equal(!lastValue, map.ContainsKey(key));
+
+        // Emptying the group the value was in is a change like any other.
+        map.Add(key, new ClassKey(30));
+        Callback.OnEquals(1, () => map.RemoveAll(key));
+        Assert.Throws<InvalidOperationException>(() => map.Remove(key, new ClassKey(30)));
+        Assert.True(Callback.Disarm());
+        Assert.Equal(1, map.Count);
+        Assert.Equal(1, map.ValueCount);
+        Assert.False(map.Remove(key, new ClassKey(30)));
+        map.Add(key, new ClassKey(30));
+        Assert.False(map.Remove(key, new ClassKey(31)));
     }
 
     private static readonly string[] s_pooledKinds =
@@ -697,5 +861,128 @@ public class HashTableReentrantCallbackTests
         foreach (ClassKey?[] array in rented)
             ArrayPool<ClassKey?>.Shared.Return(array);
         set.Dispose();
+    }
+
+    // Rents buffers of the size a table has just returned, and fills them with someone else's entries.
+    private static void FillReturned<T>(T foreign)
+    {
+        T[][] rented = [.. Enumerable.Range(0, 8).Select(_ => ArrayPool<T>.Shared.Rent(131_072))];
+        foreach (T[] array in rented)
+        {
+            Array.Fill(array, foreign);
+            ArrayPool<T>.Shared.Return(array);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(50)]
+    public void PooledTables_NeverSearchABufferThatHasANewOwner(int id)
+    {
+        // The new owner leaves no vacant slot, so a search that went on would never end.
+        var dictionary = new PooledCelerityDictionary<ClassKey, int, LastSlotHasher<ClassKey>>(LargeCapacity);
+        var set = new PooledCeleritySet<ClassKey, LastSlotHasher<ClassKey>>(LargeCapacity);
+        for (int i = 2; i <= 3; i++)
+        {
+            dictionary.Add(new ClassKey(i), i);
+            set.Add(new ClassKey(i));
+        }
+
+        void Check(Action trim, Action call)
+        {
+            Callback.OnEquals(1, () =>
+            {
+                trim();
+                FillReturned(new ClassKey(-999));
+            });
+            Assert.Throws<InvalidOperationException>(call);
+            Assert.True(Callback.Disarm());
+        }
+
+        void Grow()
+        {
+            dictionary.EnsureCapacity(LargeCapacity);
+            set.EnsureCapacity(LargeCapacity);
+        }
+
+        Check(dictionary.TrimExcess, () => dictionary.ContainsKey(new ClassKey(id)));
+        Grow();
+        Check(dictionary.TrimExcess, () => dictionary.TryAdd(new ClassKey(id), id));
+        Check(set.TrimExcess, () => set.Contains(new ClassKey(id)));
+        Grow();
+        Check(set.TrimExcess, () => set.TryAdd(new ClassKey(id)));
+        dictionary.Dispose();
+        set.Dispose();
+    }
+
+    [Fact]
+    public void PooledEnumerators_CallNoEquals()
+    {
+        // One that did could be left reading a buffer that Equals returned to the pool.
+        using var dictionary = new PooledCelerityDictionary<StructKey, int, LastSlotHasher<StructKey>>(LargeCapacity);
+        using var set = new PooledCeleritySet<StructKey, LastSlotHasher<StructKey>>(LargeCapacity);
+        for (int id = 1; id <= 3; id++)
+        {
+            dictionary.Add(new StructKey(id), id);
+            set.Add(new StructKey(id));
+        }
+
+        Callback.OnEquals(1, () => Assert.Fail("Equals was called."));
+        int[] ids = [.. dictionary.Select(entry => entry.Key.Id)];
+        int[] setIds = [.. set.Select(key => key.Id)];
+        Assert.False(Callback.Disarm());
+        Assert.Equal([1, 2, 3], ids.Order());
+        Assert.Equal([1, 2, 3], setIds.Order());
+    }
+
+    [Fact]
+    public void PooledDictionary_DisposedByTheDefaultKeysValueInContainsValue_Throws()
+    {
+        var dictionary = new PooledCelerityDictionary<int, ClassKey, LastSlotIntHasher> { { 0, new ClassKey(1) }, { 5, new ClassKey(2) } };
+        Assert.True(dictionary.ContainsValue(new ClassKey(1)));
+        Callback.OnEquals(1, dictionary.Dispose);
+        Assert.Throws<InvalidOperationException>(() => dictionary.ContainsValue(new ClassKey(2)));
+        Assert.True(Callback.Disarm());
+    }
+
+    // A slot is vacant when all its bits are zero, however wide the key and wherever its only set bit is.
+    private readonly record struct Wide3(int A, int B, int C);
+
+    private readonly record struct Wide5(int A, int B, int C, int D, int E);
+
+    [Fact]
+    public void KeysWithASingleSetBit_AreNeverTakenForVacantSlots()
+    {
+        Check(Enumerable.Range(0, 128).Select(bit =>
+        {
+            byte[] bytes = new byte[16];
+            bytes[bit / 8] = (byte)(1 << (bit % 8));
+            return new Guid(bytes);
+        }));
+        Check(Enumerable.Range(0, 32).SelectMany(bit => (Wide3[])[new(1 << bit, 0, 0), new(0, 1 << bit, 0), new(0, 0, 1 << bit)]));
+        Check(Enumerable.Range(0, 32).SelectMany(bit => (Wide5[])[new(1 << bit, 0, 0, 0, 0), new(0, 0, 0, 0, 1 << bit)]));
+
+        static void Check<TKey>(IEnumerable<TKey> source) where TKey : struct
+        {
+            TKey[] keys = [.. source];
+            foreach (string kind in s_kinds)
+            {
+                // From one slot, so that every rebuild moves keys, with a removal in between.
+                Table<TKey> table = Create<TKey, DefaultHasher<TKey>>(kind);
+                table.TrimExcess();
+                for (int i = 0; i < keys.Length; i++)
+                    Assert.True(table.TryAdd(keys[i], i + 1));
+                table.EnsureCapacity(1000);
+                table.TrimExcess();
+                TKey[] found = [.. table.Keys()];
+                Assert.True(
+                    keys.ToHashSet().SetEquals(found) && found.Length == keys.Length,
+                    $"{kind}: {found.Length} of {keys.Length}; missing {string.Join(", ", keys.Except(found).Take(3))}");
+                for (int i = 0; i < keys.Length; i += 2)
+                    Assert.True(table.Remove(keys[i]));
+                Assert.Equal(keys.Length / 2, table.Count());
+                Assert.All(keys.Where((_, i) => i % 2 == 1), key => Assert.True(table.Contains(key)));
+            }
+        }
     }
 }

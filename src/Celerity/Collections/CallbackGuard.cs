@@ -5,21 +5,20 @@ using System.Runtime.Intrinsics;
 namespace Celerity.Collections;
 
 /// <summary>
-/// Stops a hash table's mutation when a key's own <c>Equals</c> changed the table while the mutation was looking for
-/// the key.
+/// Stops a hash table's operation when a callback it made, to the hasher or to a key's <c>Equals</c>, changed the table.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The tables index their arrays without bounds checks: a slot is in range because it was masked to the array it was
 /// found in. Comparing keys runs the key type's <c>Equals</c>, which can call back into the table and trim, grow or
-/// clear it. The slot found is then a slot of arrays the table may no longer use, and writing to the current ones
-/// there could land past their end.
+/// clear it. The slot found is then a slot of arrays the table may no longer use, and using it on the current ones
+/// could reach past their end.
 /// </para>
 /// <para>
-/// So each operation hashes the key first, and only then reads the arrays and the version. A lookup that returns a
-/// value reads it from the array it captured at that point. A mutation compares the version again once it has found
-/// its slot, and throws if it moved. The tables that rent their arrays do both in every lookup, because an array the
-/// table has returned to the pool may already belong to someone else.
+/// So each operation hashes the key first, and only then reads the version and the arrays. Once it has found its slot
+/// it compares the version, and throws if it moved. The rebuild and the removal shift hash stored keys while they
+/// move entries, so they compare it after each hash. The tables that rent their arrays also compare it after each key,
+/// because an array the table has returned to the pool may already belong to someone else.
 /// </para>
 /// </remarks>
 internal static class CallbackGuard

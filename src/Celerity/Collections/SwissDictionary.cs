@@ -240,15 +240,14 @@ public class SwissDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            // Hashed before the values are captured, and read from the captured array: neither the hasher nor a
-            // key's Equals can then leave index pointing outside it (see CallbackGuard).
             int hash = _hasher.Hash(key);
-            TValue?[] values = _values;
+            int version = _version;
             int index = Find(key, hash);
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
-            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index)!;
+            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index)!;
         }
         set
         {
@@ -294,7 +293,11 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (IsDefaultKey(key))
             return _hasDefaultKey;
 
-        return Find(key, _hasher.Hash(key)) >= 0;
+        int hash = _hasher.Hash(key);
+        int version = _version;
+        int index = Find(key, hash);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
+        return index >= 0;
     }
 
     /// <summary>
@@ -359,15 +362,16 @@ public class SwissDictionary<TKey, TValue, THasher>
         }
 
         int hash = _hasher.Hash(key);
-        TValue?[] values = _values;
+        int version = _version;
         int index = Find(key, hash);
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
         {
             value = default;
             return false;
         }
 
-        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index);
+        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
         return true;
     }
 
@@ -1004,6 +1008,10 @@ public class SwissDictionary<TKey, TValue, THasher>
     // bits, the stored control tag). Termination is guaranteed: the load factor
     // keeps at least one Empty slot in the table at all times, and linear group
     // probing wraps through every group.
+    //
+    // The callers check the version around this call (see CallbackGuard), where the other tables check it in the
+    // probe. With the checks in here the JIT inlined all of TryGetValue into its caller's loop, and then had no
+    // budget left to inline a string hasher, which made string lookups 1.3x to 1.9x slower (arm64, .NET 10).
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(TKey key, int hash)
     {
@@ -1174,6 +1182,9 @@ public class SwissDictionary<TKey, TValue, THasher>
         int oldGroupsMask = _numGroupsMask;
         int oldThreshold = _threshold;
         int oldGrowthLeft = _growthLeft;
+        int oldCount = _count;
+        bool oldHasDefault = _hasDefaultKey;
+        TValue? oldDefaultValue = _defaultKeyValue;
 
         sbyte[] newControls = new sbyte[newCapacity];
         newControls.AsSpan().Fill(Empty);
@@ -1206,6 +1217,10 @@ public class SwissDictionary<TKey, TValue, THasher>
             _numGroupsMask = oldGroupsMask;
             _threshold = oldThreshold;
             _growthLeft = oldGrowthLeft;
+            // Only a hasher that changed the table makes these differ. What it did went into the arrays dropped here.
+            _count = oldCount;
+            _hasDefaultKey = oldHasDefault;
+            _defaultKeyValue = oldDefaultValue;
             throw;
         }
     }
@@ -1218,6 +1233,7 @@ public class SwissDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RehashFrom(sbyte[] oldControls, TKey?[] oldKeys, TValue?[] oldValues, int oldCapacity)
     {
+        int version = _version;
         ref sbyte oldControlsRef = ref MemoryMarshal.GetArrayDataReference(oldControls);
         ref TKey? oldKeysRef = ref MemoryMarshal.GetArrayDataReference(oldKeys);
         ref TValue? oldValuesRef = ref MemoryMarshal.GetArrayDataReference(oldValues);
@@ -1226,7 +1242,11 @@ public class SwissDictionary<TKey, TValue, THasher>
             if (Unsafe.Add(ref oldControlsRef, (nint)(uint)i) >= 0)
             {
                 TKey key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i)!;
-                PlaceFresh(key, Unsafe.Add(ref oldValuesRef, (nint)(uint)i), _hasher.Hash(key));
+                int hash = _hasher.Hash(key);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+
+                PlaceFresh(key, Unsafe.Add(ref oldValuesRef, (nint)(uint)i), hash);
             }
         }
     }

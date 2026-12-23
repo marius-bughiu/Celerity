@@ -382,9 +382,17 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     {
         if (IsDefaultKey(key))
         {
-            if (_defaultKeyGroup is null || !_defaultKeyGroup.Remove(value))
+            if (_defaultKeyGroup is null)
                 return false;
 
+            // Finding the value runs its Equals, which can change the map.
+            int before = _version;
+            int defaultIndex = _defaultKeyGroup.IndexOf(value);
+            CallbackGuard.ThrowIfModified<TValue>(before, _version);
+            if (defaultIndex < 0)
+                return false;
+
+            _defaultKeyGroup.RemoveAt(defaultIndex);
             _valueCount--;
             if (_defaultKeyGroup.Count == 0)
             {
@@ -397,15 +405,14 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         }
 
         int hash = _hasher.Hash(key);
-        int version = _version;
         int index = ProbeForKey(key, hash);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
             return false;
 
         List<TValue?> group = _groups[index]!;
+        int version = _version;
         int valueIndex = group.IndexOf(value);
-        // Finding the value ran its Equals, which can change the map as well as a key's can.
+        // As above: the slot is stale if the value's Equals changed the map.
         CallbackGuard.ThrowIfModified<TValue>(version, _version);
         if (valueIndex < 0)
             return false;
@@ -452,9 +459,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         }
 
         int hash = _hasher.Hash(key);
-        int version = _version;
         int index = ProbeForKey(key, hash);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
             return false;
 
@@ -639,12 +644,9 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         if (IsDefaultKey(key))
             return _defaultKeyGroup;
 
-        // Hashed before the groups are captured, and read from the captured array: neither the hasher nor a key's
-        // Equals can then make index mean another slot's group (see CallbackGuard).
         int hash = _hasher.Hash(key);
-        List<TValue?>?[] groups = _groups;
         int index = ProbeForKey(key, hash);
-        return index < 0 ? null : groups[index];
+        return index < 0 ? null : _groups[index];
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -683,6 +685,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key, int hash)
     {
+        int version = _version;
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
@@ -692,8 +695,16 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) return -1;
-            if (comparer.Equals(slot, key)) return index;
+            if (EmptySlot.Is(slot))
+            {
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                return -1;
+            }
+            if (comparer.Equals(slot, key))
+            {
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                return index;
+            }
             index = (index + 1) & mask;
         }
     }
@@ -706,6 +717,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     // of two strictly greater than the in-table distinct-key count (so the probe loop terminates).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         TKey?[] oldKeys = _keys;
         List<TValue?>?[] oldGroups = _groups;
@@ -721,12 +733,16 @@ public class CelerityMultiMap<TKey, TValue, THasher>
 
         for (int i = 0; i < oldKeys.Length; i++)
         {
-            TKey? key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
-            if (EmptySlot.Is(key))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref TKey? key = ref Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref key))
                 continue;
 
             int index = _hasher.Hash(key!) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
 
             Unsafe.Add(ref newKeysRef, (nint)(uint)index) = key;
@@ -746,6 +762,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         TKey?[] keys = _keys;
         List<TValue?>?[] groups = _groups;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -761,6 +778,8 @@ public class CelerityMultiMap<TKey, TValue, THasher>
                 break;
 
             int k = _hasher.Hash(candidateKey!) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             bool bypassesGap = (i <= j)
                 ? (i < k && k <= j)
@@ -778,6 +797,9 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             (groups[i], groups[j]) = (groups[j], groups[i]);
             i = j;
         }
+
+        // The last thing called was a stored key's Equals, on the vacant slot that ended the loop.
+        CallbackGuard.ThrowIfModified<TKey>(version, _version);
 
         Unsafe.Add(ref keysRef, (nint)(uint)i) = default;
         groups[i] = null;

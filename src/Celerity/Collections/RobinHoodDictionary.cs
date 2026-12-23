@@ -209,15 +209,12 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            // Hashed before the values are captured, and read from the captured array: neither the hasher nor a
-            // key's Equals can then leave index pointing outside it (see CallbackGuard).
             int hash = _hasher.Hash(key);
-            TValue?[] values = _values;
             int index = ProbeForKey(key, hash);
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
-            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index)!;
+            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index)!;
         }
         set
         {
@@ -240,9 +237,7 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
             // hash is computed once and threaded through both the probe and the
             // insert so a new-key set costs exactly one Hash() call.
             int hash = _hasher.Hash(key);
-            int version = _version;
             int index = ProbeForKey(key, hash);
-            CallbackGuard.ThrowIfModified<TKey>(version, _version);
             if (index >= 0)
             {
                 // Pure value overwrite of an existing key: no structural change,
@@ -335,7 +330,6 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         }
 
         int hash = _hasher.Hash(key);
-        TValue?[] values = _values;
         int index = ProbeForKey(key, hash);
         if (index < 0)
         {
@@ -343,7 +337,7 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
             return false;
         }
 
-        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index);
+        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
         return true;
     }
 
@@ -389,9 +383,7 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         }
 
         int hash = _hasher.Hash(key);
-        int version = _version;
         int index = ProbeForKey(key, hash);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
         {
             value = default;
@@ -449,9 +441,7 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         // hash is computed once and reused by the probe and the insert so a new
         // entry costs exactly one Hash() call.
         int hash = _hasher.Hash(key);
-        int version = _version;
         int index = ProbeForKey(key, hash);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index >= 0)
             return false;
 
@@ -948,6 +938,7 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key, int hash)
     {
+        int version = _version;
         TKey?[] keys = _keys;
         int[] distances = _distances;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -961,11 +952,20 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
             if (EmptySlot.Is(slot))
+            {
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 return -1;
+            }
             if (Unsafe.Add(ref distRef, (nint)(uint)index) < dist)
+            {
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 return -1;
+            }
             if (comparer.Equals(slot, key))
+            {
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 return index;
+            }
             index = (index + 1) & mask;
             dist++;
         }
@@ -978,13 +978,14 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
     // displaced resident becomes the new carried entry, continuing until an empty
     // slot is found. Operates on the arrays passed in so Resize can reuse it
     // against freshly allocated storage before the field swap.
-    private void InsertAbsent(TKey?[] keys, TValue?[] values, int[] distances, TKey key, TValue? value)
-        => InsertAbsent(keys, values, distances, key, value, _hasher.Hash(key));
-
-    // Overload taking a precomputed hash for the incoming key. Only the incoming
+    //
+    // Takes a precomputed hash for the incoming key. Only the incoming
     // key's hash is reused; displaced (robbed) residents carry their stored probe
     // distance forward and are never re-hashed, so the whole insertion costs a
     // single Hash() call regardless of how many residents it displaces.
+    //
+    // Vacancy is read from the slot's bits, so a value type's Equals is not called: nothing can throw or change the
+    // table between here and the caller's bookkeeping. The backward shift below does the same.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void InsertAbsent(TKey?[] keys, TValue?[] values, int[] distances, TKey key, TValue? value, int hash)
     {
@@ -998,7 +999,7 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         while (true)
         {
             ref TKey? slotKey = ref Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slotKey))
+            if (EmptySlot.IsZeroed(ref slotKey))
             {
                 slotKey = key;
                 Unsafe.Add(ref valuesRef, (nint)(uint)index) = value;
@@ -1038,6 +1039,7 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
     // of two strictly greater than the in-table live count (so every InsertAbsent terminates).
     private void Resize(int newSize)
     {
+        int version = _version;
         TKey?[] oldKeys = _keys;
         TValue?[] oldValues = _values;
 
@@ -1056,11 +1058,16 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
 
         for (int i = 0; i < oldKeys.Length; i++)
         {
-            TKey? key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
-            if (EmptySlot.Is(key))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref TKey? key = ref Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref key))
                 continue;
 
-            InsertAbsent(newKeys, newValues, newDistances, key!, Unsafe.Add(ref oldValuesRef, (nint)(uint)i));
+            int hash = _hasher.Hash(key!);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
+            InsertAbsent(newKeys, newValues, newDistances, key!, Unsafe.Add(ref oldValuesRef, (nint)(uint)i), hash);
         }
 
         _keys = newKeys;
@@ -1090,9 +1097,9 @@ public class RobinHoodDictionary<TKey, TValue, THasher>
         while (true)
         {
             int next = (i + 1) & mask;
-            TKey? nextKey = Unsafe.Add(ref keysRef, (nint)(uint)next);
+            ref TKey? nextKey = ref Unsafe.Add(ref keysRef, (nint)(uint)next);
             int nextDist = Unsafe.Add(ref distRef, (nint)(uint)next);
-            if (EmptySlot.Is(nextKey) || nextDist == 0)
+            if (EmptySlot.IsZeroed(ref nextKey) || nextDist == 0)
                 break;
 
             Unsafe.Add(ref keysRef, (nint)(uint)i) = nextKey;

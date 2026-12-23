@@ -58,11 +58,12 @@ internal static class EmptySlot
     /// <para>
     /// For a value type, <see cref="Is{T}"/> asks the type's own <c>Equals</c>, which can throw. A growing add
     /// looks for its slot in the grown table with this instead: by then the table has published its new arrays,
-    /// and nothing that can throw may run.
+    /// and nothing that can throw may run. It can also call back into the table (see <see cref="CallbackGuard"/>), so
+    /// the rebuilds, the Robin Hood insert and shift, and the pooled enumerators test slots with this too.
     /// </para>
     /// <para>
-    /// There the two agree. The grown arrays start zeroed, freshly allocated or cleared when rented, and the
-    /// rebuild writes only the slots it fills, so every vacant slot is all zero bits. A filled slot holds an
+    /// There the two agree. The arrays start zeroed, freshly allocated or cleared when rented, and a slot is written
+    /// only to fill it, or to clear it to <c>default(T)</c>, so every vacant slot is all zero bits. A filled slot holds an
     /// element the table found not equal to <c>default(T)</c>, which it keeps out of band, so its bits are not
     /// all zero: an element whose bits are all zero is <c>default(T)</c> itself, which <see cref="Is{T}"/>
     /// already needs the element's <c>Equals</c> to find equal to itself.
@@ -76,12 +77,19 @@ internal static class EmptySlot
         if (!typeof(T).IsValueType)
             return slot is null;
 
-        // The JIT folds the size, so an element of four or eight bytes is tested with one load and one compare.
+        // The JIT folds the size, so an element of four or eight bytes is tested with one load and one compare,
+        // and one of sixteen, such as a Guid, with two loads.
         ref byte bits = ref Unsafe.As<T?, byte>(ref slot);
         if (Unsafe.SizeOf<T>() == sizeof(uint))
             return Unsafe.ReadUnaligned<uint>(ref bits) == 0;
         if (Unsafe.SizeOf<T>() == sizeof(ulong))
             return Unsafe.ReadUnaligned<ulong>(ref bits) == 0;
+        if (Unsafe.SizeOf<T>() == 2 * sizeof(ulong))
+        {
+            ref byte upper = ref Unsafe.Add(ref bits, sizeof(ulong));
+            return (Unsafe.ReadUnaligned<ulong>(ref bits) | Unsafe.ReadUnaligned<ulong>(ref upper)) == 0;
+        }
+
         return !MemoryMarshal.CreateReadOnlySpan(ref bits, Unsafe.SizeOf<T>()).ContainsAnyExcept((byte)0);
     }
 }

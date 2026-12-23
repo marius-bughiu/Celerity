@@ -218,15 +218,12 @@ public class HashCachingDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            // Hashed before the values are captured, and read from the captured array: neither the hasher nor a
-            // key's Equals can then leave index pointing outside it (see CallbackGuard).
             int fingerprint = Fingerprint(key);
-            TValue?[] values = _values;
             int index = ProbeForKey(key, fingerprint);
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
-            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index)!;
+            return Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index)!;
         }
         set
         {
@@ -343,7 +340,6 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         }
 
         int fingerprint = Fingerprint(key);
-        TValue?[] values = _values;
         int index = ProbeForKey(key, fingerprint);
         if (index < 0)
         {
@@ -351,7 +347,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
             return false;
         }
 
-        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(values), (nint)(uint)index);
+        value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
         return true;
     }
 
@@ -397,9 +393,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         }
 
         int fingerprint = Fingerprint(key);
-        int version = _version;
         int index = ProbeForKey(key, fingerprint);
-        CallbackGuard.ThrowIfModified<TKey>(version, _version);
         if (index < 0)
         {
             value = default;
@@ -1009,6 +1003,7 @@ public class HashCachingDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key, int fingerprint)
     {
+        int version = _version;
         int[] fingerprints = _fingerprints;
         TKey?[] keys = _keys;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
@@ -1020,10 +1015,15 @@ public class HashCachingDictionary<TKey, TValue, THasher>
         while (true)
         {
             int slotFp = Unsafe.Add(ref fpRef, (nint)(uint)index);
-            if (slotFp == 0) return -1;
+            if (slotFp == 0)
+            {
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
+                return -1;
+            }
             if (slotFp == fingerprint &&
                 comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)index), key))
             {
+                CallbackGuard.ThrowIfModified<TKey>(version, _version);
                 return index;
             }
             index = (index + 1) & mask;
