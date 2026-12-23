@@ -30,8 +30,8 @@ public class SketchHashProvider64Tests
     /// bijective mix. Only useful as a probe — it is deliberately a broken 32-bit hasher.
     /// </summary>
     private struct DisagreeingHasher :
-        IHashProvider<long>, IHashProvider<string>, IHashProvider<(string, int)>,
-        IHashProvider64<long>, IHashProvider64<string>, IHashProvider64<(string, int)>
+        IHashProvider<long>, IHashProvider<string>, IHashProvider<(string, int)>, IHashProvider<Named>,
+        IHashProvider64<long>, IHashProvider64<string>, IHashProvider64<(string, int)>, IHashProvider64<Named>
     {
         public int Hash(long key) => 0;
 
@@ -54,7 +54,13 @@ public class SketchHashProvider64Tests
         public int Hash((string, int) key) => 0;
 
         public ulong Hash64((string, int) key) => Hash64(key.Item1);
+
+        public int Hash(Named key) => 0;
+
+        public ulong Hash64(Named key) => Hash64(key.Name);
     }
+
+    private readonly record struct Named(string Name);
 
     /// <summary>The same mix, published only as a 32-bit fold — the reduced-entropy path.</summary>
     private struct Fold32Hasher : IHashProvider<long>
@@ -251,42 +257,51 @@ public class SketchHashProvider64Tests
             Assert.InRange(sketch.EstimateCount(i), 1L, 10L);
     }
 
-    // The sketches ask in another way whether the hasher has a 64-bit result when the element is a reference or
-    // holds one. The tests above cover numbers, so the same hashes have to give the same answers here.
-    [Fact]
-    public void EverySketch_UsesHash64_OverElementsThatAreOrHoldAReference()
+    // How a sketch asks whether the hasher has a 64-bit result depends on whether the element is a reference or a
+    // generic struct that holds one. The tests above cover numbers; the same hashes must give the same answers here.
+    [Theory]
+    [MemberData(nameof(SketchNames))]
+    public void Sketch_UsesHash64_OverElementsThatAreOrHoldAReference(string sketch)
     {
-        var overNumbers = Answers<long, DisagreeingHasher>(i => i);
+        double overNumbers = Answer<long, DisagreeingHasher>(sketch, i => i);
 
-        Assert.Equal(overNumbers, Answers<string, DisagreeingHasher>(i => i.ToString()));
-        Assert.Equal(overNumbers, Answers<(string, int), DisagreeingHasher>(i => (i.ToString(), 0)));
+        Assert.Equal(overNumbers, Answer<string, DisagreeingHasher>(sketch, i => i.ToString()));
+        Assert.Equal(overNumbers, Answer<(string, int), DisagreeingHasher>(sketch, i => (i.ToString(), 0)));
+        Assert.Equal(overNumbers, Answer<Named, DisagreeingHasher>(sketch, i => new Named(i.ToString())));
     }
 
-    // For each sketch, an answer that changes when every element has the same hash.
-    private static (string Sketch, double Answer)[] Answers<T, THasher>(Func<int, T> element)
+    public static TheoryData<string> SketchNames => [.. Sketches<long, DisagreeingHasher>().Keys];
+
+    private static double Answer<T, THasher>(string sketch, Func<int, T> element)
         where THasher : struct, IHashProvider<T>
     {
         T[] added = [.. Enumerable.Range(0, N).Select(element)];
         T[] halfAdded = [.. Enumerable.Range(N / 2, N).Select(element)];
-
-        var sliding = new SlidingHyperLogLog<T, THasher>();
-        foreach (T item in added)
-            sliding.Add(item, 0);
-
-        return
-        [
-            ("HyperLogLog", new HyperLogLog<T, THasher>(added).EstimateCardinality()),
-            ("SlidingHyperLogLog", sliding.EstimateCardinality()),
-            ("ThetaSketch", new ThetaSketch<T, THasher>(added).EstimateCardinality()),
-            ("MinHashSketch", new MinHashSketch<T, THasher>(added).EstimateJaccard(new MinHashSketch<T, THasher>(halfAdded))),
-            ("CountMinSketch", new CountMinSketch<T, THasher>(added).EstimateCount(added[0])),
-            ("BloomFilter", halfAdded.Count(new BloomFilter<T, THasher>(added).Contains)),
-            ("XorFilter", halfAdded.Count(new XorFilter<T, THasher>(added).Contains)),
-            ("BinaryFuseFilter", halfAdded.Count(new BinaryFuseFilter<T, THasher>(added).Contains)),
-            ("CuckooFilter", halfAdded.Count(new CuckooFilter<T, THasher>(added).Contains)),
-            ("MinimalPerfectHash", new MinimalPerfectHash<T, THasher>(added).LevelCount),
-        ];
+        return Sketches<T, THasher>()[sketch](added, halfAdded);
     }
+
+    // An answer from each sketch that changes when every element has the same hash.
+    private static Dictionary<string, Func<T[], T[], double>> Sketches<T, THasher>()
+        where THasher : struct, IHashProvider<T> => new()
+        {
+            ["HyperLogLog"] = (added, _) => new HyperLogLog<T, THasher>(added).EstimateCardinality(),
+            ["SlidingHyperLogLog"] = (added, _) =>
+            {
+                var sketch = new SlidingHyperLogLog<T, THasher>();
+                foreach (T item in added)
+                    sketch.Add(item, 0);
+                return sketch.EstimateCardinality();
+            },
+            ["ThetaSketch"] = (added, _) => new ThetaSketch<T, THasher>(added).EstimateCardinality(),
+            ["MinHashSketch"] = (added, halfAdded) =>
+                new MinHashSketch<T, THasher>(added).EstimateJaccard(new MinHashSketch<T, THasher>(halfAdded)),
+            ["CountMinSketch"] = (added, _) => new CountMinSketch<T, THasher>(added).EstimateCount(added[0]),
+            ["BloomFilter"] = (added, halfAdded) => halfAdded.Count(new BloomFilter<T, THasher>(added).Contains),
+            ["XorFilter"] = (added, halfAdded) => halfAdded.Count(new XorFilter<T, THasher>(added).Contains),
+            ["BinaryFuseFilter"] = (added, halfAdded) => halfAdded.Count(new BinaryFuseFilter<T, THasher>(added).Contains),
+            ["CuckooFilter"] = (added, halfAdded) => halfAdded.Count(new CuckooFilter<T, THasher>(added).Contains),
+            ["MinimalPerfectHash"] = (added, _) => new MinimalPerfectHash<T, THasher>(added).LevelCount,
+        };
 
     // ── The 32-bit path still works, and is what a 32-bit-only hasher gets ────
 

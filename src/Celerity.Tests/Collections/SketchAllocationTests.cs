@@ -4,9 +4,9 @@ using Celerity.Hashing;
 namespace Celerity.Tests.Collections;
 
 /// <summary>
-/// No sketch allocates for an element it hashes, including an element that is a reference or holds one. The runtime
-/// compiles one body for all such element types, where asking whether the hasher has a 64-bit result can box the
-/// hasher on every call.
+/// Sketches over strings, and over generic structs that hold one, allocate nothing for an element they hash. The
+/// runtime compiles one body for all reference types, and one for all the instantiations of such a struct over them,
+/// where asking whether the hasher has a 64-bit result can box the hasher on every call.
 /// </summary>
 public class SketchAllocationTests
 {

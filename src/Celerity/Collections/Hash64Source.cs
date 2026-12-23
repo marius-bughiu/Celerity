@@ -22,20 +22,21 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// The sketches ask <see cref="IsNative64"/> for every element, so asking must not allocate. Over
-/// an element type that neither is a reference nor holds one, such as <see cref="int"/>, it is a
-/// type test that the JIT folds to a constant, and exactly one of the two arms is compiled into
-/// the caller. Over any other element type the compiled code can be shared between
-/// instantiations, where the type test does not fold and can box the hasher each time it runs.
-/// There the answer is whether <c>Native</c> is set: the static initializer of the closed generic
-/// type boxes the hasher <strong>once</strong>, and every 64-bit hash goes through that one box.
+/// most value types, such as <see cref="int"/>, it is a type test that the JIT folds to a constant,
+/// and exactly one of the two arms is compiled into the caller. Reference types share one compiled
+/// body, though, and so do the instantiations of a generic struct over them, such as
+/// <c>(string, int)</c>. There the type test does not fold and can box the hasher each time it
+/// runs, so the answer is whether <c>Native</c> is set instead: the static initializer of the
+/// closed generic type boxes the hasher <strong>once</strong>, and every 64-bit hash goes through
+/// that one box.
 /// </para>
 /// <para>
-/// One case can still box on every call: an element or hasher type that is generic over a
-/// reference type but holds no reference, such as an <c>Id&lt;Customer&gt;</c> around an
-/// <see cref="int"/>. Its compiled code is shared as well, but the tests that would notice slow
-/// down every other element type: Mono does not fold <c>typeof(T).IsGenericType</c>, and reading
-/// <c>Native</c> for every <typeparamref name="T"/> costs a static access per element under
-/// Native AOT.
+/// Two kinds of shared code are not noticed and can still box on every call: an element type that
+/// is generic over a reference type but holds no reference, such as an <c>Id&lt;Customer&gt;</c>
+/// around an <see cref="int"/>, and a 32-bit hasher that is generic over a reference type, used
+/// with an element type like <see cref="int"/>. Noticing them would slow down <see cref="int"/>
+/// itself: Mono does not fold <c>typeof(T).IsGenericType</c>, and reading <c>Native</c> for every
+/// <typeparamref name="T"/> costs a static access per element under Native AOT.
 /// </para>
 /// <para>
 /// <strong>Precondition:</strong> the shared instance is <c>default(THasher)</c>, so a caller
@@ -64,11 +65,15 @@ internal static class Hash64Source<T, THasher> where THasher : struct, IHashProv
     /// </summary>
     internal static bool IsNative64
     {
-        // CoreCLR, Native AOT and Mono all fold IsReferenceOrContainsReferences, so one arm is
-        // compiled. The type test is written with `is` rather than Type.IsAssignableFrom so that no
-        // reflection API is involved on a trimmed or AOT-published path.
+        // The condition picks out reference types and generic structs that hold a reference. CoreCLR and
+        // Native AOT fold all of it, so one arm is compiled. Mono calls IsGenericType, which is why it
+        // comes last: only a struct that holds a reference gets that far.
+        //
+        // The type test is written with `is` rather than Type.IsAssignableFrom so that no interface is
+        // looked up through reflection on a trimmed or AOT-published path.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => RuntimeHelpers.IsReferenceOrContainsReferences<T>()
+        get => !typeof(T).IsValueType
+            || (RuntimeHelpers.IsReferenceOrContainsReferences<T>() && typeof(T).IsGenericType)
             ? Native is not null
             : default(THasher) is IHashProvider64<T>;
     }
