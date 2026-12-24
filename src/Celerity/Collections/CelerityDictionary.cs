@@ -18,9 +18,9 @@ namespace Celerity.Collections;
 /// <see cref="IHashProvider{T}"/> so the JIT can devirtualize and inline it.
 /// </typeparam>
 /// <remarks>
-/// Neither the hasher nor a key's <c>Equals</c> may change the dictionary that is calling it. If one does so while a
-/// call compares keys, closes the gap a removal leaves, or rehashes entries, that call throws
-/// <see cref="InvalidOperationException"/>, lookups included.
+/// Neither the hasher nor a key's <c>Equals</c> may change the dictionary that is calling it, by adding, removing,
+/// clearing or resizing. If one does so while a call compares keys, closes the gap a removal leaves, or rehashes
+/// entries, that call throws <see cref="InvalidOperationException"/>, lookups included.
 /// </remarks>
 public class CelerityDictionary<TKey, TValue, THasher>
     : IDictionary<TKey, TValue?>, IReadOnlyDictionary<TKey, TValue?>
