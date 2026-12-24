@@ -37,8 +37,10 @@ namespace Celerity.Statistics;
 /// rejects <see cref="double.NaN"/> and the infinities in either coordinate rather than
 /// accumulating them. As with <see cref="RunningStatistics"/>, second moments square their
 /// deviations, so a spread approaching <c>sqrt(double.MaxValue)</c> — about <c>1.3e154</c> —
-/// overflows the variances and covariance whatever algorithm computes them; scale values at
-/// that magnitude before accumulating.
+/// overflows the variances and covariance whatever algorithm computes them. The means can
+/// overflow too: an <c>x</c> of <see cref="double.MaxValue"/> followed by its negation
+/// reports a <see cref="MeanX"/> of <c>−∞</c>, not <c>0</c>. Scale values at that magnitude
+/// before accumulating.
 /// </para>
 /// <para>
 /// Undefined statistics return <see cref="double.NaN"/> rather than throwing:
