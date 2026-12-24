@@ -110,6 +110,10 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // concurrent modification and throw, matching BCL semantics.
     private int _version;
 
+    // The highest version this table has had. Every change takes the next one, so none is used twice, not even after a
+    // failed resize has put the old table back, and its version with it.
+    private int _lastVersion;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SwissSet{T,THasher}"/> class
     /// using the specified capacity and load factor.
@@ -242,7 +246,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                 return false;
             _hasDefaultValue = true;
             _count++;
-            _version++;
+            _version = ++_lastVersion;
             return true;
         }
 
@@ -287,17 +291,18 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                 return false;
             _hasDefaultValue = false;
             _count--;
-            _version++;
+            _version = ++_lastVersion;
             return true;
         }
 
-        int index = Find(item, _hasher.Hash(item));
+        int hash = _hasher.Hash(item);
+        int index = Find(item, hash);
         if (index < 0)
             return false;
 
         EraseAt(index);
         _count--;
-        _version++;
+        _version = ++_lastVersion;
         return true;
     }
 
@@ -315,7 +320,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         // Dropping the tombstones of an emptied table changes nothing an enumerator can see, so only
         // clearing elements invalidates enumerators: clearing an empty set keeps them valid.
         if (_count != 0)
-            _version++;
+            _version = ++_lastVersion;
 
         _controls.AsSpan().Fill(Empty);
         Array.Clear(_items, 0, _items.Length);
@@ -371,7 +376,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             if (newCapacity == _capacity && (halfLive || _threshold - capacity < (_threshold >> 2)))
                 newCapacity = (int)Math.Min(2L * _capacity, FastUtils.MaxPowerOfTwoCapacity);
             Resize(newCapacity);
-            _version++;
+            _version = ++_lastVersion;
         }
 
         return RoomBeforeRebuild;
@@ -413,7 +418,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         if (newCapacity != _capacity || RoomBeforeRebuild < _threshold)
         {
             Resize(newCapacity);
-            _version++;
+            _version = ++_lastVersion;
         }
     }
 
@@ -671,11 +676,15 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // bits, the stored control tag). Termination is guaranteed: the load factor
     // keeps at least one Empty slot in the table at all times, and linear group
     // probing wraps through every group.
+    //
+    // Only the compare can run a callback, so the version is checked after each one and nowhere else. The checks are
+    // written out for speed: see CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(T item, int hash)
     {
         sbyte[] controls = _controls;
         T?[] items = _items;
+        int version = _version;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
         var comparer = EqualityComparer<T>.Default;
@@ -695,7 +704,14 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             {
                 int slot = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)slot), item))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
                     return slot;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 matches &= matches - 1;
             }
 
@@ -711,11 +727,13 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // slot) and, if absent, returns the slot to insert into: the first Deleted
     // (tombstone) slot seen along the sequence, or the first Empty slot if none.
     // Reusing a tombstone keeps the table compact without growing the Empty budget.
+    // Checks the version as Find does.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ProbeForInsert(T item, int hash, out int slot, out bool existing)
     {
         sbyte[] controls = _controls;
         T?[] items = _items;
+        int version = _version;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
         var comparer = EqualityComparer<T>.Default;
@@ -738,10 +756,15 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                 int s = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)s), item))
                 {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
                     slot = s;
                     existing = true;
                     return;
                 }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 matches &= matches - 1;
             }
 
@@ -772,10 +795,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         bool targetEmpty = _controls[slot] == Empty;
         if (targetEmpty && _growthLeft <= 0)
         {
-            Resize();
-            // The rebuilt table has no tombstones and the item is absent, so it goes in the first Empty slot
-            // on its probe path, as during the rehash: no item is compared, and nothing after the resize can throw.
-            PlaceFresh(item, hash);
+            ResizeAndPlace(item, hash);
         }
         else
         {
@@ -787,7 +807,18 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         _count++;
         if (targetEmpty)
             _growthLeft--;
-        _version++;
+        _version = ++_lastVersion;
+    }
+
+    // Grows or cleans the table for a known-absent item and places it. Few adds get here, so this stays a call:
+    // inlined, it would take from the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ResizeAndPlace(T item, int hash)
+    {
+        Resize();
+        // The rebuilt table has no tombstones and the item is absent, so it goes in the first Empty slot
+        // on its probe path, as during the rehash: no item is compared, and nothing after the resize can throw.
+        PlaceFresh(item, hash);
     }
 
     // Tombstone-aware erase. If the slot's group still holds an Empty tag, no
@@ -830,6 +861,9 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // the EnsureCapacity / TrimExcess re-sizers, which pass an explicit target. The caller guarantees
     // newCapacity is a power of two no smaller than GroupWidth and strictly greater than the live
     // (non-default) element count, so every PlaceFresh terminates.
+    //
+    // Never inlined, like Resize in the other tables, because few calls get here.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newCapacity)
     {
         sbyte[] oldControls = _controls;
@@ -838,6 +872,9 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         int oldGroupsMask = _numGroupsMask;
         int oldThreshold = _threshold;
         int oldGrowthLeft = _growthLeft;
+        int oldVersion = _version;
+        int oldCount = _count;
+        bool oldHasDefault = _hasDefaultValue;
 
         sbyte[] newControls = new sbyte[newCapacity];
         newControls.AsSpan().Fill(Empty);
@@ -855,6 +892,11 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         // The fresh table has no tombstones, so the whole array budget is the live
         // (non-default) element count below the threshold.
         _growthLeft = _threshold - (_count - (_hasDefaultValue ? 1 : 0));
+        // An enumerator reads whichever arrays the fields hold, so none may cross from one table to the other: not
+        // one made before the rebuild into the new table, nor one that the hasher makes during it into the old table,
+        // if that is put back, or into the one of a later try. So the new table has a version of its own while it is
+        // being filled, and the caller gives it another one after that.
+        _version = ++_lastVersion;
         try
         {
             RehashFrom(oldControls, oldItems, oldCapacity);
@@ -867,6 +909,10 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             _numGroupsMask = oldGroupsMask;
             _threshold = oldThreshold;
             _growthLeft = oldGrowthLeft;
+            // Only a hasher that changed the table makes these differ. What it did went into the arrays dropped here.
+            _count = oldCount;
+            _hasDefaultValue = oldHasDefault;
+            _version = oldVersion;
             throw;
         }
     }
@@ -876,6 +922,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void RehashFrom(sbyte[] oldControls, T?[] oldItems, int oldCapacity)
     {
+        int version = _version;
         ref sbyte oldControlsRef = ref MemoryMarshal.GetArrayDataReference(oldControls);
         ref T? oldItemsRef = ref MemoryMarshal.GetArrayDataReference(oldItems);
         for (int i = 0; i < oldCapacity; i++)
@@ -883,7 +930,11 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             if (Unsafe.Add(ref oldControlsRef, (nint)(uint)i) >= 0)
             {
                 T item = Unsafe.Add(ref oldItemsRef, (nint)(uint)i)!;
-                PlaceFresh(item, _hasher.Hash(item));
+                int hash = _hasher.Hash(item);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+
+                PlaceFresh(item, hash);
             }
         }
     }

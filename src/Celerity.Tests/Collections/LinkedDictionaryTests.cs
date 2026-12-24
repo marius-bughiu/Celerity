@@ -961,10 +961,11 @@ public class LinkedDictionaryTests
     public void SourceConstructor_WithOnePair_ShouldNotOversizeForATinyLoadFactor()
     {
         var source = new List<KeyValuePair<int, int>> { new(7, 70) };
+        LinkedDictionary<int, int, Int32WangNaiveHasher> map = null!;
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var map = new LinkedDictionary<int, int, Int32WangNaiveHasher>(source, capacity: 16, loadFactor: TinyLoadFactor);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        // Quietest, as coverage instrumentation allocates about 150 KB the first time a thread runs the library.
+        long allocated = AllocationProbe.Quietest(
+            () => map = new LinkedDictionary<int, int, Int32WangNaiveHasher>(source, capacity: 16, loadFactor: TinyLoadFactor));
 
         Assert.True(allocated < SingletonAllocationCeiling, $"allocated {allocated} bytes");
         Assert.Equal(70, map[7]);

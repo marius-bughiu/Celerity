@@ -1105,10 +1105,11 @@ public class BiDictionaryTests
     public void SourceConstructor_WithOnePair_ShouldNotOversizeForATinyLoadFactor()
     {
         var source = new List<KeyValuePair<int, int>> { new(7, 70) };
+        BiDictionary<int, int, Int32WangNaiveHasher, Int32WangNaiveHasher> map = null!;
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var map = new BiDictionary<int, int, Int32WangNaiveHasher, Int32WangNaiveHasher>(source, capacity: 16, loadFactor: TinyLoadFactor);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        // Quietest, as coverage instrumentation allocates about 150 KB the first time a thread runs the library.
+        long allocated = AllocationProbe.Quietest(
+            () => map = new BiDictionary<int, int, Int32WangNaiveHasher, Int32WangNaiveHasher>(source, capacity: 16, loadFactor: TinyLoadFactor));
 
         Assert.True(allocated < SingletonAllocationCeiling, $"allocated {allocated} bytes");
         Assert.Equal(70, map[7]);

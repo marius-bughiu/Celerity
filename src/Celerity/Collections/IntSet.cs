@@ -248,10 +248,11 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing array under an active enumerator (see
         // issue #92).
+        int hash = _hasher.Hash(item);
         int[] slots = _slots;
         ref int slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = _hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -263,9 +264,8 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
 
         if (_count >= _threshold)
         {
-            // Hashed before Resize, so that nothing that can throw runs once the entries have moved: a failed
+            // The item was hashed above, so that nothing that can throw runs once the entries have moved: a failed
             // add leaves the table, and live enumerators, as they were.
-            int hash = _hasher.Hash(item);
             Resize();
             slots = _slots;
             slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
@@ -291,7 +291,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
         if (item == EmptySlot)
             return _hasZero;
 
-        return ProbeForItem(item) >= 0;
+        return ProbeForItem(item, _hasher.Hash(item)) >= 0;
     }
 
     /// <summary>
@@ -314,7 +314,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
             return true;
         }
 
-        int index = ProbeForItem(item);
+        int index = ProbeForItem(item, _hasher.Hash(item));
         if (index < 0)
             return false;
 
@@ -632,13 +632,15 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
         public void Dispose() { }
     }
 
+    // Takes the hash rather than computing it, so that a hasher that changes the table has done so before any array is
+    // read (see CallbackGuard). Nothing after that calls code outside this type.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(int item)
+    private int ProbeForItem(int item, int hash)
     {
         int[] slots = _slots;
         ref int slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = _hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -657,6 +659,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
     // in-table live count (so the probe loop always finds a vacant slot).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         int[] oldSlots = _slots;
 
@@ -685,6 +688,9 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
                 continue;
 
             int index = _hasher.Hash(item) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
             while (Unsafe.Add(ref newSlotsRef, (nint)(uint)index) != EmptySlot)
                 index = (index + 1) & mask;
 
@@ -705,6 +711,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         int[] slots = _slots;
         ref int slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
@@ -719,6 +726,8 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
                 break;
 
             int k = _hasher.Hash(candidate) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift slots[j] into the gap at i iff the probe chain from
             // its natural slot k to its current slot j passes through i

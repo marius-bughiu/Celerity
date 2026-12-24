@@ -18,9 +18,9 @@ namespace Celerity.Collections;
 /// <see cref="IHashProvider{T}"/> so the JIT can devirtualize and inline it.
 /// </typeparam>
 /// <remarks>
-/// Neither the hasher nor a key's <c>Equals</c> may add or remove entries of the dictionary that is calling it. A call
-/// that resizes the table throws <see cref="InvalidOperationException"/> if one does so while the entries are being
-/// rehashed.
+/// Neither the hasher nor a key's <c>Equals</c> may change the dictionary that is calling it, by adding, removing,
+/// clearing or resizing. If one does so while a call compares keys, closes the gap a removal leaves, or rehashes
+/// entries, that call throws <see cref="InvalidOperationException"/>, lookups included.
 /// </remarks>
 public class CelerityDictionary<TKey, TValue, THasher>
     : IDictionary<TKey, TValue?>, IReadOnlyDictionary<TKey, TValue?>
@@ -208,14 +208,12 @@ public class CelerityDictionary<TKey, TValue, THasher>
             // the threshold. (Mirrors the TryAdd ordering fixed in #92, which
             // this parallel path had missed.) On a new-key-at-threshold insert
             // we resize and place the key in the doubled table.
-            int index = ProbeForInsert(key, out bool isNewEntry);
+            int index = ProbeForInsert(key, out int hash, out bool isNewEntry);
             if (isNewEntry && _count >= _threshold)
             {
-                // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+                // Placed by the hash from above and without a compare, so that nothing that can throw runs once
                 // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
-                int hash = _hasher.Hash(key);
-                Resize();
-                index = VacantSlot(hash);
+                index = ResizeAndFindSlot(hash);
             }
 
             TKey?[] keys = _keys;
@@ -275,7 +273,7 @@ public class CelerityDictionary<TKey, TValue, THasher>
         int length = keys.Length;
         for (int i = 0; i < length; i++)
         {
-            if (!EmptySlot.Is(Unsafe.Add(ref keysRef, (nint)(uint)i)) &&
+            if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)i)) &&
                 valueComparer.Equals(Unsafe.Add(ref valuesRef, (nint)(uint)i), value))
             {
                 return true;
@@ -418,17 +416,15 @@ public class CelerityDictionary<TKey, TValue, THasher>
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing arrays under an active enumerator (see
         // issue #92).
-        int index = ProbeForInsert(key, out bool wasEmpty);
+        int index = ProbeForInsert(key, out int hash, out bool wasEmpty);
         if (!wasEmpty)
             return false;
 
         if (_count >= _threshold)
         {
-            // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+            // Placed by the hash from above and without a compare, so that nothing that can throw runs once
             // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
-            int hash = _hasher.Hash(key);
-            Resize();
-            index = VacantSlot(hash);
+            index = ResizeAndFindSlot(hash);
         }
 
         TKey?[] keys = _keys;
@@ -632,10 +628,12 @@ public class CelerityDictionary<TKey, TValue, THasher>
                 ref TValue? valuesRef = ref MemoryMarshal.GetArrayDataReference(values);
                 while (++_index < length)
                 {
-                    TKey? key = Unsafe.Add(ref keysRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(key))
+                    // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)_index)))
                     {
-                        _current = new KeyValuePair<TKey, TValue?>(key!, Unsafe.Add(ref valuesRef, (nint)(uint)_index));
+                        _current = new KeyValuePair<TKey, TValue?>(
+                            Unsafe.Add(ref keysRef, (nint)(uint)_index)!,
+                            Unsafe.Add(ref valuesRef, (nint)(uint)_index));
                         return true;
                     }
                 }
@@ -924,30 +922,53 @@ public class CelerityDictionary<TKey, TValue, THasher>
     // reference-type TKey the comparer call is a real interface dispatch under __Canon
     // sharing, and the helper folds it away to a null test. The second comparison — the
     // actual key match — still needs the comparer.
+    //
+    // Both probes hash the key themselves, before they read the arrays, and write their version checks out: see
+    // CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(TKey key, out bool wasEmpty)
+    private int ProbeForInsert(TKey key, out int hash, out bool wasEmpty)
     {
+        var comparer = EqualityComparer<TKey>.Default;
+        hash = _hasher.Hash(key);
         TKey?[] keys = _keys;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        var comparer = EqualityComparer<TKey>.Default;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) { wasEmpty = true; return index; }
-            if (comparer.Equals(slot, key)) { wasEmpty = false; return index; }
+            if (EmptySlot.Is(slot))
+            {
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = true;
+                return index;
+            }
+            if (comparer.Equals(slot, key))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = false;
+                return index;
+            }
+
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
 
-    // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
-    // since none can match. A growing add finds its slot with this after the resize, so the vacancy test reads
-    // the slot's bits: for a value-type key, EmptySlot.Is would call the key's Equals.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int VacantSlot(int hash)
+    // Doubles the table and returns the slot for a key that is not in it: the first vacant one on the probe path of
+    // the key's hash. Nothing that can throw runs once the entries have moved: no key is compared, since none can
+    // match, and the vacancy test reads the slot's bits, where EmptySlot.Is would call a value-type key's Equals.
+    // Only an add that grows the table gets here, so this stays a call: inlined, it would take from the JIT's budget
+    // for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int hash)
     {
+        Resize(FastUtils.DoubleCapacity(_keys.Length));
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
@@ -960,17 +981,32 @@ public class CelerityDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key)
     {
+        var comparer = EqualityComparer<TKey>.Default;
+        int hash = _hasher.Hash(key);
         TKey?[] keys = _keys;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        var comparer = EqualityComparer<TKey>.Default;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) return -1;
-            if (comparer.Equals(slot, key)) return index;
+            if (EmptySlot.Is(slot))
+            {
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                return -1;
+            }
+            if (comparer.Equals(slot, key))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+                return index;
+            }
+
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
@@ -993,10 +1029,12 @@ public class CelerityDictionary<TKey, TValue, THasher>
             return !_hasDefaultKey;
         }
 
+        // Read before the hash, unlike in TryAdd: the caller may hold state from before this call, so a change that the
+        // hasher makes has to stop it as well.
         int version = _version;
-        index = ProbeForInsert(key, out bool wasEmpty);
+        index = ProbeForInsert(key, out int hash, out bool wasEmpty);
         if (version != _version)
-            ThrowModifiedByCallback();
+            CallbackGuard.ThrowModified();
 
         if (!wasEmpty)
         {
@@ -1009,10 +1047,8 @@ public class CelerityDictionary<TKey, TValue, THasher>
         {
             // The rest of the add bumps the version again, but it may never come, and the slots found before this
             // resize are void either way.
-            int hash = _hasher.Hash(key);
-            Resize();
+            index = ResizeAndFindSlot(hash);
             _version++;
-            index = VacantSlot(hash);
         }
 
         return true;
@@ -1048,10 +1084,11 @@ public class CelerityDictionary<TKey, TValue, THasher>
             return _hasDefaultKey;
         }
 
+        // Read before the hash, as in TryFindForInsertion.
         int version = _version;
         index = ProbeForKey(key);
         if (version != _version)
-            ThrowModifiedByCallback();
+            CallbackGuard.ThrowModified();
 
         if (index < 0)
         {
@@ -1062,12 +1099,6 @@ public class CelerityDictionary<TKey, TValue, THasher>
         value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
         return true;
     }
-
-    // The hasher or a key's Equals changed the table while an operation was using it, so a slot the operation found
-    // before that may not even lie inside the table any more.
-    [DoesNotReturn]
-    private static void ThrowModifiedByCallback() =>
-        throw new InvalidOperationException("The collection was modified by its own hasher, or by a key's Equals.");
 
     // The part of a removal that calls the hasher, for the entry TryFind just found: moves the entries that must close
     // the gap it will leave. The entry itself stays in the table, findable, at the slot returned, which is the one to
@@ -1127,10 +1158,11 @@ public class CelerityDictionary<TKey, TValue, THasher>
         Debug.Assert(typeof(TKey) == typeof(string),
             "The span probe reinterprets each slot as a string; it is only valid for TKey == string.");
 
+        int hash = hasher.Hash(key);
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        int index = hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -1148,12 +1180,15 @@ public class CelerityDictionary<TKey, TValue, THasher>
         }
     }
 
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_keys.Length));
-
     // Rehashes every live entry into a freshly allocated table of the given power-of-two size.
     // Shared by the doubling growth path and the EnsureCapacity / TrimExcess re-sizers, which
     // pass an explicit target. The caller guarantees newSize is a power of two strictly greater
     // than the in-table live count (so the probe loop always finds a vacant slot).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    // Not AggressiveOptimization, although a program that starts by filling many small tables would gain from it: the
+    // JIT would then never have a profile of this method, and without one it inlines only small or marked hashers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int version = _version;
@@ -1183,28 +1218,21 @@ public class CelerityDictionary<TKey, TValue, THasher>
 
         for (int i = 0; i < oldKeys.Length; i++)
         {
-            TKey? key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
-            if (EmptySlot.Is(key))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref TKey? key = ref Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref key))
                 continue;
 
             int index = _hasher.Hash(key!) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
-            {
-                // Entries that the hasher adds during a trim could fill the new table, and this loop would never end.
-                if (version != _version)
-                    ThrowModifiedByCallback();
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
-            }
 
             Unsafe.Add(ref newKeysRef, (nint)(uint)index) = key;
             Unsafe.Add(ref newValuesRef, (nint)(uint)index) = Unsafe.Add(ref oldValuesRef, (nint)(uint)i);
         }
-
-        // Putting the copy in place would undo what the hasher added or removed while it was made. (A value it
-        // overwrote is lost: like an enumerator, this does not see that.)
-        if (version != _version)
-            ThrowModifiedByCallback();
 
         _keys = newKeys;
         _values = newValues;
@@ -1219,14 +1247,13 @@ public class CelerityDictionary<TKey, TValue, THasher>
     // moved at all — the work-per-cluster collapses from quadratic to
     // linear, which is the bulk of the Remove speedup.
     //
-    // With prepareOnly the entry being removed stays in the slot it ends up in, which
-    // is returned, and a hasher that changes the table makes this throw before it writes
-    // to a slot that may mean something else by then. Both callers pass a constant, so
-    // Remove compiles without either.
+    // A hasher or a key's Equals that changes the table makes this throw before it writes to a
+    // slot that may mean something else by then. With prepareOnly the entry being removed stays
+    // in the slot it ends up in, which is returned.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int BackwardShiftRemove(int startIndex, bool prepareOnly)
     {
-        int version = prepareOnly ? _version : 0;
+        int version = _version;
         TKey?[] keys = _keys;
         TValue?[] values = _values;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -1243,8 +1270,8 @@ public class CelerityDictionary<TKey, TValue, THasher>
                 break;
 
             int k = _hasher.Hash(candidateKey!) & mask;
-            if (prepareOnly && version != _version)
-                ThrowModifiedByCallback();
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift keys[j] into the gap at i iff the probe chain from its
             // natural slot k to its current slot j passes through i (so
@@ -1273,14 +1300,12 @@ public class CelerityDictionary<TKey, TValue, THasher>
             i = j;
         }
 
-        if (prepareOnly)
-        {
-            // The last thing called was a key's Equals, on the vacant slot that ended the loop.
-            if (version != _version)
-                ThrowModifiedByCallback();
+        // For a value type, the last thing called was a key's Equals, on the vacant slot that ended the loop.
+        if (typeof(TKey).IsValueType)
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
 
+        if (prepareOnly)
             return i;
-        }
 
         Unsafe.Add(ref keysRef, (nint)(uint)i) = default;
         Unsafe.Add(ref valuesRef, (nint)(uint)i) = default;
