@@ -1280,6 +1280,77 @@ public class HashTableReentrantCallbackTests
     }
 
     [Theory]
+    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>))]
+    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>))]
+    public void SwissResize_TriedAgain_RevivesNoEnumeratorOfTheFirstTry(string kind)
+    {
+        Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+        List<IEnumerator<int>> firstTry = [];
+        Callback.OnHash(2, () =>
+        {
+            for (int id = 100; id < 104; id++)
+            {
+                firstTry.Add(table.Keys().GetEnumerator());
+                table.TryAdd(id, id);
+            }
+        });
+        Assert.Throws<InvalidOperationException>(table.TrimExcess);
+
+        Callback.OnHash(2, () =>
+        {
+            for (int id = 100; id < 104; id++)
+            {
+                Assert.All(firstTry, enumerator => Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext()));
+                table.TryAdd(id, id);
+            }
+        });
+        Assert.Throws<InvalidOperationException>(table.TrimExcess);
+
+        Assert.True(Callback.Disarm());
+        for (int id = 4; id < 10; id++)
+        {
+            Assert.All(firstTry, enumerator => Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext()));
+            table.TryAdd(id, id);
+        }
+    }
+
+    [Theory]
+    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>))]
+    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>))]
+    public void SwissResize_InsideOthers_LetsNoEnumeratorCrossAnyOfThem(string kind)
+    {
+        const int Depth = 6;
+        Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+        for (int id = 4; id <= Depth + 1; id++)
+            table.TryAdd(id, id);
+
+        // Each table holds one key less than the one around it when its hasher starts the next resize.
+        List<IEnumerator<int>> outside = [table.Keys().GetEnumerator()];
+        int resizes = 0;
+        void ResizeAgain()
+        {
+            Assert.All(outside, enumerator => Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext()));
+            if (++resizes == Depth)
+                return;
+
+            outside.Add(table.Keys().GetEnumerator());
+            Callback.OnHash(Depth + 1 - resizes, ResizeAgain);
+            table.EnsureCapacity(100 << resizes);
+        }
+
+        Callback.OnHash(Depth + 1, ResizeAgain);
+        Assert.Throws<InvalidOperationException>(table.TrimExcess);
+
+        Assert.True(Callback.Disarm());
+        Assert.Equal(Depth, resizes);
+        Assert.All(outside.Skip(1), enumerator => Assert.Throws<InvalidOperationException>(() => enumerator.MoveNext()));
+        List<int> seen = [];
+        while (outside[0].MoveNext())
+            seen.Add(outside[0].Current);
+        Assert.Equal(Enumerable.Range(1, Depth + 1), seen.Order());
+    }
+
+    [Theory]
     [MemberData(nameof(Tables))]
     public void GrowingAdd_LetsNoEnumeratorCrossIt(string kind)
     {

@@ -110,6 +110,10 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
     // concurrent modification and throw, matching BCL semantics.
     private int _version;
 
+    // The highest version this table has had. Every change takes the next one, so none is used twice, not even after a
+    // failed resize has put the old table back, and its version with it.
+    private int _lastVersion;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SwissSet{T,THasher}"/> class
     /// using the specified capacity and load factor.
@@ -242,7 +246,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                 return false;
             _hasDefaultValue = true;
             _count++;
-            _version++;
+            _version = ++_lastVersion;
             return true;
         }
 
@@ -287,7 +291,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
                 return false;
             _hasDefaultValue = false;
             _count--;
-            _version++;
+            _version = ++_lastVersion;
             return true;
         }
 
@@ -298,7 +302,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
 
         EraseAt(index);
         _count--;
-        _version++;
+        _version = ++_lastVersion;
         return true;
     }
 
@@ -316,7 +320,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         // Dropping the tombstones of an emptied table changes nothing an enumerator can see, so only
         // clearing elements invalidates enumerators: clearing an empty set keeps them valid.
         if (_count != 0)
-            _version++;
+            _version = ++_lastVersion;
 
         _controls.AsSpan().Fill(Empty);
         Array.Clear(_items, 0, _items.Length);
@@ -372,7 +376,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             if (newCapacity == _capacity && (halfLive || _threshold - capacity < (_threshold >> 2)))
                 newCapacity = (int)Math.Min(2L * _capacity, FastUtils.MaxPowerOfTwoCapacity);
             Resize(newCapacity);
-            _version++;
+            _version = ++_lastVersion;
         }
 
         return RoomBeforeRebuild;
@@ -414,7 +418,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         if (newCapacity != _capacity || RoomBeforeRebuild < _threshold)
         {
             Resize(newCapacity);
-            _version++;
+            _version = ++_lastVersion;
         }
     }
 
@@ -803,7 +807,7 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         _count++;
         if (targetEmpty)
             _growthLeft--;
-        _version++;
+        _version = ++_lastVersion;
     }
 
     // Grows or cleans the table for a known-absent item and places it. Few adds get here, so this stays a call:
@@ -890,8 +894,9 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
         _growthLeft = _threshold - (_count - (_hasDefaultValue ? 1 : 0));
         // An enumerator reads whichever arrays the fields hold, so none may cross from one table to the other: not
         // one made before the rebuild into the new table, nor one that the hasher makes during it into the old table,
-        // if that is put back. So until the new table is complete, its versions are far from those in use.
-        _version = oldVersion + (1 << 30);
+        // if that is put back, or into the one of a later try. So the new table has a version of its own while it is
+        // being filled, and the caller gives it another one after that.
+        _version = ++_lastVersion;
         try
         {
             RehashFrom(oldControls, oldItems, oldCapacity);
@@ -910,9 +915,6 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : str
             _version = oldVersion;
             throw;
         }
-
-        // The caller raises it, now that the table has changed.
-        _version = oldVersion;
     }
 
     // The rehash loop, in a method of its own so that Resize's try block cannot change how
