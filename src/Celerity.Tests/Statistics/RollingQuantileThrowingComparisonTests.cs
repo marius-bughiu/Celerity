@@ -60,18 +60,28 @@ public class RollingQuantileThrowingComparisonTests
         }
     }
 
+    public enum WindowChange
+    {
+        AddOne,
+        Clear,
+
+        // The last two leave as many values in the window as there were.
+        ClearAndRefill,
+        AddAWholeWindow,
+    }
+
     [Theory]
     [MemberData(nameof(Shapes))]
     public void Add_ShouldThrow_WhenAComparisonChangesTheWindow(int window, double quantile)
     {
         var comparisons = new Comparisons();
-        foreach (bool clear in new[] { false, true })
+        foreach (WindowChange change in Enum.GetValues<WindowChange>())
         {
-            Check(value => new Reading(value, comparisons), clear);
-            Check(value => new ReadingStruct(value, comparisons), clear);
+            Check(value => new Reading(value, comparisons), change);
+            Check(value => new ReadingStruct(value, comparisons), change);
         }
 
-        void Check<T>(Func<int, T> create, bool clear) where T : IComparable<T>
+        void Check<T>(Func<int, T> create, WindowChange change) where T : IComparable<T>
         {
             for (int length = 0; length <= window * 2; length++)
             {
@@ -90,14 +100,23 @@ public class RollingQuantileThrowingComparisonTests
 
                     void Change()
                     {
-                        if (clear)
+                        int adds = change switch
+                        {
+                            WindowChange.AddOne => 1,
+                            WindowChange.Clear => 0,
+                            WindowChange.ClearAndRefill => rolling.Count,
+                            _ => window,
+                        };
+
+                        if (change is WindowChange.Clear or WindowChange.ClearAndRefill)
                         {
                             rolling.Clear();
                             oracle.Clear();
                         }
-                        else
+
+                        for (int i = 0; i < adds; i++)
                         {
-                            AddToBoth(create(3));
+                            AddToBoth(create(3 + i));
                         }
                     }
 
@@ -132,6 +151,26 @@ public class RollingQuantileThrowingComparisonTests
                 }
             }
         }
+    }
+
+    [Fact]
+    public void Add_ShouldSucceed_WhenAComparisonHandlesAnAddThatFailed()
+    {
+        // The inner Add throws and leaves the window as it was, so the outer one has nothing to object to.
+        var comparisons = new Comparisons();
+        var rolling = new RollingQuantile<Reading>(3, 0.5d);
+        rolling.Add([new Reading(1, comparisons), new Reading(2, comparisons), new Reading(3, comparisons)]);
+
+        comparisons.Arm(0, () =>
+        {
+            comparisons.Arm(0, () => throw new ComparisonFailedException());
+            Assert.Throws<ComparisonFailedException>(() => rolling.Add(new Reading(9, comparisons)));
+        });
+        rolling.Add(new Reading(4, comparisons));
+
+        Assert.True(comparisons.Fired);
+        Assert.Equal(3, rolling.Count);
+        Assert.Equal(3, rolling.Value.Value);
     }
 
     [Fact]
@@ -180,6 +219,7 @@ public class RollingQuantileThrowingComparisonTests
         Assert.False(MovesWhileComparing<Reading>());
         Assert.False(MovesWhileComparing<ReadingStruct>());
         Assert.False(MovesWhileComparing<(int, Reading)>());
+        Assert.False(MovesWhileComparing<(int, int)>());
 
         static void Check<T>(Func<int, T> create) where T : IComparable<T>
         {

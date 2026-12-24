@@ -575,7 +575,7 @@ CI-tracked numbers are on the [dashboard](https://marius-bughiu.github.io/Celeri
 | Member | Notes |
 |---|---|
 | `RollingQuantile<T>(int windowSize, double quantile)` | `windowSize ≥ 1`; `quantile` in `[0, 1]`. `NaN` is rejected. `T : IComparable<T>`. |
-| `Add(T value)` / `Add(ReadOnlySpan<T> values)` | One value, or a span in order. Evicts the oldest value once the window is full. If a value's `CompareTo` throws, the value being added is left out and the window stays as it was. One that changes the window makes `Add` throw `InvalidOperationException`. |
+| `Add(T value)` / `Add(ReadOnlySpan<T> values)` | One value, or a span in order. Evicts the oldest value once the window is full. If a `CompareTo` throws, the window stays as it was and the value is not added. If one changes the window, `Add` throws `InvalidOperationException`: the window keeps that change, and the value is not added. |
 | `Value` / `TryGetValue(out T)` | The current quantile. `Value` throws `InvalidOperationException` on an empty window. |
 | `Count` / `WindowSize` / `IsFull` / `Quantile` | Values in the window, its capacity, whether it has filled, and the fraction. |
 | `Clear()` | Empties the window in `O(Count)`, releasing any references it held. |

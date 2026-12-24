@@ -8653,20 +8653,35 @@ internal static class Differential
     // value. The nightly value over the in-repo suite is length and width: windows up to a few hundred values
     // slid for thousands of steps, so every slot is evicted many times over and the position index that finds
     // the expiring value is exercised at every heap depth the window reaches. The quantile is drawn from the
-    // whole unit interval and the value range is narrow or wide, so ties at the boundary come and go.
+    // whole unit interval and the value range is narrow or wide, so ties at the boundary come and go. Add moves
+    // values while it compares if a comparison cannot throw, as for int, and afterwards if it might, so half the
+    // seeds go to a type of each kind.
     private static void RollingQuantileCase(Random rng)
+    {
+        if (rng.Next(2) == 0)
+            CheckRollingQuantile(rng, value => value);
+        else
+            CheckRollingQuantile(rng, value => new RollingValue(value));
+    }
+
+    private readonly record struct RollingValue(int Value) : IComparable<RollingValue>
+    {
+        public int CompareTo(RollingValue other) => Value.CompareTo(other.Value);
+    }
+
+    private static void CheckRollingQuantile<T>(Random rng, Func<int, T> create) where T : IComparable<T>
     {
         int window = rng.Next(1, 300);
         double quantile = rng.Next(4) switch { 0 => 0d, 1 => 1d, 2 => 0.5d, _ => rng.NextDouble() };
         int range = rng.Next(2) == 0 ? 8 : int.MaxValue;
         int length = rng.Next(0, 4_000);
 
-        var sut = new RollingQuantile<int>(window, quantile);
+        var sut = new RollingQuantile<T>(window, quantile);
         var oracle = new Queue<int>();
         for (int i = 0; i < length; i++)
         {
             int value = rng.Next(range);
-            sut.Add(value);
+            sut.Add(create(value));
             oracle.Enqueue(value);
             if (oracle.Count > window)
                 oracle.Dequeue();
@@ -8676,7 +8691,8 @@ internal static class Differential
             {
                 int[] sorted = oracle.ToArray();
                 Array.Sort(sorted);
-                Check(sut.Value == sorted[(int)(quantile * (sorted.Length - 1))], "RollingQuantile Value disagreed");
+                T expected = create(sorted[(int)(quantile * (sorted.Length - 1))]);
+                Check(EqualityComparer<T>.Default.Equals(sut.Value, expected), "RollingQuantile Value disagreed");
             }
 
             if (rng.Next(500) == 0)
