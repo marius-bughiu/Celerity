@@ -1045,7 +1045,9 @@ public class HashCachingDictionary<TKey, TValue, THasher>
     // in-table live count (so the probe loop always finds a vacant slot).
     //
     // Never inlined, like Resize in the other tables, because few calls get here.
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    // Optimized from its first call on: otherwise a program that starts by filling many small tables would spend
+    // most of that time in the unoptimized version of this loop.
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
     private void Resize(int newSize)
     {
         int mask = newSize - 1;

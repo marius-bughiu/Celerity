@@ -692,7 +692,9 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
     // in-table live count (so the probe loop always finds a vacant slot).
     //
     // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    // Optimized from its first call on: otherwise a program that starts by filling many small tables would spend
+    // most of that time in the unoptimized version of this loop.
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
     private void Resize(int newSize)
     {
         int version = _version;
