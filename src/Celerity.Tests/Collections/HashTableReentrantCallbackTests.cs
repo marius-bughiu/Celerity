@@ -1293,14 +1293,14 @@ public class HashTableReentrantCallbackTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(1)]
+    [InlineData(2)]
     public void MultiSet_TakesANewCountForAPresentElementAsAChange(int element)
     {
         var set = new CelerityMultiSet<int, LastSlotIntHasher>(LargeCapacity);
         for (int id = 0; id <= 3; id++)
             set.Add(id, id + 1);
         CelerityMultiSet<int, LastSlotIntHasher>.Enumerator before = set.GetEnumerator();
-        // Element 1 has been moved by then, so its new count would be lost, though not from TotalCount.
+        // Element 2 has been moved by then, so its new count would be lost, though not from TotalCount.
         Callback.OnHash(2, () => set.SetCount(element, 20));
 
         Assert.Throws<InvalidOperationException>(set.TrimExcess);
@@ -1330,9 +1330,17 @@ public class HashTableReentrantCallbackTests
             ("trim", table.TrimExcess),
             ("add a key after the trim", () => table.TryAdd(4, 4)),
             ("grow", () => table.EnsureCapacity(1000)),
+            .. OnlyThisType(0),
+            .. OnlyThisType(5),
             ("clear", table.Clear),
             ("add a key after all others", () => table.TryAdd(2, 2)),
         ];
+
+        IEnumerable<(string, Action)> OnlyThisType(int key) => table.MoreMutations.SelectMany(more => ((string, Action)[])
+        [
+            ($"add {key} before {more.Name}", () => table.TryAdd(key, 3)),
+            ($"{more.Name} of {key}", () => more.Run(key)),
+        ]);
 
         foreach ((string name, Action run) in changes)
         {
