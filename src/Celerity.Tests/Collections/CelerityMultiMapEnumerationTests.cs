@@ -745,10 +745,93 @@ public class CelerityMultiMapEnumerationTests
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AddRange_WhenTheSourceRemovesTheKeyBeforeEveryValue_ShouldKeepOnlyTheLastValue(int key)
+    {
+        var map = new CelerityMultiMap<int, int, Int32WangNaiveHasher>();
+        map.AddRange(key, Values());
+
+        Assert.Equal([3], map[key].ToArray());
+        Assert.Equal(1, map.Count);
+        Assert.Equal(1, map.ValueCount);
+
+        IEnumerable<int> Values()
+        {
+            for (int value = 0; value < 4; value++)
+            {
+                map.RemoveAll(key);
+                yield return value;
+            }
+        }
+    }
+
+    [Fact]
+    public void AddRange_WhenTheSourceReachesTheKeysOwnGroupAfterOtherValues_ShouldThrow()
+    {
+        var map = new CelerityMultiMap<int, int, Int32WangNaiveHasher>();
+        map.Add(1, 10);
+
+        // The group is read from after the first append, so a later one has to stop it. Take ends the test if none does.
+        Assert.Throws<InvalidOperationException>(() => map.AddRange(1, new[] { 5 }.Concat(map[1]).Take(100)));
+
+        Assert.Equal([10, 5, 10], map[1].ToArray());
+        Assert.Equal(3, map.ValueCount);
+    }
+
+    [Fact]
+    public void AddRange_WhenLookingTheKeyUpAgainThrows_ShouldKeepTheCountsInStep()
+    {
+        var key = new FlakyKey();
+        var other = new FlakyKey();
+        var map = new CelerityMultiMap<FlakyKey, int, DefaultHasher<FlakyKey>>();
+        map.Add(key, 10);
+        map.Add(other, 20);
+
+        var source = new ChangingSource(2, at: 1, inCurrent: false, () =>
+        {
+            map.RemoveAll(other);
+            key.Throws = true;
+        });
+        Assert.Throws<NotSupportedException>(() => map.AddRange(key, source));
+
+        key.Throws = false;
+        Assert.Equal([10, 0], map[key].ToArray());
+        Assert.Equal(1, map.Count);
+        Assert.Equal(2, map.ValueCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddRange_ShouldDisposeTheSourceOnce(bool throws)
+    {
+        var map = new CelerityMultiMap<int, int, Int32WangNaiveHasher>();
+        var source = new ChangingSource(3, at: 1, inCurrent: false, () =>
+        {
+            if (throws)
+                throw new NotSupportedException();
+        });
+
+        Assert.Equal(throws, Record.Exception(() => map.AddRange(1, source)) is NotSupportedException);
+        Assert.Equal(throws ? 1 : 3, map.ValueCount);
+        Assert.Equal(1, source.Disposed);
+    }
+
+    private sealed class FlakyKey
+    {
+        public bool Throws;
+
+        public override int GetHashCode() => Throws ? throw new NotSupportedException() : base.GetHashCode();
+    }
+
     // Yields 0, 1, 2 …, and runs a callback once, from MoveNext or from Current, before one of them.
     private sealed class ChangingSource(int count, int at, bool inCurrent, Action change) : IEnumerable<int>, IEnumerator<int>
     {
         private int _index = -1;
+
+        public int Disposed { get; private set; }
 
         public int Current
         {
@@ -771,7 +854,7 @@ public class CelerityMultiMapEnumerationTests
         }
 
         public void Reset() { }
-        public void Dispose() { }
+        public void Dispose() => Disposed++;
         public IEnumerator<int> GetEnumerator() => this;
         IEnumerator IEnumerable.GetEnumerator() => this;
     }

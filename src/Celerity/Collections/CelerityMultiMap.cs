@@ -367,7 +367,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             // Reading the source runs the caller's code, which may have changed this map: if it
             // removed the key, the group found above is no longer part of it.
             if (_version != version)
-                group = GroupForAdd(key);
+                group = GroupForAddAgain(key);
 
             group.Add(value);
             _valueCount++;
@@ -641,6 +641,10 @@ public class CelerityMultiMap<TKey, TValue, THasher>
 
         return _groups[index]!;
     }
+
+    // Not inlined: in the loop of AddRange, the code of a lookup that is almost never needed would slow down every value.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private List<TValue?> GroupForAddAgain(TKey key) => GroupForAdd(key);
 
     // Returns the value group for key (default-key group, table group, or null
     // if absent) without mutating the map.
