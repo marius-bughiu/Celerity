@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace Celerity.Collections;
 
@@ -122,8 +121,8 @@ internal static class EmptySlot
         return AreZeroed(ref bits, Unsafe.SizeOf<T>());
     }
 
-    // IsValueZeroed for the other sizes. Up to 32 bytes, it puts all words together and compares once. Where the size is
-    // no multiple of the word's, the last word overlaps the one before it.
+    // IsValueZeroed for the other sizes. Where the size is no multiple of a word's, the last word read overlaps the one
+    // before it.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool AreZeroed(ref byte bits, int size)
     {
@@ -135,15 +134,17 @@ internal static class EmptySlot
             return (ReadAt<ushort>(ref bits, 0) | ReadAt<ushort>(ref bits, size - sizeof(ushort))) == 0;
         if (size < sizeof(ulong))
             return (ReadAt<uint>(ref bits, 0) | ReadAt<uint>(ref bits, size - sizeof(uint))) == 0;
-        if (size > 4 * sizeof(ulong))
-            return !MemoryMarshal.CreateReadOnlySpan(ref bits, size).ContainsAnyExcept((byte)0);
+        if (size <= 2 * sizeof(ulong))
+            return (ReadAt<ulong>(ref bits, 0) | ReadAt<ulong>(ref bits, size - sizeof(ulong))) == 0;
 
-        ulong words = ReadAt<ulong>(ref bits, 0) | ReadAt<ulong>(ref bits, size - sizeof(ulong));
-        if (size > 2 * sizeof(ulong))
-            words |= ReadAt<ulong>(ref bits, sizeof(ulong));
-        if (size > 3 * sizeof(ulong))
-            words |= ReadAt<ulong>(ref bits, 2 * sizeof(ulong));
-        return words == 0;
+        // Nearly every filled slot shows in its first word.
+        if (ReadAt<ulong>(ref bits, 0) != 0)
+            return false;
+
+        ulong rest = ReadAt<ulong>(ref bits, size - sizeof(ulong));
+        for (int offset = sizeof(ulong); offset < size - sizeof(ulong); offset += sizeof(ulong))
+            rest |= ReadAt<ulong>(ref bits, offset);
+        return rest == 0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
