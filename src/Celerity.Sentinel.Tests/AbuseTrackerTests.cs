@@ -155,6 +155,10 @@ public class AbuseTrackerTests
         Assert.Equal("attacker", top.Key);
         Assert.InRange(110, top.EstimatedCount - top.Error, top.EstimatedCount);
         Assert.Equal(new[] { "attacker", "y" }, merged.Snapshot(2).Offenders.Select(o => o.Key));
+
+        // Cut to size, not a window over all three, which would keep the omitted key alive with the report.
+        Assert.Equal(2, Assert.IsType<Offender<string>[]>(merged.Snapshot(2).Offenders).Length);
+
         Assert.Equal(new[] { "attacker", "y", "z" }, merged.Snapshot(3).Offenders.Select(o => o.Key));
     }
 

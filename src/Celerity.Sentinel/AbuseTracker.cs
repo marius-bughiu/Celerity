@@ -289,6 +289,8 @@ public class AbuseTracker<TKey, THasher>
     /// Every monitored key is ranked by the <see cref="Offender{TKey}.EstimatedCount"/> it is reported with before the
     /// list is cut to <paramref name="topN"/>, so a smaller report is always the start of a larger one. The cost
     /// therefore depends on <see cref="AbuseTrackerOptions.OffenderCapacity"/>, not on <paramref name="topN"/>.
+    /// With an <see cref="AbuseTrackerOptions.RateEpsilon"/> that is coarse for the capacity (<c>0.05</c> at the default
+    /// 128), hash collisions can raise a light key's estimate above a heavier key's.
     /// </remarks>
     public AbuseReport<TKey> Snapshot(int topN)
     {
