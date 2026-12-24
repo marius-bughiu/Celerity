@@ -1050,7 +1050,8 @@ public class HashTableReentrantCallbackTests
                 dictionary.TrimExcess();
                 dictionary.EnsureCapacity(LargeCapacity);
             });
-            Assert.Throws<InvalidOperationException>(() => dictionary.ContainsValue(new ClassKey(wanted)));
+            var ex = Assert.Throws<InvalidOperationException>(() => dictionary.ContainsValue(new ClassKey(wanted)));
+            Assert.Contains("value", ex.Message);
             Assert.True(Callback.Disarm());
         }
 

@@ -94,9 +94,9 @@ foreach (var kvp in dict)
 foreach (var k in toRemove) dict.Remove(k);
 ```
 
-### `InvalidOperationException: The collection was modified by its own hasher, or by a key's Equals`
+### `InvalidOperationException: The collection was modified by its own hasher, or by the Equals of a key or value`
 
-**Cause:** The key type's `Equals` (or the hasher) added, removed, cleared or resized the very table that was calling it.
+**Cause:** The hasher, or the `Equals` of a key or value, added, removed, cleared or resized the very table that was calling it.
 
 **Fix:** Keep `Equals` and the hasher free of side effects on the table. If a comparison has to update it, do that after the call returns. See [Callbacks must not change the table](api/collections.md#callbacks-must-not-change-the-table) for what each call does.
 

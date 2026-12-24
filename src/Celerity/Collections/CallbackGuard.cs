@@ -5,7 +5,8 @@ using System.Runtime.Intrinsics;
 namespace Celerity.Collections;
 
 /// <summary>
-/// Stops a hash table's operation when a callback it made, to the hasher or to a key's <c>Equals</c>, changed the table.
+/// Stops a hash table's operation when a callback it made, to the hasher or to the <c>Equals</c> of a key or value,
+/// changed the table.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -70,5 +71,5 @@ internal static class CallbackGuard
     /// <exception cref="InvalidOperationException">Always.</exception>
     [DoesNotReturn]
     internal static void ThrowModified() =>
-        throw new InvalidOperationException("The collection was modified by its own hasher, or by a key's Equals.");
+        throw new InvalidOperationException("The collection was modified by its own hasher, or by the Equals of a key or value.");
 }
