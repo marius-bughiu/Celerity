@@ -22,8 +22,8 @@ namespace Celerity.Tests.Collections;
 /// </para>
 ///
 /// <para>
-/// The linked and small types stayed inside their arrays, but there the same slot led to a search that never ended, a
-/// negative <c>Count</c>, a key stored twice or an <see cref="IndexOutOfRangeException"/>.
+/// The linked and small types stayed inside their arrays, but such a change led to a search that never ended, a negative
+/// <c>Count</c>, a key stored twice or an <see cref="IndexOutOfRangeException"/>.
 /// </para>
 /// </summary>
 public class HashTableReentrantCallbackTests

@@ -29,6 +29,12 @@ namespace Celerity.Collections;
 /// someone else, who may have filled it.
 /// </para>
 /// <para>
+/// The linked and small collections and the intern table use an index found in one array on another only with a bounds
+/// check, so they stay inside their arrays. But a change can make a linked table's links lead in a circle, where a search
+/// never ends, and it can leave any of them with a wrong count, or with a key that is stored twice or cannot be found. A
+/// small collection compares the version only at the end of its scan, which ends whatever the comparisons do.
+/// </para>
+/// <para>
 /// Most searches hash the key themselves, and all of them write the comparison out instead of calling
 /// <see cref="ThrowIfModified"/>. Both are for speed. The JIT inlines a lookup into its caller's loop one call at a
 /// time, in the order they are written, until the loop's inlining budget is spent, and a string hasher alone can spend

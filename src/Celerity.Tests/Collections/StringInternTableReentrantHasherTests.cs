@@ -152,7 +152,7 @@ public class StringInternTableReentrantHasherTests
             Record.Exception(() => table.GetOrAdd("4"));
             Assert.True(Callback.Disarm());
 
-            // By its own count, the table has room for these four without growing. With the uncounted strings it was full.
+            // The larger table used to keep those three uncounted. With "4" and these four, all its 8 slots were taken.
             for (int id = 5; id <= 8; id++)
                 table.GetOrAdd(id.ToString());
 

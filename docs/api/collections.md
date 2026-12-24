@@ -36,15 +36,15 @@ The `where THasher : struct, IHashProvider<TKey>` constraint lets the JIT devirt
 
 ### Callbacks must not change the table
 
-Neither the hasher nor a key's `Equals` may change the table that is calling it, by adding, removing, clearing or resizing. If one does so while the call compares keys, closes the gap a removal leaves, or rehashes entries for a resize, the call throws `InvalidOperationException` and the table keeps what the callback did. This holds for lookups as well as for adds and removals.
+Neither the hasher nor a key's `Equals` may change the table that is calling it, by adding, removing, clearing or resizing, or by moving an entry of a `LinkedDictionary` or `LinkedSet`. If one does so while the call compares keys, closes the gap a removal leaves, or rehashes entries for a resize, the call throws `InvalidOperationException` and the table keeps what the callback did. This holds for lookups as well as for adds and removals.
 
-It applies to this type, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, and the `Int` and `Long` dictionaries and sets, with these exceptions:
+It applies to this type, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood`, `HashCaching`, `Linked` and `Small` relatives, `CelerityMultiMap`, `CelerityMultiSet`, `StringInternTable`, and the `Int` and `Long` dictionaries and sets, with these exceptions:
 
-- A change made while the key passed in is being hashed, or compared with the default key, is harmless: the table has not been read yet, so the call runs on the changed table. If the change was to dispose a pooled table, the call throws `ObjectDisposedException`.
+- A change made while the key passed in is being hashed, or compared with the default key, is harmless: the table has not been read yet, so the call runs on the changed table. If the change was to dispose a pooled table, the call throws `ObjectDisposedException`. `StringInternTable` hashes a new string a second time when adding it makes the table grow, and a change made then does make the call throw.
 - When `SwissDictionary` or `SwissSet` throws during a resize, the callback's changes are undone, and the table holds what it did before the resize. During that resize the hasher sees a partly filled table, so it can fail to find or remove a key that has not been moved yet.
 - Overwriting the value of a key that is already present does not count as a change, except in `CelerityMultiSet`, where a new count for an element does. A value that the hasher overwrites during a resize can be lost. In `SwissDictionary`, overwriting a key that the resize has not moved yet adds it, so the call throws.
 - An enumerator that the hasher makes while a removal moves entries stays usable after that removal, but can then skip or repeat an entry.
-- A *value's* `Equals` is checked in `CelerityMultiMap.Remove(key, value)` and in the pooled dictionary's `ContainsValue`, but not elsewhere.
+- A *value's* `Equals` is checked in `CelerityMultiMap.Remove(key, value)` and in the `ContainsValue` of the pooled and linked dictionaries, but not elsewhere.
 
 ### Constructors
 

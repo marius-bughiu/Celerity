@@ -973,9 +973,9 @@ public class LinkedDictionary<TKey, TValue, THasher>
     // test only pays for itself on reference keys, whose Equals may be expensive. typeof(TKey).IsValueType
     // is a JIT-time constant, so each instantiation keeps one form.
     //
-    // An Equals can change the dictionary. The entry found may then hold another key or none, and Clear
-    // makes the links lead from the first entry back to it, so the search throws as soon as one has. See
-    // CallbackGuard.
+    // An Equals can change the dictionary. The entry found may then hold another key or none, and after a
+    // Clear every link leads to entry 0, its own included, so the search would never end. It throws as soon
+    // as the version has moved. See CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(TKey key, int hash)
     {
