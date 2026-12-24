@@ -713,7 +713,7 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
     // an explicit target. The caller guarantees newSize is a power of two strictly greater than the
     // in-table live count (so the probe loop always finds a vacant slot).
     //
-    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    // Never inlined, like Resize in the other tables, because few calls get here.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {

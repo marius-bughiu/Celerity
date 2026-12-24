@@ -1179,7 +1179,7 @@ public class SwissDictionary<TKey, TValue, THasher>
     // newCapacity is a power of two no smaller than GroupWidth and strictly greater than the live
     // (non-default) entry count, so every PlaceFresh terminates.
     //
-    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    // Never inlined, like Resize in the other tables, because few calls get here.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newCapacity)
     {

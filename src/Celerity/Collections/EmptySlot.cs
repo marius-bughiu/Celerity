@@ -89,7 +89,8 @@ internal static class EmptySlot
     /// For a value type, <see cref="Is{T}"/> asks the type's own <c>Equals</c>, which can throw. A growing add
     /// looks for its slot in the grown table with this instead: by then the table has published its new arrays,
     /// and nothing that can throw may run. It can also call back into the table (see <see cref="CallbackGuard"/>), so
-    /// the rebuilds, the Robin Hood insert and shift, and the pooled enumerators test slots with this too.
+    /// the rebuilds, the Robin Hood insert and shift, the enumerators, and <c>ContainsValue</c> test slots with this
+    /// too.
     /// </para>
     /// <para>
     /// There the two agree. The arrays start zeroed, freshly allocated or cleared when rented, and a slot is written

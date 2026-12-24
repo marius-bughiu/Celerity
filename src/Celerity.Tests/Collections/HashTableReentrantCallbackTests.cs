@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Reflection;
 using Celerity.Collections;
 using Celerity.Hashing;
 
@@ -144,6 +145,27 @@ public class HashTableReentrantCallbackTests
         {
             Callback.Hash();
             return key >= 100 ? 0 : -1;
+        }
+
+        public int Hash(long key) => Hash((int)key);
+    }
+
+    // Key 1 goes to the last slot, key 2 to the one before it, and so on, so a trim or a growth moves every key.
+    private struct FromLastSlotHasher<T> : IHashProvider<T> where T : IKey<T>
+    {
+        public int Hash(T key)
+        {
+            Callback.Hash();
+            return -key.Id;
+        }
+    }
+
+    private struct FromLastSlotIntHasher : IHashProvider<int>, IHashProvider<long>
+    {
+        public int Hash(int key)
+        {
+            Callback.Hash();
+            return -key;
         }
 
         public int Hash(long key) => Hash((int)key);
@@ -509,10 +531,10 @@ public class HashTableReentrantCallbackTests
     [InlineData(Change.RemoveOther)]
     public void ResizeOrRemoval_WhoseHasherChangesAnIntOrLongTable_Throws(Change change)
     {
-        MovingEntriesThrows("IntDictionary", CreateIntDictionary, change, id => id, key => key);
-        MovingEntriesThrows("LongDictionary", CreateLongDictionary, change, id => id, key => (int)key);
-        MovingEntriesThrows("IntSet", CreateIntSet, change, id => id, key => key);
-        MovingEntriesThrows("LongSet", CreateLongSet, change, id => id, key => (int)key);
+        MovingEntriesThrows("IntDictionary", CreateIntDictionary<LastSlotIntHasher>, change, id => id, key => key);
+        MovingEntriesThrows("LongDictionary", CreateLongDictionary<LastSlotIntHasher>, change, id => id, key => (int)key);
+        MovingEntriesThrows("IntSet", CreateIntSet<LastSlotIntHasher>, change, id => id, key => key);
+        MovingEntriesThrows("LongSet", CreateLongSet<LastSlotIntHasher>, change, id => id, key => (int)key);
     }
 
     private static void MovingEntriesThrows<TKey>(
@@ -684,7 +706,9 @@ public class HashTableReentrantCallbackTests
     public void AnyCall_WhoseHasherChangesTheTable_SeesTheChange(string kind, Change change)
     {
         // The key is hashed before anything is read, so the call simply runs on the changed table.
+        // With the second hasher, a slot found in the arrays from before the change would be the wrong one.
         AnyCallSeesTheChange<ClassKey, LastSlotHasher<ClassKey>>(kind, change, ClassKey.Create, key => key.Id);
+        AnyCallSeesTheChange<ClassKey, FromLastSlotHasher<ClassKey>>(kind, change, ClassKey.Create, key => key.Id);
         AnyCallSeesTheChange<int, LastSlotIntHasher>(kind, change, id => id, key => key);
     }
 
@@ -696,33 +720,40 @@ public class HashTableReentrantCallbackTests
     [InlineData(Change.RemoveOther)]
     public void AnyCall_WhoseHasherChangesAnIntOrLongTable_SeesTheChange(Change change)
     {
-        AnyCallSeesTheChange(CreateIntDictionary, change, id => id, key => key);
-        AnyCallSeesTheChange(CreateLongDictionary, change, id => id, key => (int)key);
-        AnyCallSeesTheChange(CreateIntSet, change, id => id, key => key);
-        AnyCallSeesTheChange(CreateLongSet, change, id => id, key => (int)key);
+        AnyCallToAnIntOrLongTableSeesTheChange<LastSlotIntHasher>(change);
+        AnyCallToAnIntOrLongTableSeesTheChange<FromLastSlotIntHasher>(change);
     }
 
-    private static Table<int> CreateIntDictionary()
+    private static void AnyCallToAnIntOrLongTableSeesTheChange<THasher>(Change change)
+        where THasher : struct, IHashProvider<int>, IHashProvider<long>
     {
-        var t = new IntDictionary<int, LastSlotIntHasher>(LargeCapacity);
+        AnyCallSeesTheChange(CreateIntDictionary<THasher>, change, id => id, key => key);
+        AnyCallSeesTheChange(CreateLongDictionary<THasher>, change, id => id, key => (int)key);
+        AnyCallSeesTheChange(CreateIntSet<THasher>, change, id => id, key => key);
+        AnyCallSeesTheChange(CreateLongSet<THasher>, change, id => id, key => (int)key);
+    }
+
+    private static Table<int> CreateIntDictionary<THasher>() where THasher : struct, IHashProvider<int>
+    {
+        var t = new IntDictionary<int, THasher>(LargeCapacity);
         return Table<int>.Of(t, t.TryAdd, t.TrimExcess, n => t.EnsureCapacity(n));
     }
 
-    private static Table<long> CreateLongDictionary()
+    private static Table<long> CreateLongDictionary<THasher>() where THasher : struct, IHashProvider<long>
     {
-        var t = new LongDictionary<int, LastSlotIntHasher>(LargeCapacity);
+        var t = new LongDictionary<int, THasher>(LargeCapacity);
         return Table<long>.Of(t, t.TryAdd, t.TrimExcess, n => t.EnsureCapacity(n));
     }
 
-    private static Table<int> CreateIntSet()
+    private static Table<int> CreateIntSet<THasher>() where THasher : struct, IHashProvider<int>
     {
-        var t = new IntSet<LastSlotIntHasher>(LargeCapacity);
+        var t = new IntSet<THasher>(LargeCapacity);
         return Table<int>.Of(t, t.TrimExcess, n => t.EnsureCapacity(n));
     }
 
-    private static Table<long> CreateLongSet()
+    private static Table<long> CreateLongSet<THasher>() where THasher : struct, IHashProvider<long>
     {
-        var t = new LongSet<LastSlotIntHasher>(LargeCapacity);
+        var t = new LongSet<THasher>(LargeCapacity);
         return Table<long>.Of(t, t.TrimExcess, n => t.EnsureCapacity(n));
     }
 
@@ -760,10 +791,28 @@ public class HashTableReentrantCallbackTests
         Check(t => Assert.False(t.Contains(key(50))));
         Check(t => Assert.True(t.TryAdd(key(50), 50)), added: 50);
         Check(t => Assert.Equal(!cleared, t.Remove(key(3))), removed: 3);
+        Check(
+            t =>
+            {
+                t.TryAdd(key(3), 3);
+                Assert.True(t.Remove(key(3)));
+            },
+            removed: 3);
         if (shape.TryGet is not null)
             Check(t => Assert.Equal(cleared ? null : 3, t.TryGet!(key(3))));
         if (shape.Set is not null)
+        {
             Check(t => t.Set!(key(50), 50), added: 50);
+            Check(
+                t =>
+                {
+                    t.Set!(key(3), 30);
+                    Assert.Equal(30, t.TryGet!(key(3)));
+                    t.Set!(key(3), 3); // The value it should end with.
+                },
+                added: cleared ? 3 : null);
+        }
+
         if (shape.Get is not null && !cleared)
             Check(t => Assert.Equal(3, t.Get!(key(3))));
     }
@@ -881,6 +930,78 @@ public class HashTableReentrantCallbackTests
         {
             Check<StructKey>(Callback.OnHash, 1, typeof(ObjectDisposedException), answer);
             Check<StructKey>(Callback.OnEquals, 1, typeof(ObjectDisposedException), answer);
+        }
+    }
+
+    private struct GuidHasher : IHashProvider<Guid>
+    {
+        public int Hash(Guid key)
+        {
+            Callback.Hash();
+            return -1;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PooledTables))]
+    public void PooledTable_DisposedByItsHasher_HasASlotLeftToEndTheSearchAt(string kind)
+    {
+        // For numbers and Guids, only the slot tells a search that it has ended. In an empty array it would read what
+        // lies behind that.
+        Check<int, LastSlotIntHasher>(id => id);
+        Check<Guid, GuidHasher>(id => new Guid(id, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+
+        void Check<TKey, THasher>(Func<int, TKey> key)
+            where TKey : notnull
+            where THasher : struct, IHashProvider<TKey>
+        {
+            Table<TKey> disposed = CreateFilled<TKey, THasher>(kind, key);
+            disposed.Dispose!();
+            object target = disposed.Dispose.Target!;
+            FieldInfo slots = target.GetType().GetField(
+                target is PooledCeleritySet<TKey, THasher> ? "_slots" : "_keys", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.Equal(default, Assert.Single((TKey[])slots.GetValue(target)!));
+
+            foreach (Action<Table<TKey>> call in (Action<Table<TKey>>[])
+                [t => t.Contains(key(3)), t => t.TryAdd(key(50), 50), t => t.Remove(key(3)), t => t.Set?.Invoke(key(3), 30)])
+            {
+                Table<TKey> table = CreateFilled<TKey, THasher>(kind, key);
+                Callback.OnHash(1, table.Dispose!);
+                Exception? thrown = Record.Exception(() => call(table));
+                if (Callback.Disarm()) // A set has no Set to call.
+                    Assert.IsType<ObjectDisposedException>(thrown);
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(PooledTables))]
+    public void PooledTable_WhoseHasherBreaksOffAResize_ReturnsTheNewArrays(string kind)
+    {
+        // The pool hands out the array that this thread returned last, unless a garbage collection has just emptied it.
+        // That can happen a few times running, but arrays that are never returned do not come back in any attempt.
+        bool returned = false;
+        for (int attempt = 0; attempt < 20 && !returned; attempt++)
+        {
+            Table<ClassKey> table = CreateFilled<ClassKey, LastSlotHasher<ClassKey>>(kind, ClassKey.Create);
+            ClassKey[] keys = RentAndReturn<ClassKey>();
+            int[] values = RentAndReturn<int>();
+            Callback.OnHash(2, () => table.TryAdd(new ClassKey(100), 100));
+
+            Assert.Throws<InvalidOperationException>(() => table.EnsureCapacity(2 * LargeCapacity));
+
+            Assert.True(Callback.Disarm());
+            returned = keys == RentAndReturn<ClassKey>() && values == RentAndReturn<int>();
+            table.Dispose!();
+        }
+
+        Assert.True(returned);
+
+        static T[] RentAndReturn<T>()
+        {
+            T[] array = ArrayPool<T>.Shared.Rent(262_144);
+            ArrayPool<T>.Shared.Return(array);
+            return array;
         }
     }
 
@@ -1026,6 +1147,34 @@ public class HashTableReentrantCallbackTests
         AssertHolds(table, [1, 2, 3], StructKey.Create, key => key.Id);
     }
 
+    [Fact]
+    public void ContainsValue_CallsNoEqualsOfAKey()
+    {
+        var plain = new CelerityDictionary<StructKey, int, LastSlotHasher<StructKey>>();
+        var pooled = new PooledCelerityDictionary<StructKey, int, LastSlotHasher<StructKey>>();
+        var hashCaching = new HashCachingDictionary<StructKey, int, LastSlotHasher<StructKey>>();
+        var robinHood = new RobinHoodDictionary<StructKey, int, LastSlotHasher<StructKey>>();
+        var swiss = new SwissDictionary<StructKey, int, LastSlotHasher<StructKey>>();
+        Check(plain, plain.ContainsValue);
+        Check(pooled, pooled.ContainsValue);
+        Check(hashCaching, hashCaching.ContainsValue);
+        Check(robinHood, robinHood.ContainsValue);
+        Check(swiss, swiss.ContainsValue);
+        pooled.Dispose();
+
+        static void Check(IDictionary<StructKey, int> dictionary, Func<int, bool> containsValue)
+        {
+            for (int id = 1; id <= 3; id++)
+                dictionary.Add(new StructKey(id), id);
+            Callback.OnEquals(1, () => throw new InvalidOperationException("Equals was called."));
+
+            Assert.True(containsValue(3));
+            Assert.False(containsValue(50));
+
+            Assert.False(Callback.Disarm());
+        }
+    }
+
     [Theory]
     [InlineData(nameof(CelerityDictionary<int, int, LastSlotIntHasher>))]
     [InlineData(nameof(CeleritySet<int, LastSlotIntHasher>))]
@@ -1130,6 +1279,29 @@ public class HashTableReentrantCallbackTests
     }
 
     [Fact]
+    public void SwissResize_ThatIsPutBack_LeavesNoMoreRoomThanBefore()
+    {
+        // With the larger table's room, the small one could fill up, and a search for an absent key would never end.
+        var dictionary = new SwissDictionary<int, int, LastSlotIntHasher> { [1] = 1 };
+        var set = new SwissSet<int, LastSlotIntHasher> { 1 };
+        Check(dictionary.EnsureCapacity, dictionary.Clear);
+        Check(set.EnsureCapacity, set.Clear);
+
+        static void Check(Func<int, int> ensureCapacity, Action clear)
+        {
+            int room = ensureCapacity(0);
+            Callback.OnHash(1, () => throw new InvalidOperationException("The hasher fails."));
+
+            Assert.Throws<InvalidOperationException>(() => ensureCapacity(1000));
+
+            Assert.True(Callback.Disarm());
+            Assert.Equal(room, ensureCapacity(0));
+            clear();
+            Assert.Equal(room, ensureCapacity(0));
+        }
+    }
+
+    [Fact]
     public void PooledDictionary_DisposedByTheDefaultKeysValueInContainsValue_Throws()
     {
         var dictionary = new PooledCelerityDictionary<int, ClassKey, LastSlotIntHasher> { { 0, new ClassKey(1) }, { 5, new ClassKey(2) } };
@@ -1147,6 +1319,8 @@ public class HashTableReentrantCallbackTests
     [Fact]
     public void KeysWithASingleSetBit_AreNeverTakenForVacantSlots()
     {
+        Check(Enumerable.Range(0, 32).Select(bit => 1 << bit));
+        Check(Enumerable.Range(0, 64).Select(bit => 1L << bit));
         Check(Enumerable.Range(0, 128).Select(bit =>
         {
             byte[] bytes = new byte[16];
