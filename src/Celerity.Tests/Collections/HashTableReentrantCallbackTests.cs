@@ -1,5 +1,7 @@
 using System.Buffers;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Celerity.Collections;
 using Celerity.Hashing;
 
@@ -1492,28 +1494,43 @@ public class HashTableReentrantCallbackTests
         Assert.True(Callback.Disarm());
     }
 
-    // A slot is vacant when all its bits are zero, however wide the key and wherever its only set bit is.
+    private readonly record struct Narrow3(byte A, byte B, byte C);
+
+    private readonly record struct Narrow6(short A, short B, short C);
+
     private readonly record struct Wide3(int A, int B, int C);
 
     private readonly record struct Wide5(int A, int B, int C, int D, int E);
 
+    private readonly record struct Wide7(int A, int B, int C, int D, int E, int F, int G);
+
+    private readonly record struct Wide9(int A, int B, int C, int D, int E, int F, int G, int H, int I);
+
+    // A slot is vacant when all its bits are zero, however wide the key and wherever its only set bit is.
     [Fact]
     public void KeysWithASingleSetBit_AreNeverTakenForVacantSlots()
     {
-        Check(Enumerable.Range(0, 32).Select(bit => 1 << bit));
-        Check(Enumerable.Range(0, 64).Select(bit => 1L << bit));
-        Check(Enumerable.Range(0, 128).Select(bit =>
-        {
-            byte[] bytes = new byte[16];
-            bytes[bit / 8] = (byte)(1 << (bit % 8));
-            return new Guid(bytes);
-        }));
-        Check(Enumerable.Range(0, 32).SelectMany(bit => (Wide3[])[new(1 << bit, 0, 0), new(0, 1 << bit, 0), new(0, 0, 1 << bit)]));
-        Check(Enumerable.Range(0, 32).SelectMany(bit => (Wide5[])[new(1 << bit, 0, 0, 0, 0), new(0, 0, 0, 0, 1 << bit)]));
+        Check<byte>(1);
+        Check<ushort>(2);
+        Check<Narrow3>(3);
+        Check<int>(4);
+        Check<Narrow6>(6);
+        Check<long>(8);
+        Check<Wide3>(12);
+        Check<Guid>(16);
+        Check<Wide5>(20);
+        Check<(long, long, long)>(24);
+        Check<Wide7>(28);
+        Check<(Guid, Guid)>(32);
+        Check<Wide9>(36);
 
-        static void Check<TKey>(IEnumerable<TKey> source) where TKey : struct
+        static void Check<TKey>(int size) where TKey : struct
         {
-            TKey[] keys = [.. source];
+            Assert.Equal(size, Unsafe.SizeOf<TKey>());
+            var keys = new TKey[8 * size];
+            for (int bit = 0; bit < keys.Length; bit++)
+                MemoryMarshal.AsBytes(keys.AsSpan(bit, 1))[bit / 8] = (byte)(1 << (bit % 8));
+
             foreach (string kind in s_kinds)
             {
                 // From one slot, so that every rebuild moves keys, with a removal in between.

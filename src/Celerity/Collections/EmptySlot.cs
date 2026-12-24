@@ -105,22 +105,48 @@ internal static class EmptySlot
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsZeroed<T>(ref T? slot)
     {
-        if (!typeof(T).IsValueType)
-            return slot is null;
+        // In two methods for the reason given in IsOrDisposed.
+        return typeof(T).IsValueType ? IsValueZeroed(ref slot) : slot is null;
+    }
 
-        // The JIT folds the size, so an element of four or eight bytes is tested with one load and one compare,
-        // and one of sixteen, such as a Guid, with two loads.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsValueZeroed<T>(ref T? slot)
+    {
+        // The JIT knows the size, so it compiles only the one test that fits.
         ref byte bits = ref Unsafe.As<T?, byte>(ref slot);
         if (Unsafe.SizeOf<T>() == sizeof(uint))
-            return Unsafe.ReadUnaligned<uint>(ref bits) == 0;
+            return ReadAt<uint>(ref bits, 0) == 0;
         if (Unsafe.SizeOf<T>() == sizeof(ulong))
-            return Unsafe.ReadUnaligned<ulong>(ref bits) == 0;
-        if (Unsafe.SizeOf<T>() == 2 * sizeof(ulong))
-        {
-            ref byte upper = ref Unsafe.Add(ref bits, sizeof(ulong));
-            return (Unsafe.ReadUnaligned<ulong>(ref bits) | Unsafe.ReadUnaligned<ulong>(ref upper)) == 0;
-        }
+            return ReadAt<ulong>(ref bits, 0) == 0;
 
-        return !MemoryMarshal.CreateReadOnlySpan(ref bits, Unsafe.SizeOf<T>()).ContainsAnyExcept((byte)0);
+        return AreZeroed(ref bits, Unsafe.SizeOf<T>());
     }
+
+    // IsValueZeroed for the other sizes. Up to 32 bytes, it puts all words together and compares once. Where the size is
+    // no multiple of the word's, the last word overlaps the one before it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool AreZeroed(ref byte bits, int size)
+    {
+        if (size == sizeof(byte))
+            return bits == 0;
+        if (size == sizeof(ushort))
+            return ReadAt<ushort>(ref bits, 0) == 0;
+        if (size < sizeof(uint))
+            return (ReadAt<ushort>(ref bits, 0) | ReadAt<ushort>(ref bits, size - sizeof(ushort))) == 0;
+        if (size < sizeof(ulong))
+            return (ReadAt<uint>(ref bits, 0) | ReadAt<uint>(ref bits, size - sizeof(uint))) == 0;
+        if (size > 4 * sizeof(ulong))
+            return !MemoryMarshal.CreateReadOnlySpan(ref bits, size).ContainsAnyExcept((byte)0);
+
+        ulong words = ReadAt<ulong>(ref bits, 0) | ReadAt<ulong>(ref bits, size - sizeof(ulong));
+        if (size > 2 * sizeof(ulong))
+            words |= ReadAt<ulong>(ref bits, sizeof(ulong));
+        if (size > 3 * sizeof(ulong))
+            words |= ReadAt<ulong>(ref bits, 2 * sizeof(ulong));
+        return words == 0;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static TWord ReadAt<TWord>(ref byte bits, int offset) where TWord : unmanaged =>
+        Unsafe.ReadUnaligned<TWord>(ref Unsafe.Add(ref bits, offset));
 }
