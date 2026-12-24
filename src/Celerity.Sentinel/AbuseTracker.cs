@@ -285,12 +285,22 @@ public class AbuseTracker<TKey, THasher>
     /// <param name="topN">The maximum number of offenders to include, ordered by estimated frequency descending.</param>
     /// <returns>The abuse report.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="topN"/> is negative.</exception>
+    /// <remarks>
+    /// Every monitored key is ranked by the <see cref="Offender{TKey}.EstimatedCount"/> it is reported with before the
+    /// list is cut to <paramref name="topN"/>, so a smaller report is always the start of a larger one. The cost
+    /// therefore depends on <see cref="AbuseTrackerOptions.OffenderCapacity"/>, not on <paramref name="topN"/>.
+    /// </remarks>
     public AbuseReport<TKey> Snapshot(int topN)
     {
         if (topN < 0)
             throw new ArgumentOutOfRangeException(nameof(topN), topN, "topN must be non-negative.");
 
-        TopKEntry<HashedKey<TKey>>[] top = _offenders.GetTopK(topN);
+        if (topN == 0)
+            return new AbuseReport<TKey>(Array.Empty<Offender<TKey>>(), EstimateDistinctKeys(), _totalObservations);
+
+        // Take every monitored key, not the offender sketch's own top topN: its counts can rank the keys differently
+        // from the estimates reported below, so truncating by them could drop a key heavier than one that is kept.
+        TopKEntry<HashedKey<TKey>>[] top = _offenders.GetTopK();
         var offenders = new Offender<TKey>[top.Length];
         for (int i = 0; i < top.Length; i++)
         {
@@ -308,8 +318,11 @@ public class AbuseTracker<TKey, THasher>
             offenders[i] = new Offender<TKey>(element.Key, count, error);
         }
 
-        // Re-rank by the (possibly lifted) estimate so the report stays most-frequent-first.
+        // Rank by the (possibly lifted) estimate, and only then truncate. The copy also keeps the report from holding
+        // on to the keys that did not make it.
         Array.Sort(offenders, static (a, b) => b.EstimatedCount.CompareTo(a.EstimatedCount));
+        if (topN < offenders.Length)
+            offenders = offenders[..topN];
 
         return new AbuseReport<TKey>(offenders, EstimateDistinctKeys(), _totalObservations);
     }

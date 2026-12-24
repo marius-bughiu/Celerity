@@ -100,7 +100,7 @@ public class StripedAbuseTracker<TKey, THasher>
     /// Merges every lane into a single tracker and returns its report. Must not run concurrently with
     /// observations on the lanes.
     /// </summary>
-    /// <param name="topN">The maximum number of offenders to include.</param>
+    /// <param name="topN">The maximum number of offenders to include, ordered by estimated frequency descending.</param>
     /// <returns>The combined abuse report across all lanes.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="topN"/> is negative.</exception>
     /// <remarks>
