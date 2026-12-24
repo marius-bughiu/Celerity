@@ -439,30 +439,29 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         if (count == prior)
             return prior;
 
-        // Bump the version before any write: the removal shift below can move entries
-        // even when the hasher throws partway through it.
-        _version++;
         if (count == 0)
         {
-            // The element is present, because count != prior and count == 0 implies prior > 0.
+            // The element is present, because count != prior and count == 0 implies prior > 0. The version is raised
+            // before any write: the shift can move entries even when the hasher throws partway through it.
+            _version++;
             BackwardShiftRemove(index);
             _count--;
         }
-        else if (isNew)
-        {
-            // After a resize, the first vacant slot is the element's own: it is found without comparing it again.
-            if (_count >= _threshold)
-            {
-                index = ResizeAndFindSlot(hash);
-            }
-
-            _elements[index] = element;
-            _counts[index] = count;
-            _count++;
-        }
         else
         {
+            if (isNew)
+            {
+                // After a resize, the first vacant slot is the element's own: it is found without comparing it again.
+                // If the hasher throws, nothing has changed yet, so the version is raised after it.
+                if (_count >= _threshold)
+                    index = ResizeAndFindSlot(hash);
+
+                _elements[index] = element;
+                _count++;
+            }
+
             _counts[index] = count;
+            _version++;
         }
 
         _totalCount += count - prior;

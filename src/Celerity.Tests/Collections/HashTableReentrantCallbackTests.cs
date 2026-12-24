@@ -1279,6 +1279,55 @@ public class HashTableReentrantCallbackTests
         AssertHolds(table, [1, 2, 3], id => id, key => key);
     }
 
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void GrowingAdd_LetsNoEnumeratorCrossIt(string kind)
+    {
+        if (kind.StartsWith("HashCaching")) // Keeps the hashes, so it never hashes a stored key.
+            return;
+
+        foreach ((bool withSetter, bool hasherThrows) in ((bool, bool)[])[(false, false), (false, true), (true, false), (true, true)])
+        {
+            Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+            Action<int, int>? add = withSetter ? table.Set : (id, value) => table.TryAdd(id, value);
+            if (add is null)
+                continue;
+
+            table.TrimExcess();
+            bool grew = false;
+            for (int id = 4; !grew; id++)
+            {
+                IEnumerator<int> before = table.Keys().GetEnumerator();
+                IEnumerator<int>? during = null;
+                // The first hash is the new key's. If there is a second, the add moves entries to a larger table.
+                Callback.OnHash(2, () =>
+                {
+                    during = table.Keys().GetEnumerator();
+                    if (hasherThrows)
+                        throw new InvalidOperationException("The hasher fails.");
+                });
+                Exception? thrown = Record.Exception(() => add(id, id));
+                grew = Callback.Disarm();
+                Assert.Equal(grew && hasherThrows, thrown is not null);
+                if (!grew)
+                    continue;
+
+                if (!hasherThrows || kind.StartsWith("Swiss")) // The others fill the larger table out of sight.
+                    Assert.Throws<InvalidOperationException>(() => during!.MoveNext());
+                if (!hasherThrows)
+                {
+                    Assert.Throws<InvalidOperationException>(() => before.MoveNext());
+                    continue;
+                }
+
+                List<int> seen = [];
+                while (before.MoveNext())
+                    seen.Add(before.Current);
+                Assert.Equal(Enumerable.Range(1, id - 1), seen.Order());
+            }
+        }
+    }
+
     [Fact]
     public void SwissResize_ThatIsPutBack_LeavesNoMoreRoomThanBefore()
     {
