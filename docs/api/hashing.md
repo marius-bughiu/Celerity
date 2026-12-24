@@ -30,12 +30,15 @@ public struct MyInt32Hasher : IHashProvider<int>
         // The dictionary masks the result to fit the table size,
         // so negative values are fine.
         //
-        // Knuth multiplicative hash. The mask keeps the low bits, so return the
-        // high half of the product, which depends on every bit of the key.
-        return unchecked((int)((uint)key * 0x9E3779B97F4A7C15UL >> 32));
+        // Knuth multiplicative hash. The mask keeps the low bits, so fold
+        // the high ones into them: those depend on more of the key.
+        uint product = unchecked((uint)key * 2654435761);
+        return unchecked((int)(product ^ (product >> 16)));
     }
 }
 ```
+
+One multiplication mixes weakly, so some evenly spaced keys still cluster with this sample. Check your own keys with [`ProbeStatisticsEvaluator`](#end-to-end-probe-analysis), or use `Int32Murmur3Hasher`.
 
 Use `[MethodImpl(MethodImplOptions.AggressiveInlining)]` to hint the JIT. All built-in hashers do this.
 
