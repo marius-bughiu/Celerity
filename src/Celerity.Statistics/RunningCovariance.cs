@@ -39,7 +39,7 @@ namespace Celerity.Statistics;
 /// deviations, so a spread approaching <c>sqrt(double.MaxValue)</c> — about <c>1.3e154</c> —
 /// overflows the variances and covariance whatever algorithm computes them. The means can
 /// overflow too: an <c>x</c> of <see cref="double.MaxValue"/> followed by its negation
-/// reports a <see cref="MeanX"/> of <c>−∞</c>, not <c>0</c>. Scale values at that magnitude
+/// reports a <see cref="MeanX"/> of <c>−∞</c>, not <c>0</c>. Scale values at either magnitude
 /// before accumulating.
 /// </para>
 /// <para>
