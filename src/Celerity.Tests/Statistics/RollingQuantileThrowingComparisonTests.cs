@@ -264,8 +264,8 @@ public class RollingQuantileThrowingComparisonTests
     {
         public int CompareTo(ReadingStruct other)
         {
-            // Null only for a default value, which a comparison can meet after it has cleared the window.
-            Comparisons?.Count();
+            // Fails for a default value, which no test adds: an Add must not go on comparing in a cleared window.
+            Comparisons.Count();
             return Value.CompareTo(other.Value);
         }
     }

@@ -216,24 +216,22 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         int version = _version;
         if (place >= 0)
         {
-            if (_upperCount == 0 || Compare(value, UpperRoot.Value) <= 0)
+            if (_upperCount == 0 || Compare(value, UpperRoot.Value, version) <= 0)
             {
-                int rest = RiseLower(place, value);
+                int rest = RiseLower(place, value, version);
                 if (rest == place)
                 {
-                    rest = SinkLower(place, value);
+                    rest = SinkLower(place, value, version);
                 }
 
-                ThrowIfModified(version);
                 PlaceLower(place, rest, new Entry(value, slot));
             }
             else
             {
                 // The high side's minimum is at least every low value, so it can only rise from here.
                 Entry moved = UpperRoot;
-                int rest = SinkUpper(0, value);
-                int movedRest = RiseLower(place, moved.Value);
-                ThrowIfModified(version);
+                int rest = SinkUpper(0, value, version);
+                int movedRest = RiseLower(place, moved.Value, version);
                 PlaceUpper(0, rest, new Entry(value, slot));
                 PlaceLower(place, movedRest, moved);
             }
@@ -241,24 +239,22 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         else
         {
             place = ~place;
-            if (Compare(value, _entries[0].Value) >= 0)
+            if (Compare(value, _entries[0].Value, version) >= 0)
             {
-                int rest = RiseUpper(place, value);
+                int rest = RiseUpper(place, value, version);
                 if (rest == place)
                 {
-                    rest = SinkUpper(place, value);
+                    rest = SinkUpper(place, value, version);
                 }
 
-                ThrowIfModified(version);
                 PlaceUpper(place, rest, new Entry(value, slot));
             }
             else
             {
                 // The low side's maximum is at most every high value, so it can only rise from here.
                 Entry moved = _entries[0];
-                int rest = SinkLower(0, value);
-                int movedRest = RiseUpper(place, moved.Value);
-                ThrowIfModified(version);
+                int rest = SinkLower(0, value, version);
+                int movedRest = RiseUpper(place, moved.Value, version);
                 PlaceLower(0, rest, new Entry(value, slot));
                 PlaceUpper(place, movedRest, moved);
             }
@@ -303,7 +299,21 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         _version++;
     }
 
-    private static int Compare(T x, T y) => Comparer<T>.Default.Compare(x, y);
+    // Compares two values during an Add. CompareTo is the caller's code: if it changed the window, the places and
+    // values that the Add has read no longer hold, and the next one it compares with might be an emptied slot.
+    private int Compare(T x, T y, int version)
+    {
+        int order = Comparer<T>.Default.Compare(x, y);
+        if (!CompareCannotThrow && version != _version)
+        {
+            ThrowModified();
+        }
+
+        return order;
+    }
+
+    private static void ThrowModified() =>
+        throw new InvalidOperationException("The window was modified by the CompareTo of one of its values.");
 
     private ref Entry UpperRoot => ref _entries[_entries.Length - 1];
 
@@ -311,13 +321,13 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
 
     // The next four find where a value comes to rest when it is put at index: up while it orders beyond its parent, or
     // down while a child orders beyond it. They move the entries they pass only if no comparison can throw.
-    private int RiseLower(int index, T value)
+    private int RiseLower(int index, T value, int version)
     {
         while (index > 0)
         {
             int parent = (index - 1) >> 1;
             Entry above = _entries[parent];
-            if (Compare(value, above.Value) <= 0)
+            if (Compare(value, above.Value, version) <= 0)
             {
                 break;
             }
@@ -334,7 +344,7 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         return index;
     }
 
-    private int SinkLower(int index, T value)
+    private int SinkLower(int index, T value, int version)
     {
         int count = _lowerCount;
 
@@ -343,13 +353,19 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         while (index < count / 2)
         {
             int child = (2 * index) + 1;
-            if (child + 1 < count && Compare(_entries[child + 1].Value, _entries[child].Value) > 0)
+            Entry below = _entries[child];
+            if (child + 1 < count)
             {
-                child++;
+                // Both children are read before they are compared, so the check after the next comparison is enough.
+                Entry sibling = _entries[child + 1];
+                if (Comparer<T>.Default.Compare(sibling.Value, below.Value) > 0)
+                {
+                    below = sibling;
+                    child++;
+                }
             }
 
-            Entry below = _entries[child];
-            if (Compare(below.Value, value) <= 0)
+            if (Compare(below.Value, value, version) <= 0)
             {
                 break;
             }
@@ -366,13 +382,13 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         return index;
     }
 
-    private int RiseUpper(int index, T value)
+    private int RiseUpper(int index, T value, int version)
     {
         while (index > 0)
         {
             int parent = (index - 1) >> 1;
             Entry above = Upper(parent);
-            if (Compare(value, above.Value) >= 0)
+            if (Compare(value, above.Value, version) >= 0)
             {
                 break;
             }
@@ -389,7 +405,7 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         return index;
     }
 
-    private int SinkUpper(int index, T value)
+    private int SinkUpper(int index, T value, int version)
     {
         int count = _upperCount;
 
@@ -397,13 +413,18 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         while (index < count / 2)
         {
             int child = (2 * index) + 1;
-            if (child + 1 < count && Compare(Upper(child + 1).Value, Upper(child).Value) < 0)
+            Entry below = Upper(child);
+            if (child + 1 < count)
             {
-                child++;
+                Entry sibling = Upper(child + 1);
+                if (Comparer<T>.Default.Compare(sibling.Value, below.Value) < 0)
+                {
+                    below = sibling;
+                    child++;
+                }
             }
 
-            Entry below = Upper(child);
-            if (Compare(below.Value, value) >= 0)
+            if (Compare(below.Value, value, version) >= 0)
             {
                 break;
             }
@@ -492,14 +513,6 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
             || typeof(T) == typeof(TimeSpan) || typeof(T) == typeof(DateTime)
             || typeof(T) == typeof(DateTimeOffset) || typeof(T) == typeof(DateOnly)
             || typeof(T) == typeof(TimeOnly);
-    }
-
-    private void ThrowIfModified(int version)
-    {
-        if (version != _version)
-        {
-            throw new InvalidOperationException("The window was modified by the CompareTo of one of its values.");
-        }
     }
 
     // A window value and the slot it arrived in. The value is stored inline so a sift compares without a
