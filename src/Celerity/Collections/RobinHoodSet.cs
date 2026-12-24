@@ -555,10 +555,9 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
                 while (++_index < length)
                 {
                     // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
-                    ref T? item = ref Unsafe.Add(ref itemsRef, (nint)(uint)_index);
-                    if (!EmptySlot.IsZeroed(ref item))
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref itemsRef, (nint)(uint)_index)))
                     {
-                        _current = item;
+                        _current = Unsafe.Add(ref itemsRef, (nint)(uint)_index);
                         return true;
                     }
                 }

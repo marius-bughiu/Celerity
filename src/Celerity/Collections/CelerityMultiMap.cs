@@ -1081,10 +1081,9 @@ public class CelerityMultiMap<TKey, TValue, THasher>
                 while (++_index < length)
                 {
                     // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
-                    ref TKey? key = ref Unsafe.Add(ref keysRef, (nint)(uint)_index);
-                    if (!EmptySlot.IsZeroed(ref key))
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)_index)))
                     {
-                        _current = new Grouping(_map, key!, groups[_index]);
+                        _current = new Grouping(_map, Unsafe.Add(ref keysRef, (nint)(uint)_index)!, groups[_index]);
                         return true;
                     }
                 }

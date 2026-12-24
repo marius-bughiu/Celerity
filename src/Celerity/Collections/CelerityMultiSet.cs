@@ -839,10 +839,9 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
                 while (++_index < length)
                 {
                     // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
-                    ref T? element = ref Unsafe.Add(ref elementsRef, (nint)(uint)_index);
-                    if (!EmptySlot.IsZeroed(ref element))
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref elementsRef, (nint)(uint)_index)))
                     {
-                        _current = new KeyValuePair<T, int>(element!, counts[_index]);
+                        _current = new KeyValuePair<T, int>(Unsafe.Add(ref elementsRef, (nint)(uint)_index)!, counts[_index]);
                         return true;
                     }
                 }

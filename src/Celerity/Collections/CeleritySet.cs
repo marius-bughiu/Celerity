@@ -549,10 +549,9 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
                 while (++_index < length)
                 {
                     // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
-                    ref T? slot = ref Unsafe.Add(ref slotsRef, (nint)(uint)_index);
-                    if (!EmptySlot.IsZeroed(ref slot))
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref slotsRef, (nint)(uint)_index)))
                     {
-                        _current = slot;
+                        _current = Unsafe.Add(ref slotsRef, (nint)(uint)_index);
                         return true;
                     }
                 }

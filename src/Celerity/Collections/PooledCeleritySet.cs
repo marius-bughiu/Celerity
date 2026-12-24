@@ -682,10 +682,9 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
                 while (++_index < length)
                 {
                     // Read from the slot's bits: a value-type item's Equals could return this array to the pool.
-                    ref T? slot = ref Unsafe.Add(ref slotsRef, (nint)(uint)_index);
-                    if (!EmptySlot.IsZeroed(ref slot))
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref slotsRef, (nint)(uint)_index)))
                     {
-                        _current = slot;
+                        _current = Unsafe.Add(ref slotsRef, (nint)(uint)_index);
                         return true;
                     }
                 }

@@ -780,10 +780,11 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
                 while (++_index < length)
                 {
                     // Read from the slot's bits: a value-type key's Equals could return these arrays to the pool.
-                    ref TKey? key = ref Unsafe.Add(ref keysRef, (nint)(uint)_index);
-                    if (!EmptySlot.IsZeroed(ref key))
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)_index)))
                     {
-                        _current = new KeyValuePair<TKey, TValue?>(key!, Unsafe.Add(ref valuesRef, (nint)(uint)_index));
+                        _current = new KeyValuePair<TKey, TValue?>(
+                            Unsafe.Add(ref keysRef, (nint)(uint)_index)!,
+                            Unsafe.Add(ref valuesRef, (nint)(uint)_index));
                         return true;
                     }
                 }
