@@ -360,6 +360,8 @@ public class WeightedReservoirSamplerTests
 
     [Theory]
     [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
     [InlineData(4)]
     [InlineData(100)]
     public void Add_ShouldKeepTheDrawOrder_ThatSeededSamplesDependOn(int capacity)
@@ -727,32 +729,34 @@ public class WeightedReservoirSamplerTests
         Assert.NotEqual(-3, sampler[0]);
     }
 
-    // A stream that takes a full sampler through both of its modes: weights so small that every item
-    // draws a key of its own, then ordinary ones it jumps over, then a few that outweigh them all.
-    // Zero weights are mixed in.
-    private static double[] MixedWeights()
+    // Ordinary weights that a full sampler mostly jumps over, with a few that outweigh them all and some
+    // zeros. If tinyFirst, the first 60 are so small that every item draws a key of its own, so the
+    // stream takes the sampler through both of its modes, but no jump is drawn when the sampler fills.
+    private static double[] MixedWeights(bool tinyFirst)
     {
         var rand = new Random(11);
         return Enumerable.Range(0, 240)
             .Select(i => i % 13 == 5 ? 0d
-                : i < 60 ? 1e-305 * (1d + rand.NextDouble())
+                : tinyFirst && i < 60 ? 1e-305 * (1d + rand.NextDouble())
                 : i % 40 == 0 ? 200d
                 : 0.5d + rand.NextDouble())
             .ToArray();
     }
 
     [Theory]
-    [InlineData(1, false)]
-    [InlineData(1, true)]
-    [InlineData(2, false)]
-    [InlineData(2, true)]
-    [InlineData(5, false)]
-    [InlineData(5, true)]
-    public void Add_ShouldLeaveNoTrace_WhenTheRandomSourceThrows(int capacity, bool asSpan)
+    [InlineData(1, false, false)]
+    [InlineData(1, true, true)]
+    [InlineData(2, false, true)]
+    [InlineData(2, true, false)]
+    [InlineData(5, false, false)]
+    [InlineData(5, false, true)]
+    [InlineData(5, true, false)]
+    [InlineData(5, true, true)]
+    public void Add_ShouldLeaveNoTrace_WhenTheRandomSourceThrows(int capacity, bool asSpan, bool tinyFirst)
     {
         // A healthy run: what each offer returned, the weight total after it, and where the
         // generator stood before it.
-        double[] weights = MixedWeights();
+        double[] weights = MixedWeights(tinyFirst);
         int[] items = Enumerable.Range(0, weights.Length).ToArray();
         var healthy = new FlakyRandom.State(seed: 5);
         var expected = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(healthy));
@@ -821,6 +825,113 @@ public class WeightedReservoirSamplerTests
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    public void Add_ShouldGoOnAsIfTheItemHadNotBeenOffered_WhenTheRandomSourceThrows(int capacity, bool tinyFirst)
+    {
+        double[] weights = MixedWeights(tinyFirst);
+        int[] items = Enumerable.Range(0, weights.Length).ToArray();
+        var healthy = new FlakyRandom.State(seed: 5);
+        new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(healthy)).Add(items, weights);
+
+        for (int failAt = 0; failAt < healthy.Draws; failAt++)
+        {
+            var state = new FlakyRandom.State(seed: 5) { FailAt = failAt };
+            var sampler = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+            var twin = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(new FlakyRandom.State(seed: 5)));
+
+            foreach (int item in items)
+            {
+                (Pcg32 Generator, int Draws) start = state.Position;
+                bool retained;
+                try
+                {
+                    retained = sampler.Add(item, weights[item]);
+                }
+                catch (FlakyRandom.NoEntropyException)
+                {
+                    // The twin never sees this item, and its generator has not moved.
+                    state.Position = start;
+                    continue;
+                }
+
+                Assert.Equal(twin.Add(item, weights[item]), retained);
+            }
+
+            Assert.Equal(items.Length - 1, sampler.TotalSeen);
+            Assert.Equal(twin.TotalWeight, sampler.TotalWeight);
+            Assert.Equal(twin.Sample.ToArray(), sampler.Sample.ToArray());
+        }
+    }
+
+    [Fact]
+    public void AddSpan_ShouldInvalidateEnumerators_WhenEveryItemIsPassedOver()
+    {
+        var sampler = new WeightedReservoirSampler<int>(2, seed: 3);
+        sampler.Add([1, 2], [1d, 1d]);
+        using IEnumerator<int> live = sampler.GetEnumerator();
+        Assert.True(live.MoveNext());
+
+        sampler.Add([3, 4, 5], [1e-9, 1e-9, 1e-9]);
+
+        Assert.Equal([1, 2], sampler.Sample.ToArray().Order());
+        Assert.Equal(5, sampler.TotalSeen);
+        Assert.Throws<InvalidOperationException>(() => live.MoveNext());
+    }
+
+    [Theory]
+    [InlineData(1, 1, 0)]
+    [InlineData(1, 2, 0)]
+    [InlineData(2, 2, 1)]
+    [InlineData(4, 0, 1)]
+    [InlineData(0, 4, 1)]
+    [InlineData(9, 9, 1)]
+    public void Merge_ShouldDrawOnce_IfTheTwoSamplesFillTheReservoir(int offered, int offeredToOther, int draws)
+    {
+        // Any other number would give the samples after a seeded merge different items.
+        var state = new FlakyRandom.State(seed: 1);
+        var sampler = new WeightedReservoirSampler<int, FlakyRandom>(4, new FlakyRandom(state));
+        var other = new WeightedReservoirSampler<int, FlakyRandom>(4, new FlakyRandom(new FlakyRandom.State(seed: 2)));
+        for (int i = 0; i < offered; i++)
+        {
+            sampler.Add(i, 1d);
+        }
+
+        for (int i = 0; i < offeredToOther; i++)
+        {
+            other.Add(100 + i, 1d);
+        }
+
+        int before = state.Draws;
+        sampler.Merge(other);
+        Assert.Equal(draws, state.Draws - before);
+    }
+
+    [Theory]
+    [InlineData(1e-305)]
+    [InlineData(1e300)]
+    public void Merge_ShouldLeaveThePerItemModeOn_WhenTheThresholdIsOutsideTheJumpRange(double weight)
+    {
+        var state = new FlakyRandom.State(seed: 1);
+        var sampler = new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(state));
+        var other = new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(new FlakyRandom.State(seed: 2)));
+        sampler.Add([1, 2], [weight, weight]);
+        other.Add([3, 4], [weight, weight]);
+        sampler.Merge(other);
+
+        // Every item then draws a key of its own, and none a jump.
+        int before = state.Draws;
+        for (int i = 0; i < 50; i++)
+        {
+            sampler.Add(i, weight);
+        }
+
+        Assert.Equal(50, state.Draws - before);
+    }
+
+    [Theory]
     [InlineData(2)]
     [InlineData(9)]
     public void Merge_ShouldLeaveTheSamplerUnchanged_WhenTheRandomSourceThrows(int offered)
@@ -866,11 +977,13 @@ public class WeightedReservoirSamplerTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Add_ShouldThrow_WhenTheRandomSourceChangesTheSampler(bool clear)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Add_ShouldThrow_WhenTheRandomSourceChangesTheSampler(bool clear, bool tinyFirst)
     {
-        double[] weights = MixedWeights();
+        double[] weights = MixedWeights(tinyFirst);
         int[] items = Enumerable.Range(0, weights.Length).ToArray();
         var healthy = new FlakyRandom.State(seed: 5);
         new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(healthy)).Add(items, weights);
@@ -881,6 +994,7 @@ public class WeightedReservoirSamplerTests
             var sampler = new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(state));
             long seen = 0;
             double total = 0d;
+            int count = 0;
             state.OnDraw = () =>
             {
                 if (state.Draws == draw)
@@ -892,10 +1006,11 @@ public class WeightedReservoirSamplerTests
                     }
                     else
                     {
-                        sampler.Add(-1, 1d);
+                        // Counted without a draw. One that needs a draw is refused, see the next test.
+                        sampler.Add(-1, 0d);
                     }
 
-                    (seen, total) = (sampler.TotalSeen, sampler.TotalWeight);
+                    (seen, total, count) = (sampler.TotalSeen, sampler.TotalWeight, sampler.Count);
                 }
             };
 
@@ -904,9 +1019,43 @@ public class WeightedReservoirSamplerTests
             // What the random source did stands, nothing else happened, and sampling goes on.
             Assert.Equal(seen, sampler.TotalSeen);
             Assert.Equal(total, sampler.TotalWeight);
-            Assert.Equal(Math.Min(2, seen), sampler.Count);
+            Assert.Equal(count, sampler.Count);
             Assert.Contains(true, items.Select(item => sampler.Add(item, 1d)).Skip(2));
         }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Add_AndMerge_ShouldRefuseItems_ThatTheRandomSourceOffersDuringADraw(int capacity)
+    {
+        // The source offers items during every draw. Taking them would need another draw, and so on without end.
+        double[] weights = MixedWeights(tinyFirst: true);
+        int[] items = Enumerable.Range(0, weights.Length).ToArray();
+        var other = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(new FlakyRandom.State(seed: 2)));
+        other.Add(items, weights);
+
+        var expected = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(new FlakyRandom.State(seed: 5)));
+        expected.Add(items, weights);
+        expected.Merge(other);
+
+        var state = new FlakyRandom.State(seed: 5);
+        var sampler = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+        int depth = 0;
+        state.OnDraw = () =>
+        {
+            Assert.Equal(0, depth++);
+            Assert.Throws<InvalidOperationException>(() => sampler.Add(-1, double.MaxValue));
+            Assert.Throws<InvalidOperationException>(() => sampler.Merge(other));
+            depth--;
+        };
+
+        // The source handles the exceptions and carries on, so what it tried leaves no trace.
+        sampler.Add(items, weights);
+        sampler.Merge(other);
+        Assert.Equal(expected.TotalSeen, sampler.TotalSeen);
+        Assert.Equal(expected.TotalWeight, sampler.TotalWeight);
+        Assert.Equal(expected.Sample.ToArray(), sampler.Sample.ToArray());
     }
 
     [Theory]

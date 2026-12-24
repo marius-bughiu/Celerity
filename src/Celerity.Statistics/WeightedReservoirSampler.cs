@@ -130,6 +130,10 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     // Bumped by every Add, Merge and Clear, so an enumerator can tell the sampler moved under it.
     private int _version;
 
+    // Set while the sampler draws. An Add or a Merge that the random source makes then could need a draw as well, and
+    // so on without end, so it throws instead of drawing.
+    private bool _drawing;
+
     /// <summary>
     /// Initializes a sampler retaining up to <paramref name="capacity"/> items, driven by the
     /// specified random source.
@@ -227,7 +231,9 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// </returns>
     /// <remarks>
     /// If the random source throws, the exception propagates and the sampler is unchanged, as if
-    /// the item had not been offered. The generators in <c>Celerity.Primitives</c> never throw.
+    /// the item had not been offered; only the random numbers drawn for it are used up. Offer it
+    /// again once the source works: the sampler draws mostly for items that are about to enter, so
+    /// skipping one biases the sample. The generators in <c>Celerity.Primitives</c> never throw.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="weight"/> is negative, <c>NaN</c> or infinite. The sampler is unchanged.
@@ -237,8 +243,8 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// The sampler is unchanged.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The random source changed this sampler while the sampler was drawing from it. The item has
-    /// not been offered.
+    /// The random source changed this sampler, or tried to, while the sampler was drawing from it.
+    /// The item has not been offered.
     /// </exception>
     public bool Add(T item, double weight)
     {
@@ -303,7 +309,7 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// offered.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The random source changed this sampler while the sampler was drawing from it.
+    /// The random source changed this sampler, or tried to, while the sampler was drawing from it.
     /// </exception>
     public void Add(ReadOnlySpan<T> items, ReadOnlySpan<double> weights)
     {
@@ -374,16 +380,7 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
             // !(remaining > 0) also catches the NaN of per-item mode. A zero weight never enters.
             if (!(remaining > 0d) && weight != 0d)
             {
-                // Counts the items passed over. With none, nothing has changed so far, and a throw from the
-                // draw must leave the enumerators valid too.
-                long before = seen - items.Length + i;
-                if (_seen != before)
-                {
-                    _seen = before;
-                    _version++;
-                }
-
-                Add(items[i], weight);
+                AddFromBatch(items[i], weight, before: seen - items.Length + i);
 
                 remaining = _remaining;
                 total = _totalWeight;
@@ -394,6 +391,27 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
         _version++;
         _remaining = remaining;
         _totalWeight = total;
+    }
+
+    /// <summary>
+    /// Offers the item of a batch at which the countdown ends, or any item of it in per-item mode.
+    /// </summary>
+    /// <param name="item">The item to offer.</param>
+    /// <param name="weight">The item's weight. Not zero.</param>
+    /// <param name="before">How many items came before this one, over the sampler's whole life.</param>
+    // Kept out of the batch loop, where its code would cost every item that is passed over a register move.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddFromBatch(T item, double weight, long before)
+    {
+        // Counts the items passed over. With none, nothing has changed so far, and a throw from the
+        // draw must leave the enumerators valid too.
+        if (_seen != before)
+        {
+            _seen = before;
+            _version++;
+        }
+
+        Add(item, weight);
     }
 
     /// <summary>
@@ -430,7 +448,8 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// unchanged.
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    /// The random source changed one of the two samplers during the merge. Nothing has been merged.
+    /// The random source changed one of the two samplers during the merge, or tried to. Nothing has
+    /// been merged.
     /// </exception>
     public void Merge(WeightedReservoirSampler<T, TRng> other)
     {
@@ -524,7 +543,7 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
         throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
 
     private static void ThrowModifiedByRandomSource() =>
-        throw new InvalidOperationException("The sampler was modified by its own random source.");
+        throw new InvalidOperationException("The random source must not change the sampler that is drawing from it.");
 
     /// <summary>
     /// The rare path of <see cref="Add(T, double)"/>: counts a zero weight, or throws for one that
@@ -777,7 +796,25 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// endpoint would make <c>−ln U</c> either zero or infinite, and substituting a neighbour for
     /// that one outcome would bias it.
     /// </remarks>
-    private double NextUnitInterval() => ((_rng.NextUInt64() >> 12) + 0.5d) * (1.0d / (1UL << 52));
+    // Never inlined: with the exception region in it, the loop that calls Add would slow down for every item.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private double NextUnitInterval()
+    {
+        if (_drawing)
+        {
+            ThrowModifiedByRandomSource();
+        }
+
+        _drawing = true;
+        try
+        {
+            return ((_rng.NextUInt64() >> 12) + 0.5d) * (1.0d / (1UL << 52));
+        }
+        finally
+        {
+            _drawing = false;
+        }
+    }
 
     // Hand-written rather than an iterator block: a compiler-generated iterator goes terminal after
     // its first false and never re-enters its body, so it could not report a modification made
