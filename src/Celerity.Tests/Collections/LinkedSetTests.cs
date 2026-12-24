@@ -969,10 +969,11 @@ public class LinkedSetTests
     public void SourceConstructor_WithOneElement_ShouldNotOversizeForATinyLoadFactor()
     {
         var source = new List<int> { 7 };
+        LinkedSet<int, Int32WangNaiveHasher> set = null!;
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        var set = new LinkedSet<int, Int32WangNaiveHasher>(source, capacity: 16, loadFactor: TinyLoadFactor);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        // Quietest, as coverage instrumentation allocates about 150 KB the first time a thread runs the library.
+        long allocated = AllocationProbe.Quietest(
+            () => set = new LinkedSet<int, Int32WangNaiveHasher>(source, capacity: 16, loadFactor: TinyLoadFactor));
 
         Assert.True(allocated < SingletonAllocationCeiling, $"allocated {allocated} bytes");
         Assert.True(set.Contains(7));
