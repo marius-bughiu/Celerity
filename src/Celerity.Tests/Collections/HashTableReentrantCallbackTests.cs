@@ -1078,23 +1078,54 @@ public class HashTableReentrantCallbackTests
     }
 
     [Theory]
-    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>))]
-    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>))]
-    public void SwissResize_ThatIsPutBack_InvalidatesAnEnumeratorItsHasherMade(string kind)
+    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>), false)]
+    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>), true)]
+    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>), false)]
+    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>), true)]
+    public void SwissResize_ThatIsPutBack_LetsNoEnumeratorCrossIt(string kind, bool hasherAdds)
     {
         Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
-        IEnumerator<int>? enumerator = null;
+        IEnumerator<int> before = table.Keys().GetEnumerator();
+        Assert.True(before.MoveNext());
+        List<int> seen = [before.Current];
+        IEnumerator<int>? during = null;
         Callback.OnHash(2, () =>
         {
-            table.TryAdd(100, 100);
-            enumerator = table.Keys().GetEnumerator();
-            Assert.True(enumerator.MoveNext());
+            // The new table holds only one key yet. An enumerator over all three must not go on in it.
+            Assert.Throws<InvalidOperationException>(() => before.MoveNext());
+            if (hasherAdds)
+                table.TryAdd(100, 100);
+            during = table.Keys().GetEnumerator();
+            Assert.True(during.MoveNext());
+            if (!hasherAdds)
+                throw new InvalidOperationException("The hasher fails.");
         });
 
         Assert.Throws<InvalidOperationException>(table.TrimExcess);
 
         Assert.True(Callback.Disarm());
-        Assert.Throws<InvalidOperationException>(() => enumerator!.MoveNext());
+        Assert.Throws<InvalidOperationException>(() => during!.MoveNext());
+        while (before.MoveNext())
+            seen.Add(before.Current);
+        Assert.Equal([1, 2, 3], seen.Order());
+        AssertHolds(table, [1, 2, 3], id => id, key => key);
+    }
+
+    [Theory]
+    [InlineData(nameof(SwissDictionary<int, int, LastSlotIntHasher>))]
+    [InlineData(nameof(SwissSet<int, LastSlotIntHasher>))]
+    public void SwissResize_EndsEnumeratorsFromBeforeItAndThoseItsHasherMade(string kind)
+    {
+        Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+        IEnumerator<int> before = table.Keys().GetEnumerator();
+        IEnumerator<int>? during = null;
+        Callback.OnHash(2, () => during = table.Keys().GetEnumerator());
+
+        table.TrimExcess();
+
+        Assert.True(Callback.Disarm());
+        Assert.Throws<InvalidOperationException>(() => before.MoveNext());
+        Assert.Throws<InvalidOperationException>(() => during!.MoveNext());
         AssertHolds(table, [1, 2, 3], id => id, key => key);
     }
 

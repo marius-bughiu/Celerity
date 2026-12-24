@@ -1213,6 +1213,10 @@ public class SwissDictionary<TKey, TValue, THasher>
         // The fresh table has no tombstones, so the whole array budget is the live
         // (non-default) entry count below the threshold.
         _growthLeft = _threshold - (_count - (_hasDefaultKey ? 1 : 0));
+        // An enumerator reads whichever arrays the fields hold, so none may cross from one table to the other: not
+        // one made before the rebuild into the new table, nor one that the hasher makes during it into the old table,
+        // if that is put back. So until the new table is complete, its versions are far from those in use.
+        _version = oldVersion + (1 << 30);
         try
         {
             RehashFrom(oldControls, oldKeys, oldValues, oldCapacity);
@@ -1230,12 +1234,12 @@ public class SwissDictionary<TKey, TValue, THasher>
             _count = oldCount;
             _hasDefaultKey = oldHasDefault;
             _defaultKeyValue = oldDefaultValue;
-            // An enumerator that the hasher made after its change would otherwise go on, over the old arrays. A hasher
-            // that only threw leaves the version, and live enumerators, alone.
-            if (_version != oldVersion)
-                _version++;
+            _version = oldVersion;
             throw;
         }
+
+        // The caller raises it, now that the table has changed.
+        _version = oldVersion;
     }
 
     // The rehash loop, in a method of its own so that Resize's try block cannot change how
