@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Celerity.Primitives;
 
 namespace Celerity.Sorting;
@@ -45,6 +46,13 @@ namespace Celerity.Sorting;
 /// natural order, and one taking a <c>struct</c> comparer as a type parameter so the JIT
 /// devirtualizes and inlines the comparison — the same zero-cost-abstraction rule the rest of
 /// Celerity follows. Neither form is stable.
+/// </para>
+/// <para>
+/// <b>Comparer contract.</b> If the comparer throws, the exception propagates unchanged. After
+/// <c>Select</c> and <c>Sort</c> the span still holds a permutation of its input: no element is lost or
+/// duplicated. <c>TopK</c> never writes to its source, and its destination then holds no meaningful
+/// result. If the comparer is not a consistent total order, the result is unspecified, but
+/// <c>Select</c> and <c>Sort</c> still leave a permutation.
 /// </para>
 /// </remarks>
 public static class PartialSort
@@ -357,17 +365,39 @@ public static class PartialSort
 
         if (keys.Length <= SortThreshold)
         {
+            // Insertion sort that never has an element only in a local while the comparer runs, so a comparer that
+            // throws cannot lose one. Plain values are swapped into place one step at a time. For references that
+            // would double the stores, each of which costs a GC write barrier, so they move once their place is known.
             for (int i = 1; i < keys.Length; i++)
             {
                 T item = keys[i];
-                int j = i - 1;
-                while (j >= 0 && comparer.Compare(keys[j], item) > 0)
+                int at = i;
+                while (at > 0)
                 {
-                    keys[j + 1] = keys[j];
-                    j--;
+                    T previous = keys[at - 1];
+                    if (comparer.Compare(previous, item) <= 0)
+                    {
+                        break;
+                    }
+
+                    if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>())
+                    {
+                        keys[at] = previous;
+                        keys[at - 1] = item;
+                    }
+
+                    at--;
                 }
 
-                keys[j + 1] = item;
+                if (RuntimeHelpers.IsReferenceOrContainsReferences<T>() && at < i)
+                {
+                    for (int k = i; k > at; k--)
+                    {
+                        keys[k] = keys[k - 1];
+                    }
+
+                    keys[at] = item;
+                }
             }
 
             return;

@@ -222,6 +222,11 @@ in the package, only genuine overlap is rejected — two disjoint slices of one 
   nothing, boxes no comparer and materializes no intermediate sequence — not complexity.
 - **`TopK` never writes to `source`** and allocates nothing — the destination *is* the heap, which
   is why a `destination` overlapping `source` is rejected rather than silently answered wrongly.
+- **A comparer that throws** propagates its exception unchanged. After `Select` and `Sort` the span
+  holds a permutation of its input, so nothing is lost or duplicated; after `TopK` the `destination`
+  holds no meaningful result.
+- **A comparer that is not a consistent total order** gives an unspecified result, but `Select` and
+  `Sort` still leave a permutation of the input.
 
 ```csharp
 using Celerity.Sorting;

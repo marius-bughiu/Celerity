@@ -10,9 +10,10 @@ namespace Celerity.Tests.Sorting;
 /// <summary>
 /// Behavioural tests for <see cref="PartialSort"/> — the selection contract of
 /// <c>Select</c> / <c>Sort</c> / <c>TopK</c> in both the natural-order and struct-comparer forms,
-/// the degenerate shapes (empty, k = 0, k = n, all-equal, source shorter than k), and the two
+/// the degenerate shapes (empty, k = 0, k = n, all-equal, source shorter than k), and the three
 /// robustness properties the implementation claims: a three-way partition that does not degrade on
-/// duplicates, and a depth budget that stops an ill-behaved comparer from spinning forever.
+/// duplicates, a depth budget that stops an ill-behaved comparer from spinning forever, and a span
+/// that stays a permutation of its input when the comparer throws.
 /// </summary>
 public class PartialSortTests
 {
@@ -29,6 +30,36 @@ public class PartialSortTests
     private readonly struct InconsistentComparer : IComparer<int>
     {
         public int Compare(int x, int y) => 1;
+    }
+
+    /// <summary>
+    /// How many comparisons a <see cref="ThrowingComparer{T}"/> may still make. It is a class so
+    /// that every copy of the struct comparer counts down the same budget.
+    /// </summary>
+    private sealed class Budget(int remaining)
+    {
+        public int Remaining = remaining;
+    }
+
+    /// <summary>The natural order, until the budget runs out.</summary>
+    private readonly struct ThrowingComparer<T>(Budget budget) : IComparer<T>
+        where T : IComparable<T>
+    {
+        public int Compare(T? x, T? y)
+        {
+            if (--budget.Remaining < 0)
+            {
+                throw new InvalidOperationException("budget exhausted");
+            }
+
+            return x!.CompareTo(y);
+        }
+    }
+
+    /// <summary>Answers at random: not a total order, not even antisymmetric.</summary>
+    private readonly struct CoinFlipComparer<T>(Random rand) : IComparer<T>
+    {
+        public int Compare(T? x, T? y) => rand.Next(3) - 1;
     }
 
     private static int[] Shuffled(int length, int seed)
@@ -267,6 +298,86 @@ public class PartialSortTests
         PartialSort.TopK<string?>(source, destination.AsSpan());
 
         Assert.Equal(["c", "b"], destination);
+    }
+
+    // ---- comparers that throw or contradict themselves -----------------------------------------
+
+    [Theory]
+    [InlineData(10, 10)]
+    [InlineData(16, 5)]
+    [InlineData(200, 12)]
+    [InlineData(200, 60)]
+    public void SelectAndSort_ShouldLeaveAPermutation_WhenTheComparerThrows(int length, int count)
+    {
+        // Every value is distinct, so an element lost to a copy of its neighbour always shows. Plain
+        // values and references take different paths through the insertion sort.
+        int[] numbers = Shuffled(length, seed: count);
+
+        AssertPermutationAfterEveryThrow(numbers, count);
+        AssertPermutationAfterEveryThrow(numbers.Select(n => new Version(n, 0)).ToArray(), count);
+    }
+
+    // Repeats the call with one more comparison allowed each time, until it completes, so the throw
+    // lands on every comparison the call makes: median, partition, insertion sort and heap sort.
+    private static void AssertPermutationAfterEveryThrow<T>(T[] source, int count)
+        where T : IComparable<T>
+    {
+        T[] sorted = source.Order().ToArray();
+
+        foreach (bool ordered in new[] { false, true })
+        {
+            bool completed = false;
+            for (int limit = 0; !completed; limit++)
+            {
+                T[] keys = (T[])source.Clone();
+                var comparer = new ThrowingComparer<T>(new Budget(limit));
+
+                try
+                {
+                    if (ordered)
+                    {
+                        PartialSort.Sort(keys.AsSpan(), count, comparer);
+                    }
+                    else
+                    {
+                        PartialSort.Select(keys.AsSpan(), count, comparer);
+                    }
+
+                    completed = true;
+                }
+                catch (InvalidOperationException ex) when (ex.Message == "budget exhausted")
+                {
+                }
+
+                Assert.Equal(sorted, keys.Order());
+                if (completed)
+                {
+                    Assert.Equal(sorted.Take(count), ordered ? keys.Take(count) : keys.Take(count).Order());
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void SelectAndSort_ShouldLeaveAPermutation_WhenTheComparerIsNotATotalOrder(int seed)
+    {
+        var rand = new Random(seed);
+        foreach (int length in new[] { 2, 16, 17, 300 })
+        {
+            int[] numbers = Enumerable.Range(0, length).ToArray();
+            string[] names = numbers.Select(n => $"s{n:D3}").ToArray();
+
+            PartialSort.Select(numbers.AsSpan(), length / 2, new CoinFlipComparer<int>(rand));
+            PartialSort.Sort(numbers.AsSpan(), length / 2, new CoinFlipComparer<int>(rand));
+            PartialSort.Select(names.AsSpan(), length / 2, new CoinFlipComparer<string>(rand));
+            PartialSort.Sort(names.AsSpan(), length / 2, new CoinFlipComparer<string>(rand));
+
+            Assert.Equal(Enumerable.Range(0, length), numbers.Order());
+            Assert.Equal(Enumerable.Range(0, length).Select(n => $"s{n:D3}"), names.Order());
+        }
     }
 
     // ---- validation ---------------------------------------------------------------------------
