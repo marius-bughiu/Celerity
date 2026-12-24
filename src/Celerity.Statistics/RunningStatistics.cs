@@ -53,10 +53,10 @@ namespace Celerity.Statistics;
 /// </para>
 /// <para>
 /// <strong>Magnitudes are bounded by what the moments can represent, not by what a
-/// <see cref="double"/> can hold.</strong> A central moment squares its deviations, so once the
-/// spread approaches <c>sqrt(double.MaxValue)</c> — about <c>1.3e154</c> —
-/// <see cref="Variance"/> is infinity no matter which algorithm computes it. Past that, the two
-/// one-pass shapes fail on opposite inputs rather than one being safe: this recurrence
+/// <see cref="double"/> can hold.</strong> The second moment is a sum of squared deviations, so
+/// for <c>n</c> values <see cref="Variance"/> can reach infinity from a spread of about
+/// <c>2.7e154 / √n</c>: <c>1.9e154</c> for two, <c>8.5e150</c> for ten million. Near the top of
+/// the range, the two one-pass shapes fail on opposite inputs rather than one being safe: this recurrence
 /// subtracts, so <c>{double.MaxValue, -double.MaxValue}</c> overflows its delta and reports a
 /// mean of <c>−∞</c> where a running sum would have reported <c>0</c>; a running sum adds, so
 /// <c>{double.MaxValue, double.MaxValue}</c> overflows to <c>∞</c> where this recurrence

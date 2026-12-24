@@ -35,12 +35,13 @@ namespace Celerity.Statistics;
 /// <para>
 /// <strong>The domain is pairs of finite doubles.</strong> <see cref="Add(double, double)"/>
 /// rejects <see cref="double.NaN"/> and the infinities in either coordinate rather than
-/// accumulating them. As with <see cref="RunningStatistics"/>, second moments square their
-/// deviations, so a spread approaching <c>sqrt(double.MaxValue)</c> — about <c>1.3e154</c> —
-/// overflows the variances and covariance whatever algorithm computes them. The means can
-/// overflow too: an <c>x</c> of <see cref="double.MaxValue"/> followed by its negation
-/// reports a <see cref="MeanX"/> of <c>−∞</c>, not <c>0</c>. Scale values at either magnitude
-/// before accumulating.
+/// accumulating them. As with <see cref="RunningStatistics"/>, the second moments are sums of
+/// squared deviations, so for <c>n</c> pairs the variances and covariance can overflow from a
+/// spread of about <c>2.7e154 / √n</c>: <c>1.9e154</c> for two, <c>8.5e150</c> for ten million.
+/// <see cref="Slope"/> and <see cref="Correlation"/> are then wrong or <see cref="double.NaN"/>.
+/// The means can overflow too: an <c>x</c> of <see cref="double.MaxValue"/> followed by its
+/// negation reports a <see cref="MeanX"/> of <c>−∞</c>, not <c>0</c>. Scale such values before
+/// accumulating.
 /// </para>
 /// <para>
 /// Undefined statistics return <see cref="double.NaN"/> rather than throwing:
@@ -587,11 +588,11 @@ public struct RunningCovariance
         }
 
         // Squared deviations live at the square of the data's scale, so they can leave the
-        // double range where the data and the per-pair recurrence do not: a spread near 1e154
-        // overflows them, and one near 1e-162 underflows them into the subnormal range, where
-        // they keep few or no significant bits. Either way the block's answer is wrong where
-        // per-pair adds are not, so the block falls back to them. A coordinate with spread
-        // whose squares summed below the smallest normal double is the underflow case.
+        // double range where the data does not: a spread near 1e154 overflows them, and one near
+        // 1e-162 underflows them into the subnormal range, where they keep few or no significant
+        // bits. Per-pair adds hold out a little longer, so the block falls back to them, and its
+        // answer is never worse than theirs. A coordinate with spread whose squares summed below
+        // the smallest normal double is the underflow case.
         if (!double.IsFinite(xx + yy)
             || (xx < SmallestNormal && maxX > minX)
             || (yy < SmallestNormal && maxY > minY))
