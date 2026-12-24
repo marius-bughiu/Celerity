@@ -138,7 +138,7 @@ Compare two candidate hashers on the same key sample and pick the one with the b
 
 ### Measure probe length, not just `Hash()` speed
 
-`HashQualityEvaluator` scores the *distribution* of the codes; `ProbeStatisticsEvaluator` goes one step further and reports what a lookup actually pays inside Celerity's **open-addressed, linearly-probed** table — the **average and worst-case probe length** — by replaying the real placement (`index = hash & mask`, then linear probe on a collision):
+`HashQualityEvaluator` scores the *distribution* of the codes; `ProbeStatisticsEvaluator` goes one step further and reports what a lookup actually pays inside Celerity's **open-addressed, linearly-probed** tables (all but the Swiss and the chained ones) — the **average and worst-case probe length** — by replaying the real placement (`index = hash & mask`, then linear probe on a collision):
 
 ```csharp
 using Celerity.Hashing;

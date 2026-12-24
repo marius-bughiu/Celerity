@@ -897,9 +897,9 @@ if (naive.DistributionScore <= wang.DistributionScore * 1.1)
 
 ## End-to-end probe analysis
 
-`HashQualityEvaluator` models a **separate-chaining** table: it counts how many keys land in each bucket, so its `MaxBucketLoad` tells you how many keys *share* a slot. That is the right model for a chained table, but the Celerity collections do not chain — they **linearly probe**. On a collision they walk to the next slot, which makes neighbouring clusters *merge* (primary clustering), so the cost a lookup actually pays is its **probe length**: the number of slots it reads, starting at the key's natural slot, before it finds the key. Two hashers with the same bucket-load profile can have very different probe lengths once you account for that merging.
+`HashQualityEvaluator` models a **separate-chaining** table: it counts how many keys land in each bucket, so its `MaxBucketLoad` tells you how many keys *share* a slot. That is the right model for the chained tables (`LinkedDictionary`, `LinkedSet`, `BiDictionary` and the caches), but most Celerity hash tables do not chain — they **linearly probe**. On a collision they walk to the next slot, which makes neighbouring clusters *merge* (primary clustering), so the cost a lookup actually pays is its **probe length**: the number of slots it reads, starting at the key's natural slot, before it finds the key. Two hashers with the same bucket-load profile can have very different probe lengths once you account for that merging.
 
-`ProbeStatisticsEvaluator` answers the question users actually feel — *how many slots does a lookup read on average and in the worst case?* — by replaying the **exact** open-addressed, power-of-two, linear-probing placement the collections use (`index = hash & (TableSize - 1)`, then `(index + 1) & mask` on a collision).
+`ProbeStatisticsEvaluator` answers the question users actually feel — *how many slots does a lookup read on average and in the worst case?* — by replaying the **exact** open-addressed, power-of-two, linear-probing placement those tables use (`index = hash & (TableSize - 1)`, then `(index + 1) & mask` on a collision). It does not model `SwissDictionary` or `SwissSet`: they probe groups of 16 slots, and 128 consecutive hash codes start at the same group, so a hasher can score well here and still cluster there.
 
 ### ProbeStatisticsEvaluator
 
