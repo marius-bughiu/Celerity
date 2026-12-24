@@ -309,11 +309,12 @@ public class PartialSortTests
     [InlineData(200, 60)]
     public void SelectAndSort_ShouldLeaveAPermutation_WhenTheComparerThrows(int length, int count)
     {
-        // Every value is distinct, so an element lost to a copy of its neighbour always shows. Plain
-        // values and references take different paths through the insertion sort.
+        // Every value is distinct, so an element lost to a copy of its neighbour always shows. The
+        // insertion sort moves small values step by step, but large ones and references in one go.
         int[] numbers = Shuffled(length, seed: count);
 
         AssertPermutationAfterEveryThrow(numbers, count);
+        AssertPermutationAfterEveryThrow(numbers.Select(n => (n, 0L, 0L, 0L, 0L)).ToArray(), count);
         AssertPermutationAfterEveryThrow(numbers.Select(n => new Version(n, 0)).ToArray(), count);
     }
 
@@ -356,6 +357,23 @@ public class PartialSortTests
                 }
             }
         }
+    }
+
+    [Fact]
+    public void Sort_ShouldOrderTheWholeSpan_WhenItIsReversed()
+    {
+        int[] keys = Enumerable.Range(0, 10).Reverse().ToArray();
+        PartialSort.Sort(keys.AsSpan(), keys.Length);
+        Assert.Equal(Enumerable.Range(0, 10), keys);
+    }
+
+    [Fact]
+    public void Sort_ShouldCompareEachPairOfNeighboursOnce_WhenAllElementsAreEqual()
+    {
+        // A comparison that moved past equal elements would need many more.
+        var budget = new Budget(100);
+        PartialSort.Sort(new int[16].AsSpan(), 16, new ThrowingComparer<int>(budget));
+        Assert.Equal(100 - 15, budget.Remaining);
     }
 
     [Theory]
