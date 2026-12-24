@@ -319,6 +319,11 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     /// </summary>
     /// <param name="key">The key to add the values under.</param>
     /// <param name="values">The values to append to the key's group, in order.</param>
+    /// <remarks>
+    /// This is the same as calling <see cref="Add"/> once per value, so <paramref name="values"/> may
+    /// change this map while it is being read. If it removes <paramref name="key"/>, the next value
+    /// adds the key again.
+    /// </remarks>
     /// <exception cref="ArgumentNullException">
     /// <paramref name="values"/> is <c>null</c>.
     /// </exception>
@@ -349,17 +354,24 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         // modification on its next MoveNext and throws instead of chasing its own
         // appends forever. The first value is read before GroupForAdd so that a
         // throwing Current getter cannot leave a registered key with no values.
-        TValue first = enumerator.Current;
+        TValue value = enumerator.Current;
         List<TValue?> group = GroupForAdd(key);
-        group.Add(first);
+        group.Add(value);
         _valueCount++;
-        _version++;
+        int version = ++_version;
 
         while (enumerator.MoveNext())
         {
-            group.Add(enumerator.Current);
+            value = enumerator.Current;
+
+            // Reading the source runs the caller's code, which may have changed this map: if it
+            // removed the key, the group found above is no longer part of it.
+            if (_version != version)
+                group = GroupForAdd(key);
+
+            group.Add(value);
             _valueCount++;
-            _version++;
+            version = ++_version;
         }
     }
 
