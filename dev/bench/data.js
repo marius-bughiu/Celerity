@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798003537922,
+  "lastUpdate": 1798146039949,
   "repoUrl": "https://github.com/marius-bughiu/Celerity",
   "entries": {
     "Celerity Benchmarks": [
@@ -1549260,6 +1549260,13092 @@ window.BENCHMARK_DATA = {
             "value": 3881049.1390904016,
             "unit": "ns",
             "range": "± 118045.1265000239"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "marius.bughiu@gmail.com",
+            "name": "Marius Bughiu",
+            "username": "marius-bughiu"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "433639ef3ef222bc9ac427f0e7854ac512da0b38",
+          "message": "Merge pull request #745 from marius-bughiu/fix/sketch-reference-element-boxing\n\nfix(sketches): hash strings without boxing the hasher",
+          "timestamp": "2026-12-24T21:06:12+02:00",
+          "tree_id": "894cccdf8274f1c9d483247fa690fc3853462fe4",
+          "url": "https://github.com/marius-bughiu/Celerity/commit/433639ef3ef222bc9ac427f0e7854ac512da0b38"
+        },
+        "date": 1798146038677,
+        "tool": "benchmarkdotnet",
+        "benches": [
+          {
+            "name": "RunningCovarianceBenchmark.List_Accumulate(ItemCount: 1000)",
+            "value": 1559.4758298964728,
+            "unit": "ns",
+            "range": "± 81.80461079416436"
+          },
+          {
+            "name": "RunningCovarianceBenchmark.RunningCovariance_Accumulate(ItemCount: 1000)",
+            "value": 1986.758045427727,
+            "unit": "ns",
+            "range": "± 36.20745011981951"
+          },
+          {
+            "name": "RunningCovarianceBenchmark.List_Accumulate(ItemCount: 100000)",
+            "value": 410073.4010128706,
+            "unit": "ns",
+            "range": "± 48831.22403739926"
+          },
+          {
+            "name": "RunningCovarianceBenchmark.RunningCovariance_Accumulate(ItemCount: 100000)",
+            "value": 199528.56690325055,
+            "unit": "ns",
+            "range": "± 2377.4046657702543"
+          },
+          {
+            "name": "TrieBenchmark.Dictionary_Add(ItemCount: 1000)",
+            "value": 12809.911764705883,
+            "unit": "ns",
+            "range": "± 2184.072686418888"
+          },
+          {
+            "name": "TrieBenchmark.Trie_Add(ItemCount: 1000)",
+            "value": 73900.9375,
+            "unit": "ns",
+            "range": "± 1490.571419710597"
+          },
+          {
+            "name": "MinHashSketchBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 5528.677906545004,
+            "unit": "ns",
+            "range": "± 85.80566458719291"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Add(ItemCount: 1000)",
+            "value": 18031.113007285378,
+            "unit": "ns",
+            "range": "± 984.1845558085892"
+          },
+          {
+            "name": "MinHashSketchBenchmark.MinHashSketch_Add(ItemCount: 1000)",
+            "value": 1441.4757943153381,
+            "unit": "ns",
+            "range": "± 27.98052337989027"
+          },
+          {
+            "name": "RankedSetBenchmark.List_AddSorted(ItemCount: 1000)",
+            "value": 19051.820499965124,
+            "unit": "ns",
+            "range": "± 242.42304828633948"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_AddAvl(ItemCount: 1000)",
+            "value": 44447.97125462123,
+            "unit": "ns",
+            "range": "± 599.1628454032716"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Add(ItemCount: 1000)",
+            "value": 18732.01220597892,
+            "unit": "ns",
+            "range": "± 286.2803706422267"
+          },
+          {
+            "name": "TrieBenchmark.Dictionary_Add(ItemCount: 100000)",
+            "value": 3492969.2525252528,
+            "unit": "ns",
+            "range": "± 1010457.2188990375"
+          },
+          {
+            "name": "TrieBenchmark.Trie_Add(ItemCount: 100000)",
+            "value": 17244802.43548387,
+            "unit": "ns",
+            "range": "± 543001.4175174149"
+          },
+          {
+            "name": "MinHashSketchBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 2693984.824757543,
+            "unit": "ns",
+            "range": "± 57850.12938506706"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Add(ItemCount: 100000)",
+            "value": 14083120.361979166,
+            "unit": "ns",
+            "range": "± 216878.06483294402"
+          },
+          {
+            "name": "MinHashSketchBenchmark.MinHashSketch_Add(ItemCount: 100000)",
+            "value": 131763.26398383247,
+            "unit": "ns",
+            "range": "± 1865.6724299098885"
+          },
+          {
+            "name": "RankedSetBenchmark.List_AddSorted(ItemCount: 100000)",
+            "value": 69689663.74583334,
+            "unit": "ns",
+            "range": "± 1245937.887771317"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_AddAvl(ItemCount: 100000)",
+            "value": 20657338.713867188,
+            "unit": "ns",
+            "range": "± 632474.8668970081"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Add(ItemCount: 100000)",
+            "value": 9825170.91575169,
+            "unit": "ns",
+            "range": "± 204329.1359301763"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.HashSet_Build(ItemCount: 1000)",
+            "value": 2684.7653087888443,
+            "unit": "ns",
+            "range": "± 29.588870359967512"
+          },
+          {
+            "name": "FrozenCeleritySetBenchmark.FrozenSet_Build(ItemCount: 1000)",
+            "value": 77360.94511195591,
+            "unit": "ns",
+            "range": "± 2015.244836147686"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.BinaryFuseFilter_Build(ItemCount: 1000)",
+            "value": 26961.445066324868,
+            "unit": "ns",
+            "range": "± 411.467596304854"
+          },
+          {
+            "name": "FrozenCeleritySetBenchmark.FrozenCeleritySet_Build(ItemCount: 1000)",
+            "value": 36150.914552525115,
+            "unit": "ns",
+            "range": "± 1046.6200849027855"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.Xor_CrossBuild(ItemCount: 1000)",
+            "value": 21306.1312113444,
+            "unit": "ns",
+            "range": "± 457.88145328879557"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.HashSet_Build(ItemCount: 100000)",
+            "value": 887297.770448627,
+            "unit": "ns",
+            "range": "± 18251.78388520841"
+          },
+          {
+            "name": "FrozenCeleritySetBenchmark.FrozenSet_Build(ItemCount: 100000)",
+            "value": 14283281.05145202,
+            "unit": "ns",
+            "range": "± 715074.7908267771"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.BinaryFuseFilter_Build(ItemCount: 100000)",
+            "value": 6253098.435891544,
+            "unit": "ns",
+            "range": "± 132667.41999812514"
+          },
+          {
+            "name": "FrozenCeleritySetBenchmark.FrozenCeleritySet_Build(ItemCount: 100000)",
+            "value": 7894828.864489659,
+            "unit": "ns",
+            "range": "± 655268.5586099896"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.Xor_CrossBuild(ItemCount: 100000)",
+            "value": 6895359.770138889,
+            "unit": "ns",
+            "range": "± 187476.9910382838"
+          },
+          {
+            "name": "FrozenCeleritySetBenchmark.FrozenSet_Contains(ItemCount: 1000)",
+            "value": 4085.9935426984516,
+            "unit": "ns",
+            "range": "± 80.43482068136382"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 2172.514645576477,
+            "unit": "ns",
+            "range": "± 19.19836742119101"
+          },
+          {
+            "name": "FrozenCeleritySetBenchmark.FrozenCeleritySet_Contains(ItemCount: 1000)",
+            "value": 22810.995740336755,
+            "unit": "ns",
+            "range": "± 452.75662590590895"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.BinaryFuseFilter_Contains(ItemCount: 1000)",
+            "value": 3758.741296259562,
+            "unit": "ns",
+            "range": "± 49.41490627589809"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Contains(ItemCount: 1000)",
+            "value": 6217.83845392863,
+            "unit": "ns",
+            "range": "± 108.46251071216332"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.Xor_CrossContains(ItemCount: 1000)",
+            "value": 4114.901365661621,
+            "unit": "ns",
+            "range": "± 30.283428221163106"
+          },
+          {
+            "name": "RankedSetBenchmark.List_ContainsBinarySearch(ItemCount: 1000)",
+            "value": 7504.00391515096,
+            "unit": "ns",
+            "range": "± 117.54492380976937"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_ContainsAvl(ItemCount: 1000)",
+            "value": 6040.036626329609,
+            "unit": "ns",
+            "range": "± 169.12714202714398"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Contains(ItemCount: 1000)",
+            "value": 6045.449490315205,
+            "unit": "ns",
+            "range": "± 272.67302568138336"
+          },
+          {
+            "name": "FrozenCeleritySetBenchmark.FrozenSet_Contains(ItemCount: 100000)",
+            "value": 1108933.9291130514,
+            "unit": "ns",
+            "range": "± 31512.07094935301"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 864208.0008789062,
+            "unit": "ns",
+            "range": "± 15867.35698330099"
+          },
+          {
+            "name": "FrozenCeleritySetBenchmark.FrozenCeleritySet_Contains(ItemCount: 100000)",
+            "value": 3399392.9111607145,
+            "unit": "ns",
+            "range": "± 78795.32266681934"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.BinaryFuseFilter_Contains(ItemCount: 100000)",
+            "value": 386655.4030593346,
+            "unit": "ns",
+            "range": "± 5597.751966390949"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Contains(ItemCount: 100000)",
+            "value": 10788743.68638393,
+            "unit": "ns",
+            "range": "± 167758.42641794242"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.Xor_CrossContains(ItemCount: 100000)",
+            "value": 446534.9307779948,
+            "unit": "ns",
+            "range": "± 7128.412302536267"
+          },
+          {
+            "name": "RankedSetBenchmark.List_ContainsBinarySearch(ItemCount: 100000)",
+            "value": 8105995.665736607,
+            "unit": "ns",
+            "range": "± 101116.94898541893"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_ContainsAvl(ItemCount: 100000)",
+            "value": 11072031.184121622,
+            "unit": "ns",
+            "range": "± 237254.92733382774"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Contains(ItemCount: 100000)",
+            "value": 7301104.185096154,
+            "unit": "ns",
+            "range": "± 83069.18974833586"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.HashSet_ContainsMissing(ItemCount: 1000)",
+            "value": 1868.1076731188543,
+            "unit": "ns",
+            "range": "± 38.73593509961343"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.BinaryFuseFilter_ContainsMissing(ItemCount: 1000)",
+            "value": 3737.6353103637693,
+            "unit": "ns",
+            "range": "± 58.25977393588947"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.Xor_CrossContainsMissing(ItemCount: 1000)",
+            "value": 4022.8453076680503,
+            "unit": "ns",
+            "range": "± 100.89068455326218"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.HashSet_ContainsMissing(ItemCount: 100000)",
+            "value": 1132020.0152413505,
+            "unit": "ns",
+            "range": "± 13369.83587014784"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.BinaryFuseFilter_ContainsMissing(ItemCount: 100000)",
+            "value": 385760.64413016185,
+            "unit": "ns",
+            "range": "± 7557.329546465761"
+          },
+          {
+            "name": "BinaryFuseFilterBenchmark.Xor_CrossContainsMissing(ItemCount: 100000)",
+            "value": 444560.2827871817,
+            "unit": "ns",
+            "range": "± 10720.95966887515"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_Enumerate(ItemCount: 1000)",
+            "value": 561.4131274904523,
+            "unit": "ns",
+            "range": "± 6.073860004314525"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_Enumerate(ItemCount: 1000)",
+            "value": 511.72477769851685,
+            "unit": "ns",
+            "range": "± 3.9372068625656995"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_Enumerate(ItemCount: 100000)",
+            "value": 55161.25051410381,
+            "unit": "ns",
+            "range": "± 492.34476797485115"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_Enumerate(ItemCount: 100000)",
+            "value": 50760.307930579555,
+            "unit": "ns",
+            "range": "± 499.56957879025066"
+          },
+          {
+            "name": "RunningCovarianceBenchmark.Linq_Fit(ItemCount: 1000)",
+            "value": 4291.03975541251,
+            "unit": "ns",
+            "range": "± 46.80235059939568"
+          },
+          {
+            "name": "RunningCovarianceBenchmark.RunningCovariance_Fit(ItemCount: 1000)",
+            "value": 574.2522607311125,
+            "unit": "ns",
+            "range": "± 9.147237445602347"
+          },
+          {
+            "name": "RunningCovarianceBenchmark.Linq_Fit(ItemCount: 100000)",
+            "value": 424856.60871834593,
+            "unit": "ns",
+            "range": "± 4656.847500308256"
+          },
+          {
+            "name": "RunningCovarianceBenchmark.RunningCovariance_Fit(ItemCount: 100000)",
+            "value": 59104.43115844727,
+            "unit": "ns",
+            "range": "± 797.8850961167898"
+          },
+          {
+            "name": "LfuCacheBenchmark.Dictionary_Get(ItemCount: 1000)",
+            "value": 86913.28424282731,
+            "unit": "ns",
+            "range": "± 1209.3566190921738"
+          },
+          {
+            "name": "LfuCacheBenchmark.LfuCache_Get(ItemCount: 1000)",
+            "value": 6899.7943769182475,
+            "unit": "ns",
+            "range": "± 42.246226092969074"
+          },
+          {
+            "name": "LfuCacheBenchmark.Dictionary_Get(ItemCount: 100000)",
+            "value": 83275.12567952475,
+            "unit": "ns",
+            "range": "± 2695.8894407649386"
+          },
+          {
+            "name": "LfuCacheBenchmark.LfuCache_Get(ItemCount: 100000)",
+            "value": 7794.692279956959,
+            "unit": "ns",
+            "range": "± 42.46311569097694"
+          },
+          {
+            "name": "LfuCacheBenchmark.Dictionary_GetMissing(ItemCount: 1000)",
+            "value": 1703.131510204739,
+            "unit": "ns",
+            "range": "± 17.827866475266845"
+          },
+          {
+            "name": "LfuCacheBenchmark.LfuCache_GetMissing(ItemCount: 1000)",
+            "value": 1694.5419056756157,
+            "unit": "ns",
+            "range": "± 7.203925618029939"
+          },
+          {
+            "name": "LfuCacheBenchmark.Dictionary_GetMissing(ItemCount: 100000)",
+            "value": 175159.05339445893,
+            "unit": "ns",
+            "range": "± 1058.7927793433687"
+          },
+          {
+            "name": "LfuCacheBenchmark.LfuCache_GetMissing(ItemCount: 100000)",
+            "value": 614432.0628814697,
+            "unit": "ns",
+            "range": "± 11588.248703125997"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 7049.415807996477,
+            "unit": "ns",
+            "range": "± 102.54253191732445"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_Insert(ItemCount: 1000)",
+            "value": 5392.696883138021,
+            "unit": "ns",
+            "range": "± 98.25390212721899"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 2688251.0180329625,
+            "unit": "ns",
+            "range": "± 95178.51972361366"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_Insert(ItemCount: 100000)",
+            "value": 1487201.5749080882,
+            "unit": "ns",
+            "range": "± 72857.56087320716"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_InverseLookup(ItemCount: 1000)",
+            "value": 1911.3574296074944,
+            "unit": "ns",
+            "range": "± 39.58541256706486"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_InverseLookup(ItemCount: 1000)",
+            "value": 1454.129981994629,
+            "unit": "ns",
+            "range": "± 24.983674624915277"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_InverseLookup(ItemCount: 100000)",
+            "value": 814238.417453342,
+            "unit": "ns",
+            "range": "± 16116.853083487807"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_InverseLookup(ItemCount: 100000)",
+            "value": 407619.79026714124,
+            "unit": "ns",
+            "range": "± 13791.192472354434"
+          },
+          {
+            "name": "MinHashSketchBenchmark.HashSet_Jaccard(ItemCount: 1000)",
+            "value": 2113.922688188224,
+            "unit": "ns",
+            "range": "± 20.553999418370065"
+          },
+          {
+            "name": "MinHashSketchBenchmark.MinHashSketch_Jaccard(ItemCount: 1000)",
+            "value": 82.02795412805345,
+            "unit": "ns",
+            "range": "± 1.4771516119245167"
+          },
+          {
+            "name": "MinHashSketchBenchmark.HashSet_Jaccard(ItemCount: 100000)",
+            "value": 1326643.4172279094,
+            "unit": "ns",
+            "range": "± 102387.40870481954"
+          },
+          {
+            "name": "MinHashSketchBenchmark.MinHashSketch_Jaccard(ItemCount: 100000)",
+            "value": 73.42561359935337,
+            "unit": "ns",
+            "range": "± 10.271184400677349"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 1865.7741872151694,
+            "unit": "ns",
+            "range": "± 26.13691751784158"
+          },
+          {
+            "name": "TrieBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 4592.424752807618,
+            "unit": "ns",
+            "range": "± 88.37947679347808"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_Lookup(ItemCount: 1000)",
+            "value": 1451.672132562708,
+            "unit": "ns",
+            "range": "± 18.121576800650207"
+          },
+          {
+            "name": "TrieBenchmark.Trie_Lookup(ItemCount: 1000)",
+            "value": 22684.385467529297,
+            "unit": "ns",
+            "range": "± 312.66201882057265"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 805963.5224434988,
+            "unit": "ns",
+            "range": "± 12145.041150874584"
+          },
+          {
+            "name": "TrieBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1252779.7053475215,
+            "unit": "ns",
+            "range": "± 19927.127351906263"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_Lookup(ItemCount: 100000)",
+            "value": 481790.70803931454,
+            "unit": "ns",
+            "range": "± 8546.642933580952"
+          },
+          {
+            "name": "TrieBenchmark.Trie_Lookup(ItemCount: 100000)",
+            "value": 5273271.808293269,
+            "unit": "ns",
+            "range": "± 160443.77247634277"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Mixed(ItemCount: 1000)",
+            "value": 414076.135811942,
+            "unit": "ns",
+            "range": "± 10000.227367525134"
+          },
+          {
+            "name": "RankedSetBenchmark.List_MixedSorted(ItemCount: 1000)",
+            "value": 27203.304523044164,
+            "unit": "ns",
+            "range": "± 623.6756080617305"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_MixedAvl(ItemCount: 1000)",
+            "value": 69594.30240304129,
+            "unit": "ns",
+            "range": "± 1286.9912108813874"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Mixed(ItemCount: 1000)",
+            "value": 29730.984389693647,
+            "unit": "ns",
+            "range": "± 254.51487939392436"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Mixed(ItemCount: 100000)",
+            "value": 2434407997.5925927,
+            "unit": "ns",
+            "range": "± 13173651.318108354"
+          },
+          {
+            "name": "RankedSetBenchmark.List_MixedSorted(ItemCount: 100000)",
+            "value": 27275873.215401787,
+            "unit": "ns",
+            "range": "± 211178.64714806853"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_MixedAvl(ItemCount: 100000)",
+            "value": 32673309.722290635,
+            "unit": "ns",
+            "range": "± 381505.5873278632"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Mixed(ItemCount: 100000)",
+            "value": 20793072.662176725,
+            "unit": "ns",
+            "range": "± 258107.82135184397"
+          },
+          {
+            "name": "TrieBenchmark.Dictionary_PrefixMatch(ItemCount: 1000)",
+            "value": 34528.40365495353,
+            "unit": "ns",
+            "range": "± 507.5447046344172"
+          },
+          {
+            "name": "TrieBenchmark.Trie_PrefixMatch(ItemCount: 1000)",
+            "value": 25070.03796895345,
+            "unit": "ns",
+            "range": "± 486.3574997034692"
+          },
+          {
+            "name": "TrieBenchmark.Dictionary_PrefixMatch(ItemCount: 100000)",
+            "value": 3647826.177864583,
+            "unit": "ns",
+            "range": "± 61444.02494213947"
+          },
+          {
+            "name": "TrieBenchmark.Trie_PrefixMatch(ItemCount: 100000)",
+            "value": 5601208.110120917,
+            "unit": "ns",
+            "range": "± 1210058.2286166053"
+          },
+          {
+            "name": "LfuCacheBenchmark.Dictionary_Put(ItemCount: 1000)",
+            "value": 80600.02631578948,
+            "unit": "ns",
+            "range": "± 2239.9340088836607"
+          },
+          {
+            "name": "LfuCacheBenchmark.LfuCache_Put(ItemCount: 1000)",
+            "value": 7731.188405797101,
+            "unit": "ns",
+            "range": "± 259.1950364540594"
+          },
+          {
+            "name": "LfuCacheBenchmark.Dictionary_Put(ItemCount: 100000)",
+            "value": 8988635.151515152,
+            "unit": "ns",
+            "range": "± 602929.3069209878"
+          },
+          {
+            "name": "LfuCacheBenchmark.LfuCache_Put(ItemCount: 100000)",
+            "value": 1660143.0714285714,
+            "unit": "ns",
+            "range": "± 18091.17910685178"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_RangeScan(ItemCount: 1000)",
+            "value": 74.07929761762972,
+            "unit": "ns",
+            "range": "± 1.6002181688036938"
+          },
+          {
+            "name": "RankedSetBenchmark.List_RangeScanSorted(ItemCount: 1000)",
+            "value": 15.019513867795467,
+            "unit": "ns",
+            "range": "± 0.28419388600249595"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_RangeScanAvl(ItemCount: 1000)",
+            "value": 57.203046607560125,
+            "unit": "ns",
+            "range": "± 0.8261677932263812"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_RangeScan(ItemCount: 1000)",
+            "value": 12.723408801853656,
+            "unit": "ns",
+            "range": "± 0.2872896472585768"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_RangeScan(ItemCount: 100000)",
+            "value": 3421.3086857428916,
+            "unit": "ns",
+            "range": "± 19.012468888616937"
+          },
+          {
+            "name": "RankedSetBenchmark.List_RangeScanSorted(ItemCount: 100000)",
+            "value": 464.3616526885466,
+            "unit": "ns",
+            "range": "± 12.668736118467399"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_RangeScanAvl(ItemCount: 100000)",
+            "value": 9698.544998168945,
+            "unit": "ns",
+            "range": "± 750.0770368550743"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_RangeScan(ItemCount: 100000)",
+            "value": 826.934638623838,
+            "unit": "ns",
+            "range": "± 150.30621426656032"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Rank(ItemCount: 1000)",
+            "value": 134750.7433268229,
+            "unit": "ns",
+            "range": "± 1539.8270903228456"
+          },
+          {
+            "name": "RankedSetBenchmark.List_RankBinarySearch(ItemCount: 1000)",
+            "value": 718.4731783133286,
+            "unit": "ns",
+            "range": "± 6.840979540832947"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_RankAvl(ItemCount: 1000)",
+            "value": 1048.5922802234518,
+            "unit": "ns",
+            "range": "± 7.669970320659394"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Rank(ItemCount: 1000)",
+            "value": 634.3934500464078,
+            "unit": "ns",
+            "range": "± 12.182330864739773"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Rank(ItemCount: 100000)",
+            "value": 13285391.740301725,
+            "unit": "ns",
+            "range": "± 132400.54355200467"
+          },
+          {
+            "name": "RankedSetBenchmark.List_RankBinarySearch(ItemCount: 100000)",
+            "value": 1312.5224991551152,
+            "unit": "ns",
+            "range": "± 7.073746693375129"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_RankAvl(ItemCount: 100000)",
+            "value": 4563.789759142645,
+            "unit": "ns",
+            "range": "± 30.358931070136833"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Rank(ItemCount: 100000)",
+            "value": 1172.0053924833026,
+            "unit": "ns",
+            "range": "± 17.800013288204475"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 9210.25,
+            "unit": "ns",
+            "range": "± 2579.4070875822194"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_Remove(ItemCount: 1000)",
+            "value": 6994.772020725389,
+            "unit": "ns",
+            "range": "± 1574.2936080736067"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Remove(ItemCount: 1000)",
+            "value": 61394.737113402065,
+            "unit": "ns",
+            "range": "± 6932.58679396956"
+          },
+          {
+            "name": "RankedSetBenchmark.List_RemoveSorted(ItemCount: 1000)",
+            "value": 33359.948979591834,
+            "unit": "ns",
+            "range": "± 5734.905614536301"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_RemoveAvl(ItemCount: 1000)",
+            "value": 53647.55988023952,
+            "unit": "ns",
+            "range": "± 4167.29194044222"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Remove(ItemCount: 1000)",
+            "value": 46794.510204081635,
+            "unit": "ns",
+            "range": "± 5136.717623491202"
+          },
+          {
+            "name": "BiDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 2261589.7358490564,
+            "unit": "ns",
+            "range": "± 70383.99562787173"
+          },
+          {
+            "name": "BiDictionaryBenchmark.BiDictionary_Remove(ItemCount: 100000)",
+            "value": 1343984.3666666667,
+            "unit": "ns",
+            "range": "± 23780.583165804557"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Remove(ItemCount: 100000)",
+            "value": 16590253.551724138,
+            "unit": "ns",
+            "range": "± 163071.69669232398"
+          },
+          {
+            "name": "RankedSetBenchmark.List_RemoveSorted(ItemCount: 100000)",
+            "value": 71467912.26785715,
+            "unit": "ns",
+            "range": "± 766308.1053178076"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_RemoveAvl(ItemCount: 100000)",
+            "value": 18845514.116666667,
+            "unit": "ns",
+            "range": "± 328416.2137464121"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Remove(ItemCount: 100000)",
+            "value": 9756597.4,
+            "unit": "ns",
+            "range": "± 177656.59030431684"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Select(ItemCount: 1000)",
+            "value": 216358.30474446615,
+            "unit": "ns",
+            "range": "± 3063.215442534853"
+          },
+          {
+            "name": "RankedSetBenchmark.List_SelectByIndex(ItemCount: 1000)",
+            "value": 36.00223082942622,
+            "unit": "ns",
+            "range": "± 0.5216199150134113"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_SelectAvl(ItemCount: 1000)",
+            "value": 398.985698393413,
+            "unit": "ns",
+            "range": "± 4.675363793736577"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Select(ItemCount: 1000)",
+            "value": 148.33483523707235,
+            "unit": "ns",
+            "range": "± 8.18474679626383"
+          },
+          {
+            "name": "RankedSetBenchmark.SortedSet_Select(ItemCount: 100000)",
+            "value": 21761292.16964286,
+            "unit": "ns",
+            "range": "± 189769.95275655852"
+          },
+          {
+            "name": "RankedSetBenchmark.List_SelectByIndex(ItemCount: 100000)",
+            "value": 36.39205896960838,
+            "unit": "ns",
+            "range": "± 0.7527626594904208"
+          },
+          {
+            "name": "RankedSetBenchmark.ImmutableSortedSet_SelectAvl(ItemCount: 100000)",
+            "value": 1544.5639758427938,
+            "unit": "ns",
+            "range": "± 19.77789339411134"
+          },
+          {
+            "name": "RankedSetBenchmark.RankedSet_Select(ItemCount: 100000)",
+            "value": 390.4601772979454,
+            "unit": "ns",
+            "range": "± 2.8390364711351257"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.Queue_Slide(ItemCount: 1000)",
+            "value": 571622.6418108259,
+            "unit": "ns",
+            "range": "± 73281.19341526677"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.AggregatingQueue_Slide(ItemCount: 1000)",
+            "value": 3230.980959955851,
+            "unit": "ns",
+            "range": "± 64.10206667100844"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.MonotonicDeque_CrossSlideMax(ItemCount: 1000)",
+            "value": 7426.5292561848955,
+            "unit": "ns",
+            "range": "± 149.99765797084532"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.SegmentTree_CrossSlideMax(ItemCount: 1000)",
+            "value": 40136.37203788757,
+            "unit": "ns",
+            "range": "± 1092.6859786582645"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.Queue_Slide(ItemCount: 100000)",
+            "value": 53566973.853535354,
+            "unit": "ns",
+            "range": "± 10668649.90667907"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.AggregatingQueue_Slide(ItemCount: 100000)",
+            "value": 3347.30031144619,
+            "unit": "ns",
+            "range": "± 61.06966360343513"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.MonotonicDeque_CrossSlideMax(ItemCount: 100000)",
+            "value": 7439.088201588598,
+            "unit": "ns",
+            "range": "± 137.85189916914425"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.SegmentTree_CrossSlideMax(ItemCount: 100000)",
+            "value": 52471.773418558056,
+            "unit": "ns",
+            "range": "± 908.0020082751452"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.Queue_SlideOr(ItemCount: 1000)",
+            "value": 448466.98032052175,
+            "unit": "ns",
+            "range": "± 7063.21357762084"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.AggregatingQueue_SlideOr(ItemCount: 1000)",
+            "value": 3220.9891792579933,
+            "unit": "ns",
+            "range": "± 25.68640803242469"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.BitCounts_CrossSlideOr(ItemCount: 1000)",
+            "value": 10912.844325098498,
+            "unit": "ns",
+            "range": "± 150.60021256569473"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.Queue_SlideOr(ItemCount: 100000)",
+            "value": 44983789.162309386,
+            "unit": "ns",
+            "range": "± 1819214.4024731743"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.AggregatingQueue_SlideOr(ItemCount: 100000)",
+            "value": 3404.88579082489,
+            "unit": "ns",
+            "range": "± 35.222497217645575"
+          },
+          {
+            "name": "AggregatingQueueBenchmark.BitCounts_CrossSlideOr(ItemCount: 100000)",
+            "value": 11142.040817805699,
+            "unit": "ns",
+            "range": "± 63.53066595780409"
+          },
+          {
+            "name": "TrieBenchmark.Dictionary_SpanLookup(ItemCount: 1000)",
+            "value": 7043.177499705347,
+            "unit": "ns",
+            "range": "± 66.67318778408335"
+          },
+          {
+            "name": "TrieBenchmark.Trie_SpanLookup(ItemCount: 1000)",
+            "value": 22840.824005126953,
+            "unit": "ns",
+            "range": "± 322.4934605328995"
+          },
+          {
+            "name": "TrieBenchmark.Dictionary_SpanLookup(ItemCount: 100000)",
+            "value": 1552101.1479096285,
+            "unit": "ns",
+            "range": "± 41062.143738104285"
+          },
+          {
+            "name": "TrieBenchmark.Trie_SpanLookup(ItemCount: 100000)",
+            "value": 5104109.238659274,
+            "unit": "ns",
+            "range": "± 161934.04048376845"
+          },
+          {
+            "name": "CeleritySetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 10735.014975914588,
+            "unit": "ns",
+            "range": "± 111.86988028165183"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Add(ItemCount: 1000)",
+            "value": 5031.400121754614,
+            "unit": "ns",
+            "range": "± 35.38650350324982"
+          },
+          {
+            "name": "CeleritySetBenchmark.CeleritySet_Add(ItemCount: 1000)",
+            "value": 8626.422484334309,
+            "unit": "ns",
+            "range": "± 68.80210601371442"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Add(ItemCount: 1000)",
+            "value": 2221.7046822865805,
+            "unit": "ns",
+            "range": "± 29.81984423698334"
+          },
+          {
+            "name": "CeleritySetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 3800693.212565104,
+            "unit": "ns",
+            "range": "± 77658.74193645954"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Add(ItemCount: 100000)",
+            "value": 862810.0798658289,
+            "unit": "ns",
+            "range": "± 20915.544771248355"
+          },
+          {
+            "name": "CeleritySetBenchmark.CeleritySet_Add(ItemCount: 100000)",
+            "value": 3124433.9906529016,
+            "unit": "ns",
+            "range": "± 18435.84504264357"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Add(ItemCount: 100000)",
+            "value": 300203.3408103476,
+            "unit": "ns",
+            "range": "± 7712.883092771182"
+          },
+          {
+            "name": "StringSortBenchmark.Array_ArgSort(ItemCount: 100)",
+            "value": 3635.4146519413703,
+            "unit": "ns",
+            "range": "± 24.402069502734935"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_ArgSort(ItemCount: 100)",
+            "value": 1518.3171759287516,
+            "unit": "ns",
+            "range": "± 9.287006275712496"
+          },
+          {
+            "name": "StringSortBenchmark.Array_ArgSort(ItemCount: 1000)",
+            "value": 56602.84560503279,
+            "unit": "ns",
+            "range": "± 705.3652620516766"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_ArgSort(ItemCount: 1000)",
+            "value": 20413.021876017254,
+            "unit": "ns",
+            "range": "± 215.81709981091782"
+          },
+          {
+            "name": "StringSortBenchmark.Array_ArgSort(ItemCount: 100000)",
+            "value": 24983976.419791665,
+            "unit": "ns",
+            "range": "± 159905.5309276633"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_ArgSort(ItemCount: 100000)",
+            "value": 7972792.88200431,
+            "unit": "ns",
+            "range": "± 117712.35315320779"
+          },
+          {
+            "name": "StringSortBenchmark.Array_ArgSort(ItemCount: 1000000)",
+            "value": 405452771.7037037,
+            "unit": "ns",
+            "range": "± 9600408.771556657"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_ArgSort(ItemCount: 1000000)",
+            "value": 142026514.71774194,
+            "unit": "ns",
+            "range": "± 2297214.8692737985"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.SortedSet_BoundedQueue(ItemCount: 1000)",
+            "value": 78486.719529372,
+            "unit": "ns",
+            "range": "± 1399.5055565669988"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.MinMaxHeap_BoundedQueue(ItemCount: 1000)",
+            "value": 17448.51481791905,
+            "unit": "ns",
+            "range": "± 153.93950487400417"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.SortedSet_BoundedQueue(ItemCount: 100000)",
+            "value": 18879413.96875,
+            "unit": "ns",
+            "range": "± 162102.9364822747"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.MinMaxHeap_BoundedQueue(ItemCount: 100000)",
+            "value": 6226895.247306035,
+            "unit": "ns",
+            "range": "± 41255.569449840645"
+          },
+          {
+            "name": "HnswIndexBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 42067.29884680923,
+            "unit": "ns",
+            "range": "± 1404.4802071817169"
+          },
+          {
+            "name": "HnswIndexBenchmark.HnswIndex_Build(ItemCount: 1000)",
+            "value": 56227192.94636016,
+            "unit": "ns",
+            "range": "± 100292.03254341839"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 3253038.9524739585,
+            "unit": "ns",
+            "range": "± 13638.978337082619"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.EditDistanceIndex_Build(ItemCount: 1000)",
+            "value": 3266298.313685826,
+            "unit": "ns",
+            "range": "± 26835.214446246926"
+          },
+          {
+            "name": "HnswIndexBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 3639819.3102620444,
+            "unit": "ns",
+            "range": "± 91134.1170979258"
+          },
+          {
+            "name": "HnswIndexBenchmark.HnswIndex_Build(ItemCount: 100000)",
+            "value": 11376266966.25926,
+            "unit": "ns",
+            "range": "± 103254666.4036718"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 313282790.9915254,
+            "unit": "ns",
+            "range": "± 10004499.074262915"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.EditDistanceIndex_Build(ItemCount: 100000)",
+            "value": 402438059.25,
+            "unit": "ns",
+            "range": "± 6313300.851354574"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Churn(ItemCount: 1000)",
+            "value": 11339.389365302191,
+            "unit": "ns",
+            "range": "± 172.88752487285564"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Churn(ItemCount: 1000)",
+            "value": 4191.3930693001585,
+            "unit": "ns",
+            "range": "± 17.320019179938324"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Churn(ItemCount: 100000)",
+            "value": 2419971.3687220984,
+            "unit": "ns",
+            "range": "± 24117.291261171515"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Churn(ItemCount: 100000)",
+            "value": 1054729.2269665948,
+            "unit": "ns",
+            "range": "± 6758.634547761368"
+          },
+          {
+            "name": "CeleritySetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 3863.1062637855266,
+            "unit": "ns",
+            "range": "± 9.605707896234565"
+          },
+          {
+            "name": "CeleritySetBenchmark.CeleritySet_Contains(ItemCount: 1000)",
+            "value": 1886.6075554575239,
+            "unit": "ns",
+            "range": "± 26.809049757882555"
+          },
+          {
+            "name": "CeleritySetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1414986.7455873843,
+            "unit": "ns",
+            "range": "± 5296.6102961856905"
+          },
+          {
+            "name": "CeleritySetBenchmark.CeleritySet_Contains(ItemCount: 100000)",
+            "value": 591798.1356336805,
+            "unit": "ns",
+            "range": "± 1255.0742940491164"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.SortedSet_DoubleEnded(ItemCount: 1000)",
+            "value": 162733.81085641045,
+            "unit": "ns",
+            "range": "± 1986.3720466077755"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.MinMaxHeap_DoubleEnded(ItemCount: 1000)",
+            "value": 27839.28511265346,
+            "unit": "ns",
+            "range": "± 280.66931545104484"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.SortedSet_DoubleEnded(ItemCount: 100000)",
+            "value": 34268613.68148147,
+            "unit": "ns",
+            "range": "± 389062.8930394599"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.MinMaxHeap_DoubleEnded(ItemCount: 100000)",
+            "value": 12864894.325969828,
+            "unit": "ns",
+            "range": "± 27148.828577077486"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.PriorityQueue_DrainMin(ItemCount: 1000)",
+            "value": 21295.64434393521,
+            "unit": "ns",
+            "range": "± 144.00364920202793"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.MinMaxHeap_DrainMin(ItemCount: 1000)",
+            "value": 27424.689466688367,
+            "unit": "ns",
+            "range": "± 852.6385641297761"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.PriorityQueue_DrainMin(ItemCount: 100000)",
+            "value": 11860367.354745371,
+            "unit": "ns",
+            "range": "± 251260.2670783478"
+          },
+          {
+            "name": "MinMaxHeapBenchmark.MinMaxHeap_DrainMin(ItemCount: 100000)",
+            "value": 12308182.07650862,
+            "unit": "ns",
+            "range": "± 39231.50293545248"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Duplicates(ItemCount: 100)",
+            "value": 3661.448273086548,
+            "unit": "ns",
+            "range": "± 58.30989178358957"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Duplicates(ItemCount: 100)",
+            "value": 2064.534497720224,
+            "unit": "ns",
+            "range": "± 12.71488947545182"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Duplicates(ItemCount: 1000)",
+            "value": 45293.46282404119,
+            "unit": "ns",
+            "range": "± 1013.6336516019137"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Duplicates(ItemCount: 1000)",
+            "value": 30943.606142171226,
+            "unit": "ns",
+            "range": "± 580.3735296051361"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Duplicates(ItemCount: 100000)",
+            "value": 9876453.892650463,
+            "unit": "ns",
+            "range": "± 91969.82748958551"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Duplicates(ItemCount: 100000)",
+            "value": 5829925.393329327,
+            "unit": "ns",
+            "range": "± 56568.86791975042"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Duplicates(ItemCount: 1000000)",
+            "value": 112584748.0275862,
+            "unit": "ns",
+            "range": "± 1163084.3230645517"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Duplicates(ItemCount: 1000000)",
+            "value": 70720932.44880952,
+            "unit": "ns",
+            "range": "± 1145098.247462513"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Enumerate(ItemCount: 1000)",
+            "value": 943.2826180281462,
+            "unit": "ns",
+            "range": "± 1.503183474837374"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Enumerate(ItemCount: 1000)",
+            "value": 941.6644472546047,
+            "unit": "ns",
+            "range": "± 1.8592794454292927"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Enumerate(ItemCount: 100000)",
+            "value": 94509.36167086088,
+            "unit": "ns",
+            "range": "± 241.89836498925808"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Enumerate(ItemCount: 100000)",
+            "value": 94102.05276925223,
+            "unit": "ns",
+            "range": "± 105.4803616409238"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.Array_FindWithin1(ItemCount: 1000)",
+            "value": 1606303.403390067,
+            "unit": "ns",
+            "range": "± 3170.664021736315"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.EditDistanceIndex_FindWithin1(ItemCount: 1000)",
+            "value": 29456.763878131736,
+            "unit": "ns",
+            "range": "± 79.24626780814954"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.Array_FindWithin1(ItemCount: 100000)",
+            "value": 159247070.29166666,
+            "unit": "ns",
+            "range": "± 3632077.6855391334"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.EditDistanceIndex_FindWithin1(ItemCount: 100000)",
+            "value": 69987.44817516851,
+            "unit": "ns",
+            "range": "± 2224.2715625520414"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.Array_FindWithin2(ItemCount: 1000)",
+            "value": 3252346.502083333,
+            "unit": "ns",
+            "range": "± 10016.326954378723"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.EditDistanceIndex_FindWithin2(ItemCount: 1000)",
+            "value": 134972.28548490084,
+            "unit": "ns",
+            "range": "± 835.8530769348127"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.Array_FindWithin2(ItemCount: 100000)",
+            "value": 317116853.3333333,
+            "unit": "ns",
+            "range": "± 9578066.546388462"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.EditDistanceIndex_FindWithin2(ItemCount: 100000)",
+            "value": 1188276.1141539228,
+            "unit": "ns",
+            "range": "± 32139.52942854607"
+          },
+          {
+            "name": "SieveCacheBenchmark.Dictionary_Get(ItemCount: 1000)",
+            "value": 22721.519871303015,
+            "unit": "ns",
+            "range": "± 189.10068934467938"
+          },
+          {
+            "name": "SieveCacheBenchmark.SieveCache_Get(ItemCount: 1000)",
+            "value": 4310.928102722168,
+            "unit": "ns",
+            "range": "± 16.715956018379007"
+          },
+          {
+            "name": "SieveCacheBenchmark.LruCache_CrossGet(ItemCount: 1000)",
+            "value": 6353.529404640198,
+            "unit": "ns",
+            "range": "± 10.860986371161642"
+          },
+          {
+            "name": "SieveCacheBenchmark.Dictionary_Get(ItemCount: 100000)",
+            "value": 23556.777466950592,
+            "unit": "ns",
+            "range": "± 188.50584089050838"
+          },
+          {
+            "name": "SieveCacheBenchmark.SieveCache_Get(ItemCount: 100000)",
+            "value": 4502.585756236109,
+            "unit": "ns",
+            "range": "± 12.37411409003135"
+          },
+          {
+            "name": "SieveCacheBenchmark.LruCache_CrossGet(ItemCount: 100000)",
+            "value": 6591.483800427667,
+            "unit": "ns",
+            "range": "± 13.093855672720787"
+          },
+          {
+            "name": "SieveCacheBenchmark.Dictionary_GetMissing(ItemCount: 1000)",
+            "value": 3044.466175351824,
+            "unit": "ns",
+            "range": "± 12.087589465574247"
+          },
+          {
+            "name": "SieveCacheBenchmark.SieveCache_GetMissing(ItemCount: 1000)",
+            "value": 2804.7551287137544,
+            "unit": "ns",
+            "range": "± 19.822576210455875"
+          },
+          {
+            "name": "SieveCacheBenchmark.Dictionary_GetMissing(ItemCount: 100000)",
+            "value": 388310.1065719039,
+            "unit": "ns",
+            "range": "± 408.02209828609034"
+          },
+          {
+            "name": "SieveCacheBenchmark.SieveCache_GetMissing(ItemCount: 100000)",
+            "value": 795299.2414550781,
+            "unit": "ns",
+            "range": "± 4470.207989497875"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 11915.546579088483,
+            "unit": "ns",
+            "range": "± 205.85098000092867"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.CelerityDictionary_Insert(ItemCount: 1000)",
+            "value": 8645.246922810873,
+            "unit": "ns",
+            "range": "± 112.52990399387865"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 4199636.273567708,
+            "unit": "ns",
+            "range": "± 94854.51019131258"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.CelerityDictionary_Insert(ItemCount: 100000)",
+            "value": 4549773.83828125,
+            "unit": "ns",
+            "range": "± 42623.2557155353"
+          },
+          {
+            "name": "HnswIndexBenchmark.Array_KNearest(ItemCount: 1000)",
+            "value": 937749.9502963362,
+            "unit": "ns",
+            "range": "± 5738.465598451202"
+          },
+          {
+            "name": "HnswIndexBenchmark.HnswIndex_KNearest(ItemCount: 1000)",
+            "value": 2434650.8643973214,
+            "unit": "ns",
+            "range": "± 17498.50316592828"
+          },
+          {
+            "name": "HnswIndexBenchmark.Array_KNearest(ItemCount: 100000)",
+            "value": 95143867.9642857,
+            "unit": "ns",
+            "range": "± 1516229.8857004442"
+          },
+          {
+            "name": "HnswIndexBenchmark.HnswIndex_KNearest(ItemCount: 100000)",
+            "value": 6303455.183293269,
+            "unit": "ns",
+            "range": "± 140560.97684125457"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 3055.861546736497,
+            "unit": "ns",
+            "range": "± 5.602572915499122"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 3334.9108051723906,
+            "unit": "ns",
+            "range": "± 28.044908337267387"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.CelerityDictionary_Lookup(ItemCount: 1000)",
+            "value": 2320.2510991414388,
+            "unit": "ns",
+            "range": "± 27.587596725003504"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Lookup(ItemCount: 1000)",
+            "value": 1542.3737081800189,
+            "unit": "ns",
+            "range": "± 3.1672631913770264"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1271318.8786808895,
+            "unit": "ns",
+            "range": "± 1617.2994995881877"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1049753.142650463,
+            "unit": "ns",
+            "range": "± 2926.588944624231"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.CelerityDictionary_Lookup(ItemCount: 100000)",
+            "value": 707454.8498450969,
+            "unit": "ns",
+            "range": "± 1676.734440574025"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Lookup(ItemCount: 100000)",
+            "value": 462858.9213362069,
+            "unit": "ns",
+            "range": "± 4889.498850976947"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.Array_Nearest(ItemCount: 1000)",
+            "value": 1885680.888382523,
+            "unit": "ns",
+            "range": "± 10258.555711810946"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.EditDistanceIndex_Nearest(ItemCount: 1000)",
+            "value": 129864.68475341797,
+            "unit": "ns",
+            "range": "± 1682.8052177264312"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.Array_Nearest(ItemCount: 100000)",
+            "value": 156116142.96474358,
+            "unit": "ns",
+            "range": "± 5363058.680864042"
+          },
+          {
+            "name": "EditDistanceIndexBenchmark.EditDistanceIndex_Nearest(ItemCount: 100000)",
+            "value": 922448.7970703125,
+            "unit": "ns",
+            "range": "± 20908.602222995534"
+          },
+          {
+            "name": "StringSortBenchmark.Array_NearlySorted(ItemCount: 100)",
+            "value": 3565.8438514709474,
+            "unit": "ns",
+            "range": "± 21.612415038518364"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_NearlySorted(ItemCount: 100)",
+            "value": 4046.4749487515155,
+            "unit": "ns",
+            "range": "± 25.71677862199951"
+          },
+          {
+            "name": "StringSortBenchmark.Array_NearlySorted(ItemCount: 1000)",
+            "value": 50559.83418273926,
+            "unit": "ns",
+            "range": "± 374.7844793520806"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_NearlySorted(ItemCount: 1000)",
+            "value": 67674.26318359375,
+            "unit": "ns",
+            "range": "± 1369.691982355546"
+          },
+          {
+            "name": "StringSortBenchmark.Array_NearlySorted(ItemCount: 100000)",
+            "value": 14861956.130208334,
+            "unit": "ns",
+            "range": "± 560462.5457557718"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_NearlySorted(ItemCount: 100000)",
+            "value": 17438969.1203125,
+            "unit": "ns",
+            "range": "± 470674.7270959715"
+          },
+          {
+            "name": "StringSortBenchmark.Array_NearlySorted(ItemCount: 1000000)",
+            "value": 342345182.7837838,
+            "unit": "ns",
+            "range": "± 6926200.440916418"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_NearlySorted(ItemCount: 1000000)",
+            "value": 405930513.17241377,
+            "unit": "ns",
+            "range": "± 3189521.5815544794"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Pairs(ItemCount: 100)",
+            "value": 3502.716742651803,
+            "unit": "ns",
+            "range": "± 11.16106587144386"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Pairs(ItemCount: 100)",
+            "value": 2084.2748955317907,
+            "unit": "ns",
+            "range": "± 25.2593047286734"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Pairs(ItemCount: 1000)",
+            "value": 58132.97576904297,
+            "unit": "ns",
+            "range": "± 1276.858060540399"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Pairs(ItemCount: 1000)",
+            "value": 25406.314225260416,
+            "unit": "ns",
+            "range": "± 108.72484996939278"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Pairs(ItemCount: 100000)",
+            "value": 24742309.622306034,
+            "unit": "ns",
+            "range": "± 155325.01714849836"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Pairs(ItemCount: 100000)",
+            "value": 8837906.78825431,
+            "unit": "ns",
+            "range": "± 122958.25884762217"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Pairs(ItemCount: 1000000)",
+            "value": 399347760.3,
+            "unit": "ns",
+            "range": "± 4821889.75416354"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Pairs(ItemCount: 1000000)",
+            "value": 151707918.44827586,
+            "unit": "ns",
+            "range": "± 1830808.3083446224"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Presorted(ItemCount: 100)",
+            "value": 3415.1919480782967,
+            "unit": "ns",
+            "range": "± 35.277489339040294"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Presorted(ItemCount: 100)",
+            "value": 605.557738865123,
+            "unit": "ns",
+            "range": "± 34.31362963613805"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Presorted(ItemCount: 1000)",
+            "value": 52075.72824322736,
+            "unit": "ns",
+            "range": "± 1012.4790971678973"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Presorted(ItemCount: 1000)",
+            "value": 6905.418811300527,
+            "unit": "ns",
+            "range": "± 552.4655668548081"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Presorted(ItemCount: 100000)",
+            "value": 14925111.057711694,
+            "unit": "ns",
+            "range": "± 471292.08589026413"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Presorted(ItemCount: 100000)",
+            "value": 1775637.3603817655,
+            "unit": "ns",
+            "range": "± 72946.15482320321"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Presorted(ItemCount: 1000000)",
+            "value": 349130365.45454544,
+            "unit": "ns",
+            "range": "± 7428556.691116949"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Presorted(ItemCount: 1000000)",
+            "value": 51213110.96,
+            "unit": "ns",
+            "range": "± 313859.52752649266"
+          },
+          {
+            "name": "SieveCacheBenchmark.Dictionary_Put(ItemCount: 1000)",
+            "value": 41142,
+            "unit": "ns",
+            "range": "± 326.53269361581545"
+          },
+          {
+            "name": "SieveCacheBenchmark.SieveCache_Put(ItemCount: 1000)",
+            "value": 15271.021739130434,
+            "unit": "ns",
+            "range": "± 588.8444817590135"
+          },
+          {
+            "name": "SieveCacheBenchmark.Dictionary_Put(ItemCount: 100000)",
+            "value": 5962647.767857143,
+            "unit": "ns",
+            "range": "± 100200.30003369381"
+          },
+          {
+            "name": "SieveCacheBenchmark.SieveCache_Put(ItemCount: 100000)",
+            "value": 2153083.8,
+            "unit": "ns",
+            "range": "± 20889.49475817269"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Random(ItemCount: 100)",
+            "value": 3716.7115604400633,
+            "unit": "ns",
+            "range": "± 53.056516451918036"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Random(ItemCount: 100)",
+            "value": 1913.9291437149047,
+            "unit": "ns",
+            "range": "± 25.96540420955641"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Random(ItemCount: 1000)",
+            "value": 53439.12117919922,
+            "unit": "ns",
+            "range": "± 1091.8294411241839"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Random(ItemCount: 1000)",
+            "value": 23826.291939290364,
+            "unit": "ns",
+            "range": "± 142.00700406911423"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Random(ItemCount: 100000)",
+            "value": 23806330.451388888,
+            "unit": "ns",
+            "range": "± 118171.2716936077"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Random(ItemCount: 100000)",
+            "value": 8544066.76450893,
+            "unit": "ns",
+            "range": "± 128909.43947359231"
+          },
+          {
+            "name": "StringSortBenchmark.Array_Random(ItemCount: 1000000)",
+            "value": 383203306.3448276,
+            "unit": "ns",
+            "range": "± 5713318.855382698"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_Random(ItemCount: 1000000)",
+            "value": 148938349.20833334,
+            "unit": "ns",
+            "range": "± 1234303.7837401568"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 10113.236842105263,
+            "unit": "ns",
+            "range": "± 1847.1753444469832"
+          },
+          {
+            "name": "CeleritySetBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 11426.559895833334,
+            "unit": "ns",
+            "range": "± 1464.2341431529512"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.CelerityDictionary_Remove(ItemCount: 1000)",
+            "value": 7437.844559585492,
+            "unit": "ns",
+            "range": "± 1648.150139387318"
+          },
+          {
+            "name": "CeleritySetBenchmark.CeleritySet_Remove(ItemCount: 1000)",
+            "value": 6865.987577639751,
+            "unit": "ns",
+            "range": "± 1056.3238730828346"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 6950.109375,
+            "unit": "ns",
+            "range": "± 128.55228222055376"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Remove(ItemCount: 1000)",
+            "value": 3233.1020408163267,
+            "unit": "ns",
+            "range": "± 77.29819017339044"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1782232.1923076923,
+            "unit": "ns",
+            "range": "± 5811.603654890659"
+          },
+          {
+            "name": "CeleritySetBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 1792372.65,
+            "unit": "ns",
+            "range": "± 20699.916652401753"
+          },
+          {
+            "name": "CelerityDictionaryBenchmark.CelerityDictionary_Remove(ItemCount: 100000)",
+            "value": 1422743.6896551724,
+            "unit": "ns",
+            "range": "± 19913.755807146852"
+          },
+          {
+            "name": "CeleritySetBenchmark.CeleritySet_Remove(ItemCount: 100000)",
+            "value": 1233922.6896551724,
+            "unit": "ns",
+            "range": "± 15615.42224705492"
+          },
+          {
+            "name": "SlotMapBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1734873.677419355,
+            "unit": "ns",
+            "range": "± 61694.062827376954"
+          },
+          {
+            "name": "SlotMapBenchmark.SlotMap_Remove(ItemCount: 100000)",
+            "value": 704288.9302325582,
+            "unit": "ns",
+            "range": "± 19018.898960289032"
+          },
+          {
+            "name": "StringSortBenchmark.Array_SharedPrefix(ItemCount: 100)",
+            "value": 6193.269315846761,
+            "unit": "ns",
+            "range": "± 26.12500645557232"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_SharedPrefix(ItemCount: 100)",
+            "value": 3348.8867461105874,
+            "unit": "ns",
+            "range": "± 20.331271380158046"
+          },
+          {
+            "name": "StringSortBenchmark.Array_SharedPrefix(ItemCount: 1000)",
+            "value": 127667.8606883082,
+            "unit": "ns",
+            "range": "± 1082.9578984810717"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_SharedPrefix(ItemCount: 1000)",
+            "value": 39708.98137164938,
+            "unit": "ns",
+            "range": "± 404.513990184107"
+          },
+          {
+            "name": "StringSortBenchmark.Array_SharedPrefix(ItemCount: 100000)",
+            "value": 29764028.685185187,
+            "unit": "ns",
+            "range": "± 643791.6843200142"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_SharedPrefix(ItemCount: 100000)",
+            "value": 10637870.427455356,
+            "unit": "ns",
+            "range": "± 116227.22689857862"
+          },
+          {
+            "name": "StringSortBenchmark.Array_SharedPrefix(ItemCount: 1000000)",
+            "value": 482788069.6,
+            "unit": "ns",
+            "range": "± 5755115.29428864"
+          },
+          {
+            "name": "StringSortBenchmark.StringSort_SharedPrefix(ItemCount: 1000000)",
+            "value": 158225788.54166666,
+            "unit": "ns",
+            "range": "± 1520652.0638914774"
+          },
+          {
+            "name": "SieveCacheBenchmark.Dictionary_ZipfWorkload(ItemCount: 1000)",
+            "value": 75625.87142857142,
+            "unit": "ns",
+            "range": "± 4493.066051284003"
+          },
+          {
+            "name": "SieveCacheBenchmark.SieveCache_ZipfWorkload(ItemCount: 1000)",
+            "value": 21332.963414634145,
+            "unit": "ns",
+            "range": "± 3459.0310445814225"
+          },
+          {
+            "name": "SieveCacheBenchmark.Dictionary_ZipfWorkload(ItemCount: 100000)",
+            "value": 5747711.925925926,
+            "unit": "ns",
+            "range": "± 69795.0721769568"
+          },
+          {
+            "name": "SieveCacheBenchmark.SieveCache_ZipfWorkload(ItemCount: 100000)",
+            "value": 1856419.0357142857,
+            "unit": "ns",
+            "range": "± 19127.452724798928"
+          },
+          {
+            "name": "BloomFilterBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 13077.773841349284,
+            "unit": "ns",
+            "range": "± 63.13747292240067"
+          },
+          {
+            "name": "LinkedSetBenchmark.OrderedDictionary_Add(ItemCount: 1000)",
+            "value": 6669.5701904296875,
+            "unit": "ns",
+            "range": "± 17.615479436775704"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Add(ItemCount: 1000)",
+            "value": 2121.8083317620412,
+            "unit": "ns",
+            "range": "± 19.609839939228525"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_Add(ItemCount: 1000)",
+            "value": 6188.208853912353,
+            "unit": "ns",
+            "range": "± 11.834372772828605"
+          },
+          {
+            "name": "BloomFilterBenchmark.BloomFilter_Add(ItemCount: 1000)",
+            "value": 12118.939162663051,
+            "unit": "ns",
+            "range": "± 19.72794343746114"
+          },
+          {
+            "name": "LinkedSetBenchmark.LinkedSet_Add(ItemCount: 1000)",
+            "value": 7848.9299245763705,
+            "unit": "ns",
+            "range": "± 133.59173619417868"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Add(ItemCount: 1000)",
+            "value": 2139.3853822905444,
+            "unit": "ns",
+            "range": "± 9.832408943018349"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_Add(ItemCount: 1000)",
+            "value": 5586.994326273601,
+            "unit": "ns",
+            "range": "± 414.8298045202148"
+          },
+          {
+            "name": "BloomFilterBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 4128199.880108173,
+            "unit": "ns",
+            "range": "± 61861.18815083348"
+          },
+          {
+            "name": "LinkedSetBenchmark.OrderedDictionary_Add(ItemCount: 100000)",
+            "value": 1996529.4207589286,
+            "unit": "ns",
+            "range": "± 26222.44584966849"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Add(ItemCount: 100000)",
+            "value": 265113.0774694372,
+            "unit": "ns",
+            "range": "± 10115.108150083033"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_Add(ItemCount: 100000)",
+            "value": 1832503.5063897923,
+            "unit": "ns",
+            "range": "± 119102.24544723968"
+          },
+          {
+            "name": "BloomFilterBenchmark.BloomFilter_Add(ItemCount: 100000)",
+            "value": 875029.7476632254,
+            "unit": "ns",
+            "range": "± 5796.754058213904"
+          },
+          {
+            "name": "LinkedSetBenchmark.LinkedSet_Add(ItemCount: 100000)",
+            "value": 2717808.1051136362,
+            "unit": "ns",
+            "range": "± 76198.0607785806"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Add(ItemCount: 100000)",
+            "value": 176115.26414271764,
+            "unit": "ns",
+            "range": "± 320.7986914949474"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_Add(ItemCount: 100000)",
+            "value": 2331971.0966045675,
+            "unit": "ns",
+            "range": "± 122333.28505542225"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Add(ItemCount: 1000000)",
+            "value": 2231412.5140086208,
+            "unit": "ns",
+            "range": "± 79963.39491315348"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Add(ItemCount: 1000000)",
+            "value": 1672201.3030273437,
+            "unit": "ns",
+            "range": "± 4794.705209928434"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.List_Append(ItemCount: 1024)",
+            "value": 4739.785882677351,
+            "unit": "ns",
+            "range": "± 23.644936683156512"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.CompressedTimeSeries_Append(ItemCount: 1024)",
+            "value": 10764.602559770856,
+            "unit": "ns",
+            "range": "± 23.085669073186047"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.List_Append(ItemCount: 100000)",
+            "value": 810381.1338724875,
+            "unit": "ns",
+            "range": "± 66052.95246430229"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.CompressedTimeSeries_Append(ItemCount: 100000)",
+            "value": 1639582.1349003233,
+            "unit": "ns",
+            "range": "± 12959.19762503112"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.Dictionary_Build(ItemCount: 1000)",
+            "value": 19588.553534146013,
+            "unit": "ns",
+            "range": "± 376.65954776308547"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.IpPrefixTable_Build(ItemCount: 1000)",
+            "value": 112012.92066692484,
+            "unit": "ns",
+            "range": "± 363.40914707866835"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.Dictionary_Build(ItemCount: 100000)",
+            "value": 3345671.9837740385,
+            "unit": "ns",
+            "range": "± 24839.044119032467"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.IpPrefixTable_Build(ItemCount: 100000)",
+            "value": 24568622.848060343,
+            "unit": "ns",
+            "range": "± 359722.43430205167"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_ClearRefill(ItemCount: 1000)",
+            "value": 5226.21553502764,
+            "unit": "ns",
+            "range": "± 66.73189688692084"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_ClearRefill(ItemCount: 1000)",
+            "value": 2704.4323762257895,
+            "unit": "ns",
+            "range": "± 53.56788908411947"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_ClearRefill(ItemCount: 100000)",
+            "value": 1205935.0894097222,
+            "unit": "ns",
+            "range": "± 3460.538030021448"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_ClearRefill(ItemCount: 100000)",
+            "value": 410953.37203414354,
+            "unit": "ns",
+            "range": "± 1528.1926935320942"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_ClearRefillRefs(ItemCount: 1000)",
+            "value": 6785.252935475317,
+            "unit": "ns",
+            "range": "± 100.75707339994162"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_ClearRefillRefs(ItemCount: 1000)",
+            "value": 4950.700608825684,
+            "unit": "ns",
+            "range": "± 132.21826340769724"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_ClearRefillRefs(ItemCount: 100000)",
+            "value": 1646928.748795573,
+            "unit": "ns",
+            "range": "± 8910.229684851722"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_ClearRefillRefs(ItemCount: 100000)",
+            "value": 715143.8791756466,
+            "unit": "ns",
+            "range": "± 7532.646387898015"
+          },
+          {
+            "name": "BloomFilterBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 3066.8699772275727,
+            "unit": "ns",
+            "range": "± 12.651973870419438"
+          },
+          {
+            "name": "LinkedSetBenchmark.OrderedDictionary_Contains(ItemCount: 1000)",
+            "value": 2587.779360771179,
+            "unit": "ns",
+            "range": "± 5.370112713093779"
+          },
+          {
+            "name": "BloomFilterBenchmark.BloomFilter_Contains(ItemCount: 1000)",
+            "value": 10377.678554241475,
+            "unit": "ns",
+            "range": "± 19.79282192301847"
+          },
+          {
+            "name": "LinkedSetBenchmark.LinkedSet_Contains(ItemCount: 1000)",
+            "value": 1805.4482166426521,
+            "unit": "ns",
+            "range": "± 4.029606797622729"
+          },
+          {
+            "name": "BloomFilterBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1401251.3897235577,
+            "unit": "ns",
+            "range": "± 4831.90937870027"
+          },
+          {
+            "name": "LinkedSetBenchmark.OrderedDictionary_Contains(ItemCount: 100000)",
+            "value": 1293953.439453125,
+            "unit": "ns",
+            "range": "± 2386.954380828196"
+          },
+          {
+            "name": "BloomFilterBenchmark.BloomFilter_Contains(ItemCount: 100000)",
+            "value": 792207.2943638393,
+            "unit": "ns",
+            "range": "± 8067.728123680083"
+          },
+          {
+            "name": "LinkedSetBenchmark.LinkedSet_Contains(ItemCount: 100000)",
+            "value": 734349.002097801,
+            "unit": "ns",
+            "range": "± 2578.6938459568096"
+          },
+          {
+            "name": "BloomFilterBenchmark.HashSet_ContainsMissing(ItemCount: 1000)",
+            "value": 2976.728305392795,
+            "unit": "ns",
+            "range": "± 5.826242859650311"
+          },
+          {
+            "name": "BloomFilterBenchmark.BloomFilter_ContainsMissing(ItemCount: 1000)",
+            "value": 3022.7464971189147,
+            "unit": "ns",
+            "range": "± 6.982697388870367"
+          },
+          {
+            "name": "BloomFilterBenchmark.HashSet_ContainsMissing(ItemCount: 100000)",
+            "value": 1781154.8441685268,
+            "unit": "ns",
+            "range": "± 7706.148773855141"
+          },
+          {
+            "name": "BloomFilterBenchmark.BloomFilter_ContainsMissing(ItemCount: 100000)",
+            "value": 1703578.984095982,
+            "unit": "ns",
+            "range": "± 2591.000839211081"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Enumerate(ItemCount: 1000)",
+            "value": 629.2237719217936,
+            "unit": "ns",
+            "range": "± 0.977882913053662"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Enumerate(ItemCount: 1000)",
+            "value": 811.2004629064489,
+            "unit": "ns",
+            "range": "± 1.5477484144386726"
+          },
+          {
+            "name": "LinkedSetBenchmark.OrderedDictionary_Enumerate(ItemCount: 1000)",
+            "value": 349.3209427197774,
+            "unit": "ns",
+            "range": "± 0.5970397437689285"
+          },
+          {
+            "name": "LinkedSetBenchmark.LinkedSet_Enumerate(ItemCount: 1000)",
+            "value": 1782.0497377183701,
+            "unit": "ns",
+            "range": "± 0.6957992019918406"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_Enumerate(ItemCount: 1000)",
+            "value": 941.9615505291865,
+            "unit": "ns",
+            "range": "± 1.5262968147987914"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_Enumerate(ItemCount: 1000)",
+            "value": 689.6914265705989,
+            "unit": "ns",
+            "range": "± 0.6314660614289437"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.List_Enumerate(ItemCount: 1024)",
+            "value": 699.9151228542986,
+            "unit": "ns",
+            "range": "± 1.5238464200715132"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.CompressedTimeSeries_Enumerate(ItemCount: 1024)",
+            "value": 9315.782803344726,
+            "unit": "ns",
+            "range": "± 15.125458310888344"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.List_Enumerate(ItemCount: 100000)",
+            "value": 68892.2338910784,
+            "unit": "ns",
+            "range": "± 642.0619461078193"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.CompressedTimeSeries_Enumerate(ItemCount: 100000)",
+            "value": 1583366.5260546876,
+            "unit": "ns",
+            "range": "± 2617.455313210422"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Enumerate(ItemCount: 100000)",
+            "value": 62545.73926513672,
+            "unit": "ns",
+            "range": "± 41.83398967096774"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Enumerate(ItemCount: 100000)",
+            "value": 82897.74915020283,
+            "unit": "ns",
+            "range": "± 160.92634946553207"
+          },
+          {
+            "name": "LinkedSetBenchmark.OrderedDictionary_Enumerate(ItemCount: 100000)",
+            "value": 38488.45323339002,
+            "unit": "ns",
+            "range": "± 66.21330913508568"
+          },
+          {
+            "name": "LinkedSetBenchmark.LinkedSet_Enumerate(ItemCount: 100000)",
+            "value": 195362.61322021484,
+            "unit": "ns",
+            "range": "± 589.8400696282526"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_Enumerate(ItemCount: 100000)",
+            "value": 102170.68776939655,
+            "unit": "ns",
+            "range": "± 2134.3338311249695"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_Enumerate(ItemCount: 100000)",
+            "value": 69569.28425966461,
+            "unit": "ns",
+            "range": "± 93.24797578115823"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Enumerate(ItemCount: 1000000)",
+            "value": 671931.5429992676,
+            "unit": "ns",
+            "range": "± 12495.511010225944"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Enumerate(ItemCount: 1000000)",
+            "value": 941921.7234700521,
+            "unit": "ns",
+            "range": "± 13280.459653138205"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_Except(ItemCount: 1000)",
+            "value": 8688.33717714507,
+            "unit": "ns",
+            "range": "± 31.94689104236834"
+          },
+          {
+            "name": "SortedSpanBenchmark.Linq_ExceptLinq(ItemCount: 1000)",
+            "value": 19195.20876510055,
+            "unit": "ns",
+            "range": "± 64.30121091584857"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_Except(ItemCount: 1000)",
+            "value": 2279.96396650117,
+            "unit": "ns",
+            "range": "± 18.83559358590409"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_Except(ItemCount: 100000)",
+            "value": 2375379.0770833334,
+            "unit": "ns",
+            "range": "± 40037.12012250629"
+          },
+          {
+            "name": "SortedSpanBenchmark.Linq_ExceptLinq(ItemCount: 100000)",
+            "value": 3375498.5237268517,
+            "unit": "ns",
+            "range": "± 30527.975602146846"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_Except(ItemCount: 100000)",
+            "value": 1136747.50663389,
+            "unit": "ns",
+            "range": "± 2806.5472563700578"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Index(ItemCount: 1000)",
+            "value": 6773.47459185565,
+            "unit": "ns",
+            "range": "± 7.639194928624089"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Index(ItemCount: 1000)",
+            "value": 9067.51991394043,
+            "unit": "ns",
+            "range": "± 7.894839839149845"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Index(ItemCount: 100000)",
+            "value": 7680.139434814453,
+            "unit": "ns",
+            "range": "± 14.246771241813732"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Index(ItemCount: 100000)",
+            "value": 10334.623513115777,
+            "unit": "ns",
+            "range": "± 32.55528557003292"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_Index(ItemCount: 1000000)",
+            "value": 8973.501982512298,
+            "unit": "ns",
+            "range": "± 52.53479658436706"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_Index(ItemCount: 1000000)",
+            "value": 13300.38175364903,
+            "unit": "ns",
+            "range": "± 31.282125290073274"
+          },
+          {
+            "name": "IntDictionaryBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 16047.578787231445,
+            "unit": "ns",
+            "range": "± 205.68636740766533"
+          },
+          {
+            "name": "IntDictionaryBenchmark.IntDictionary_Insert(ItemCount: 1000)",
+            "value": 9893.012180873326,
+            "unit": "ns",
+            "range": "± 58.16456649756452"
+          },
+          {
+            "name": "IntDictionaryBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 4364968.231670673,
+            "unit": "ns",
+            "range": "± 114500.2744220736"
+          },
+          {
+            "name": "IntDictionaryBenchmark.IntDictionary_Insert(ItemCount: 100000)",
+            "value": 5305769.824739584,
+            "unit": "ns",
+            "range": "± 84438.51571999516"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_Intersect(ItemCount: 1000)",
+            "value": 16355.19896371024,
+            "unit": "ns",
+            "range": "± 57.10967176324601"
+          },
+          {
+            "name": "SortedSpanBenchmark.Linq_IntersectLinq(ItemCount: 1000)",
+            "value": 13680.960474084924,
+            "unit": "ns",
+            "range": "± 32.26380404123743"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_Intersect(ItemCount: 1000)",
+            "value": 2334.14180633,
+            "unit": "ns",
+            "range": "± 77.07570925656762"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_Intersect(ItemCount: 100000)",
+            "value": 4043215.8940104167,
+            "unit": "ns",
+            "range": "± 35757.4308498797"
+          },
+          {
+            "name": "SortedSpanBenchmark.Linq_IntersectLinq(ItemCount: 100000)",
+            "value": 2820882.8252289873,
+            "unit": "ns",
+            "range": "± 33218.85369102657"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_Intersect(ItemCount: 100000)",
+            "value": 1113893.7036830357,
+            "unit": "ns",
+            "range": "± 4396.282606353311"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_IntersectAsymmetric(ItemCount: 1000)",
+            "value": 6954.623427292397,
+            "unit": "ns",
+            "range": "± 21.819198514752628"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_IntersectAsymmetric(ItemCount: 1000)",
+            "value": 105.88385685880979,
+            "unit": "ns",
+            "range": "± 0.6779418494577522"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_IntersectAsymmetric(ItemCount: 100000)",
+            "value": 1857163.3560836227,
+            "unit": "ns",
+            "range": "± 3505.3016745351024"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_IntersectAsymmetric(ItemCount: 100000)",
+            "value": 16705.924861653646,
+            "unit": "ns",
+            "range": "± 164.33941826852453"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_IntersectCount(ItemCount: 1000)",
+            "value": 7927.387972796405,
+            "unit": "ns",
+            "range": "± 23.260150324557365"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_IntersectCount(ItemCount: 1000)",
+            "value": 1897.820986288565,
+            "unit": "ns",
+            "range": "± 8.265234806990932"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_IntersectCount(ItemCount: 100000)",
+            "value": 2352621.6570060486,
+            "unit": "ns",
+            "range": "± 31604.35833903897"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_IntersectCount(ItemCount: 100000)",
+            "value": 1069443.6635910561,
+            "unit": "ns",
+            "range": "± 4706.6134263564345"
+          },
+          {
+            "name": "IntDictionaryBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 2666.6041169847763,
+            "unit": "ns",
+            "range": "± 5.8383561277154445"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 2817.5866267763336,
+            "unit": "ns",
+            "range": "± 5.387015759555828"
+          },
+          {
+            "name": "IntDictionaryBenchmark.IntDictionary_Lookup(ItemCount: 1000)",
+            "value": 1895.190840212504,
+            "unit": "ns",
+            "range": "± 3.6400508717866265"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_Lookup(ItemCount: 1000)",
+            "value": 1402.534138752864,
+            "unit": "ns",
+            "range": "± 1.843706144888453"
+          },
+          {
+            "name": "IntDictionaryBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1337273.6778094952,
+            "unit": "ns",
+            "range": "± 5644.109815606835"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1130952.216796875,
+            "unit": "ns",
+            "range": "± 5201.2211283381275"
+          },
+          {
+            "name": "IntDictionaryBenchmark.IntDictionary_Lookup(ItemCount: 100000)",
+            "value": 732269.6026088169,
+            "unit": "ns",
+            "range": "± 5349.708531411489"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_Lookup(ItemCount: 100000)",
+            "value": 292977.9690813337,
+            "unit": "ns",
+            "range": "± 3015.5914458216066"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.Dictionary_LookupV4(ItemCount: 1000)",
+            "value": 167901.29019278067,
+            "unit": "ns",
+            "range": "± 252.75142097079282"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.IpPrefixTable_LookupV4(ItemCount: 1000)",
+            "value": 10728.445928785535,
+            "unit": "ns",
+            "range": "± 14.984472839726719"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.Dictionary_LookupV4(ItemCount: 100000)",
+            "value": 305372.0845249721,
+            "unit": "ns",
+            "range": "± 815.8431923700513"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.IpPrefixTable_LookupV4(ItemCount: 100000)",
+            "value": 17585.22750200544,
+            "unit": "ns",
+            "range": "± 103.00720287838406"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.Dictionary_LookupV6(ItemCount: 1000)",
+            "value": 289817.83273925784,
+            "unit": "ns",
+            "range": "± 6174.678423762721"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.IpPrefixTable_LookupV6(ItemCount: 1000)",
+            "value": 21218.782933916365,
+            "unit": "ns",
+            "range": "± 48.41835990839549"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.Dictionary_LookupV6(ItemCount: 100000)",
+            "value": 352178.84777411097,
+            "unit": "ns",
+            "range": "± 1278.9417835360473"
+          },
+          {
+            "name": "IpPrefixTableBenchmark.IpPrefixTable_LookupV6(ItemCount: 100000)",
+            "value": 26274.44412536621,
+            "unit": "ns",
+            "range": "± 40.26464594883965"
+          },
+          {
+            "name": "SegmentTreeBenchmark.Array_Mixed(ItemCount: 1000)",
+            "value": 186007.4091884068,
+            "unit": "ns",
+            "range": "± 5234.299232600666"
+          },
+          {
+            "name": "SegmentTreeBenchmark.SegmentTree_Mixed(ItemCount: 1000)",
+            "value": 116714.05202720905,
+            "unit": "ns",
+            "range": "± 3911.2289112046606"
+          },
+          {
+            "name": "SegmentTreeBenchmark.Array_Mixed(ItemCount: 100000)",
+            "value": 22709470.61778846,
+            "unit": "ns",
+            "range": "± 31575.24305654336"
+          },
+          {
+            "name": "SegmentTreeBenchmark.SegmentTree_Mixed(ItemCount: 100000)",
+            "value": 1366537.9733886719,
+            "unit": "ns",
+            "range": "± 13690.928927725083"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_Overlaps(ItemCount: 1000)",
+            "value": 5575.405384487576,
+            "unit": "ns",
+            "range": "± 27.318500147001494"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_Overlaps(ItemCount: 1000)",
+            "value": 7.294657616210835,
+            "unit": "ns",
+            "range": "± 0.021265504098228586"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_Overlaps(ItemCount: 100000)",
+            "value": 1000311.380078125,
+            "unit": "ns",
+            "range": "± 18692.65426975846"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_Overlaps(ItemCount: 100000)",
+            "value": 2.0777774246469622,
+            "unit": "ns",
+            "range": "± 0.0830311620228546"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.List_Range(ItemCount: 1024)",
+            "value": 308.59551932017007,
+            "unit": "ns",
+            "range": "± 21.078101687226173"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.CompressedTimeSeries_Range(ItemCount: 1024)",
+            "value": 24416.51163155692,
+            "unit": "ns",
+            "range": "± 68.41755977026027"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.List_Range(ItemCount: 100000)",
+            "value": 11998.969259643554,
+            "unit": "ns",
+            "range": "± 125.09462476173921"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.CompressedTimeSeries_Range(ItemCount: 100000)",
+            "value": 307012.5783168248,
+            "unit": "ns",
+            "range": "± 1370.6250648620692"
+          },
+          {
+            "name": "SegmentTreeBenchmark.Array_RangeMin(ItemCount: 1000)",
+            "value": 221938.76944335937,
+            "unit": "ns",
+            "range": "± 515.9229721891475"
+          },
+          {
+            "name": "SegmentTreeBenchmark.SegmentTree_RangeMin(ItemCount: 1000)",
+            "value": 45411.80679117839,
+            "unit": "ns",
+            "range": "± 2633.3853214242704"
+          },
+          {
+            "name": "SegmentTreeBenchmark.Array_RangeMin(ItemCount: 100000)",
+            "value": 38326583.2654321,
+            "unit": "ns",
+            "range": "± 5449507.647990938"
+          },
+          {
+            "name": "SegmentTreeBenchmark.SegmentTree_RangeMin(ItemCount: 100000)",
+            "value": 308066.33621651784,
+            "unit": "ns",
+            "range": "± 1158.9453443699329"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.List_RangeScan(ItemCount: 1024)",
+            "value": 7587.779358790471,
+            "unit": "ns",
+            "range": "± 95.50422162855565"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.CompressedTimeSeries_RangeScan(ItemCount: 1024)",
+            "value": 24289.61052856445,
+            "unit": "ns",
+            "range": "± 109.09851824112783"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.List_RangeScan(ItemCount: 100000)",
+            "value": 1031835.2439313616,
+            "unit": "ns",
+            "range": "± 11694.08099646012"
+          },
+          {
+            "name": "CompressedTimeSeriesBenchmark.CompressedTimeSeries_RangeScan(ItemCount: 100000)",
+            "value": 304924.8538411458,
+            "unit": "ns",
+            "range": "± 381.8231029892188"
+          },
+          {
+            "name": "IntDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 9967.397959183674,
+            "unit": "ns",
+            "range": "± 1863.9342661447681"
+          },
+          {
+            "name": "LinkedSetBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 15957.520408163266,
+            "unit": "ns",
+            "range": "± 1426.9821561394328"
+          },
+          {
+            "name": "IntDictionaryBenchmark.IntDictionary_Remove(ItemCount: 1000)",
+            "value": 15985.715425531915,
+            "unit": "ns",
+            "range": "± 2514.3167207668225"
+          },
+          {
+            "name": "LinkedSetBenchmark.LinkedSet_Remove(ItemCount: 1000)",
+            "value": 7277.589673913043,
+            "unit": "ns",
+            "range": "± 917.9241958606066"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 10144.979166666666,
+            "unit": "ns",
+            "range": "± 1216.7355430670434"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_Remove(ItemCount: 1000)",
+            "value": 3157.173333333333,
+            "unit": "ns",
+            "range": "± 238.89824001606638"
+          },
+          {
+            "name": "IntDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1722584.8392857143,
+            "unit": "ns",
+            "range": "± 22882.87464056487"
+          },
+          {
+            "name": "LinkedSetBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 4387803.414285715,
+            "unit": "ns",
+            "range": "± 85198.99908566014"
+          },
+          {
+            "name": "IntDictionaryBenchmark.IntDictionary_Remove(ItemCount: 100000)",
+            "value": 1634547.4516129033,
+            "unit": "ns",
+            "range": "± 36158.79593297571"
+          },
+          {
+            "name": "LinkedSetBenchmark.LinkedSet_Remove(ItemCount: 100000)",
+            "value": 1542195.935897436,
+            "unit": "ns",
+            "range": "± 71879.58889215346"
+          },
+          {
+            "name": "SparseMapBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1800510.829787234,
+            "unit": "ns",
+            "range": "± 107917.61331515502"
+          },
+          {
+            "name": "SparseMapBenchmark.SparseMap_Remove(ItemCount: 100000)",
+            "value": 792305.4700598803,
+            "unit": "ns",
+            "range": "± 56200.340198148726"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_SpanScan(ItemCount: 1000)",
+            "value": 358.822814141001,
+            "unit": "ns",
+            "range": "± 1.4642103839968053"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_SpanScan(ItemCount: 1000)",
+            "value": 358.824881356338,
+            "unit": "ns",
+            "range": "± 0.5245545337982752"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_SpanScan(ItemCount: 100000)",
+            "value": 34171.781963207104,
+            "unit": "ns",
+            "range": "± 36.65697663570397"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_SpanScan(ItemCount: 100000)",
+            "value": 34277.62374141299,
+            "unit": "ns",
+            "range": "± 46.07452709729297"
+          },
+          {
+            "name": "SegmentedListBenchmark.List_SpanScan(ItemCount: 1000000)",
+            "value": 343484.8809640067,
+            "unit": "ns",
+            "range": "± 1234.2437871241877"
+          },
+          {
+            "name": "SegmentedListBenchmark.SegmentedList_SpanScan(ItemCount: 1000000)",
+            "value": 345344.5397696659,
+            "unit": "ns",
+            "range": "± 639.6498423622547"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_Union(ItemCount: 1000)",
+            "value": 14655.513916560581,
+            "unit": "ns",
+            "range": "± 646.3024461838651"
+          },
+          {
+            "name": "SortedSpanBenchmark.Linq_UnionLinq(ItemCount: 1000)",
+            "value": 17658.36799194336,
+            "unit": "ns",
+            "range": "± 30.10631395038946"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_Union(ItemCount: 1000)",
+            "value": 2996.265218805384,
+            "unit": "ns",
+            "range": "± 23.909974622429882"
+          },
+          {
+            "name": "SortedSpanBenchmark.HashSet_Union(ItemCount: 100000)",
+            "value": 3028268.517144097,
+            "unit": "ns",
+            "range": "± 42345.44171769875"
+          },
+          {
+            "name": "SortedSpanBenchmark.Linq_UnionLinq(ItemCount: 100000)",
+            "value": 5154166.952473958,
+            "unit": "ns",
+            "range": "± 185829.32173537387"
+          },
+          {
+            "name": "SortedSpanBenchmark.SortedSpan_Union(ItemCount: 100000)",
+            "value": 1161060.6306910021,
+            "unit": "ns",
+            "range": "± 16002.781921003452"
+          },
+          {
+            "name": "ReservoirSamplerBenchmark.List_Accumulate(ItemCount: 1000)",
+            "value": 1214.0937096631085,
+            "unit": "ns",
+            "range": "± 6.727600104514568"
+          },
+          {
+            "name": "ReservoirSamplerBenchmark.ReservoirSampler_Accumulate(ItemCount: 1000)",
+            "value": 9985.450008392334,
+            "unit": "ns",
+            "range": "± 16.945696558679956"
+          },
+          {
+            "name": "ReservoirSamplerBenchmark.List_Accumulate(ItemCount: 100000)",
+            "value": 326225.3693522135,
+            "unit": "ns",
+            "range": "± 2831.3518279138693"
+          },
+          {
+            "name": "ReservoirSamplerBenchmark.ReservoirSampler_Accumulate(ItemCount: 100000)",
+            "value": 128668.49897822627,
+            "unit": "ns",
+            "range": "± 208.27269681514403"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 8587.179821777343,
+            "unit": "ns",
+            "range": "± 106.80499494355938"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_Add(ItemCount: 1000)",
+            "value": 30426.242819950498,
+            "unit": "ns",
+            "range": "± 253.5321353864419"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 2924045.539969308,
+            "unit": "ns",
+            "range": "± 38168.08479852616"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_Add(ItemCount: 100000)",
+            "value": 9210183.274784483,
+            "unit": "ns",
+            "range": "± 387904.38971611275"
+          },
+          {
+            "name": "RangeFilterBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 8678.32167561849,
+            "unit": "ns",
+            "range": "± 300.96757987498324"
+          },
+          {
+            "name": "RangeFilterBenchmark.RangeFilter_Build(ItemCount: 1000)",
+            "value": 49727.97449645996,
+            "unit": "ns",
+            "range": "± 102.80704633837783"
+          },
+          {
+            "name": "RangeFilterBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 5091317.9434267245,
+            "unit": "ns",
+            "range": "± 29943.41180441736"
+          },
+          {
+            "name": "RangeFilterBenchmark.RangeFilter_Build(ItemCount: 100000)",
+            "value": 10864796.87109375,
+            "unit": "ns",
+            "range": "± 27969.415647898782"
+          },
+          {
+            "name": "MaglevHashBenchmark.Array_Churn(ItemCount: 10)",
+            "value": 8274.830622179756,
+            "unit": "ns",
+            "range": "± 122.3292548593719"
+          },
+          {
+            "name": "MaglevHashBenchmark.MaglevHash_Churn(ItemCount: 10)",
+            "value": 2358314.0053385417,
+            "unit": "ns",
+            "range": "± 66452.21136155393"
+          },
+          {
+            "name": "MaglevHashBenchmark.Array_Churn(ItemCount: 100)",
+            "value": 128810.30949183872,
+            "unit": "ns",
+            "range": "± 2205.0188481971845"
+          },
+          {
+            "name": "MaglevHashBenchmark.MaglevHash_Churn(ItemCount: 100)",
+            "value": 3125804.6616908484,
+            "unit": "ns",
+            "range": "± 123120.23091196289"
+          },
+          {
+            "name": "MaglevHashBenchmark.Array_Churn(ItemCount: 1000)",
+            "value": 2459598.0724909855,
+            "unit": "ns",
+            "range": "± 68582.69892808908"
+          },
+          {
+            "name": "MaglevHashBenchmark.MaglevHash_Churn(ItemCount: 1000)",
+            "value": 5113981.176185345,
+            "unit": "ns",
+            "range": "± 6944.82656989836"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_Collect(ItemCount: 16)",
+            "value": 74.37552135785421,
+            "unit": "ns",
+            "range": "± 0.5840713816214478"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.ValueListBuilder_Collect(ItemCount: 16)",
+            "value": 14.581439292430877,
+            "unit": "ns",
+            "range": "± 0.03453765581337827"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_CollectReused(ItemCount: 16)",
+            "value": 18.72635189418135,
+            "unit": "ns",
+            "range": "± 0.0331620085341925"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_Collect(ItemCount: 1000)",
+            "value": 1538.688111441476,
+            "unit": "ns",
+            "range": "± 26.334374209910333"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.ValueListBuilder_Collect(ItemCount: 1000)",
+            "value": 718.4645822048187,
+            "unit": "ns",
+            "range": "± 2.2551463852719107"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_CollectReused(ItemCount: 1000)",
+            "value": 1030.6794259731587,
+            "unit": "ns",
+            "range": "± 3.127521923996039"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_Collect(ItemCount: 100000)",
+            "value": 356242.6473599138,
+            "unit": "ns",
+            "range": "± 2942.10492160345"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.ValueListBuilder_Collect(ItemCount: 100000)",
+            "value": 72180.55201603816,
+            "unit": "ns",
+            "range": "± 249.66898820301515"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_CollectReused(ItemCount: 100000)",
+            "value": 104563.1750656654,
+            "unit": "ns",
+            "range": "± 295.576840907278"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_Contains(ItemCount: 1000)",
+            "value": 458940.4313069662,
+            "unit": "ns",
+            "range": "± 3809.824995954176"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_Contains(ItemCount: 1000)",
+            "value": 457226.6202618634,
+            "unit": "ns",
+            "range": "± 4614.033435212929"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 3284.2076383520057,
+            "unit": "ns",
+            "range": "± 14.192616582625684"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_Contains(ItemCount: 1000)",
+            "value": 9534.338539406106,
+            "unit": "ns",
+            "range": "± 47.69602344471979"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_Contains(ItemCount: 100000)",
+            "value": 1597998.6416689116,
+            "unit": "ns",
+            "range": "± 4076.959219722504"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_Contains(ItemCount: 100000)",
+            "value": 1058063.5152413505,
+            "unit": "ns",
+            "range": "± 2349.853035411542"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1153528.5484240302,
+            "unit": "ns",
+            "range": "± 5317.820557754585"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_Contains(ItemCount: 100000)",
+            "value": 7272967.515885416,
+            "unit": "ns",
+            "range": "± 12592.72462277411"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.OrderedDictionary_Enumerate(ItemCount: 1000)",
+            "value": 351.1707530571864,
+            "unit": "ns",
+            "range": "± 2.3358245146455228"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.ImmutableDictionary_Enumerate(ItemCount: 1000)",
+            "value": 18622.902290852864,
+            "unit": "ns",
+            "range": "± 43.59148144084605"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_Enumerate(ItemCount: 1000)",
+            "value": 5721.050003814697,
+            "unit": "ns",
+            "range": "± 299.3885606174488"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.LinkedDictionary_Enumerate(ItemCount: 1000)",
+            "value": 968.354981586851,
+            "unit": "ns",
+            "range": "± 0.817767834169486"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.PersistentHashMap_Enumerate(ItemCount: 1000)",
+            "value": 2790.1567307880946,
+            "unit": "ns",
+            "range": "± 34.59641856805863"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_Enumerate(ItemCount: 1000)",
+            "value": 1901.6319345855713,
+            "unit": "ns",
+            "range": "± 2.6050612207285173"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.OrderedDictionary_Enumerate(ItemCount: 100000)",
+            "value": 34942.23582560221,
+            "unit": "ns",
+            "range": "± 230.28288077758216"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.ImmutableDictionary_Enumerate(ItemCount: 100000)",
+            "value": 3228679.4913119613,
+            "unit": "ns",
+            "range": "± 85550.23035735328"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_Enumerate(ItemCount: 100000)",
+            "value": 1695586.255826823,
+            "unit": "ns",
+            "range": "± 14618.884022514629"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.LinkedDictionary_Enumerate(ItemCount: 100000)",
+            "value": 97219.869258486,
+            "unit": "ns",
+            "range": "± 65.38584062062677"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.PersistentHashMap_Enumerate(ItemCount: 100000)",
+            "value": 925053.0464952257,
+            "unit": "ns",
+            "range": "± 12934.256157141688"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_Enumerate(ItemCount: 100000)",
+            "value": 311549.6052788629,
+            "unit": "ns",
+            "range": "± 3079.535346254355"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_Except(ItemCount: 1000)",
+            "value": 4459.85294117647,
+            "unit": "ns",
+            "range": "± 80.05703737655789"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_Except(ItemCount: 1000)",
+            "value": 4869.168421052632,
+            "unit": "ns",
+            "range": "± 936.5975603228876"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_Except(ItemCount: 100000)",
+            "value": 1692708.3392857143,
+            "unit": "ns",
+            "range": "± 21659.944720977634"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_Except(ItemCount: 100000)",
+            "value": 845997,
+            "unit": "ns",
+            "range": "± 24585.043310342746"
+          },
+          {
+            "name": "MaglevHashBenchmark.Array_GetNode(ItemCount: 10)",
+            "value": 111544.43198578933,
+            "unit": "ns",
+            "range": "± 949.5980905084599"
+          },
+          {
+            "name": "MaglevHashBenchmark.MaglevHash_GetNode(ItemCount: 10)",
+            "value": 54896.696399143766,
+            "unit": "ns",
+            "range": "± 206.4223320203298"
+          },
+          {
+            "name": "MaglevHashBenchmark.Array_GetNode(ItemCount: 100)",
+            "value": 234432.82976663523,
+            "unit": "ns",
+            "range": "± 27954.647076971065"
+          },
+          {
+            "name": "MaglevHashBenchmark.MaglevHash_GetNode(ItemCount: 100)",
+            "value": 54831.28932924624,
+            "unit": "ns",
+            "range": "± 623.252951157881"
+          },
+          {
+            "name": "MaglevHashBenchmark.Array_GetNode(ItemCount: 1000)",
+            "value": 392497.82145182294,
+            "unit": "ns",
+            "range": "± 12974.640015179077"
+          },
+          {
+            "name": "MaglevHashBenchmark.MaglevHash_GetNode(ItemCount: 1000)",
+            "value": 58207.99311828613,
+            "unit": "ns",
+            "range": "± 164.60920323266234"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.OrderedDictionary_Insert(ItemCount: 1000)",
+            "value": 4898.184308188303,
+            "unit": "ns",
+            "range": "± 53.21983589903316"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.LinkedDictionary_Insert(ItemCount: 1000)",
+            "value": 4586.886285453007,
+            "unit": "ns",
+            "range": "± 66.57514067629543"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.ImmutableDictionary_Insert(ItemCount: 1000)",
+            "value": 292465.2608293806,
+            "unit": "ns",
+            "range": "± 11663.13350719635"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_Insert(ItemCount: 1000)",
+            "value": 155371.7849202474,
+            "unit": "ns",
+            "range": "± 5714.269584883701"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.PersistentHashMap_Insert(ItemCount: 1000)",
+            "value": 133116.96779869343,
+            "unit": "ns",
+            "range": "± 3671.0554181610632"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_Insert(ItemCount: 1000)",
+            "value": 110188.9223022461,
+            "unit": "ns",
+            "range": "± 1498.1437307861236"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.OrderedDictionary_Insert(ItemCount: 100000)",
+            "value": 1519310.2876519097,
+            "unit": "ns",
+            "range": "± 25690.529641955127"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.LinkedDictionary_Insert(ItemCount: 100000)",
+            "value": 1589225.062448602,
+            "unit": "ns",
+            "range": "± 37287.13854545794"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.ImmutableDictionary_Insert(ItemCount: 100000)",
+            "value": 108783830.82666665,
+            "unit": "ns",
+            "range": "± 1916227.8082334783"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_Insert(ItemCount: 100000)",
+            "value": 69790454.51838236,
+            "unit": "ns",
+            "range": "± 1418297.3125815887"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.PersistentHashMap_Insert(ItemCount: 100000)",
+            "value": 47024899.12316714,
+            "unit": "ns",
+            "range": "± 1464471.3450457149"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_Insert(ItemCount: 100000)",
+            "value": 29085958.78465909,
+            "unit": "ns",
+            "range": "± 853679.4749945096"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_IntersectClustered(ItemCount: 1000)",
+            "value": 8351.839160839161,
+            "unit": "ns",
+            "range": "± 539.1247425532364"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_IntersectClustered(ItemCount: 1000)",
+            "value": 297.8235294117647,
+            "unit": "ns",
+            "range": "± 42.33996919906008"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_IntersectClustered(ItemCount: 100000)",
+            "value": 690003.9393939395,
+            "unit": "ns",
+            "range": "± 14875.171816107273"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_IntersectClustered(ItemCount: 100000)",
+            "value": 460.6923076923077,
+            "unit": "ns",
+            "range": "± 173.15748059166629"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_IntersectDense(ItemCount: 1000)",
+            "value": 7406.798319327731,
+            "unit": "ns",
+            "range": "± 1396.411336246291"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_IntersectDense(ItemCount: 1000)",
+            "value": 6689.60294117647,
+            "unit": "ns",
+            "range": "± 1412.5479516362518"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_IntersectDense(ItemCount: 100000)",
+            "value": 2156395.566666667,
+            "unit": "ns",
+            "range": "± 43839.31436974346"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_IntersectDense(ItemCount: 100000)",
+            "value": 17539.097826086956,
+            "unit": "ns",
+            "range": "± 2218.3998553000242"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_IntersectSparse(ItemCount: 1000)",
+            "value": 11249.813829787234,
+            "unit": "ns",
+            "range": "± 2408.6641919857234"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_IntersectSparse(ItemCount: 1000)",
+            "value": 5646.576388888889,
+            "unit": "ns",
+            "range": "± 1368.913691006351"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_IntersectSparse(ItemCount: 100000)",
+            "value": 3061254.1071428573,
+            "unit": "ns",
+            "range": "± 41771.33834770519"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_IntersectSparse(ItemCount: 100000)",
+            "value": 798989.0833333334,
+            "unit": "ns",
+            "range": "± 20613.059713269548"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.ImmutableDictionary_Lookup(ItemCount: 1000)",
+            "value": 340964.5968786169,
+            "unit": "ns",
+            "range": "± 7840.111617947952"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.PersistentHashMap_Lookup(ItemCount: 1000)",
+            "value": 30611.947373526436,
+            "unit": "ns",
+            "range": "± 38.818479661703606"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.OrderedDictionary_Lookup(ItemCount: 1000)",
+            "value": 3166.8809337615967,
+            "unit": "ns",
+            "range": "± 3.8073513638790675"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.LinkedDictionary_Lookup(ItemCount: 1000)",
+            "value": 2251.352062084057,
+            "unit": "ns",
+            "range": "± 3.614092117388671"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.ImmutableDictionary_Lookup(ItemCount: 100000)",
+            "value": 1526208.8606119792,
+            "unit": "ns",
+            "range": "± 16360.097374944427"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.PersistentHashMap_Lookup(ItemCount: 100000)",
+            "value": 166090.54120744977,
+            "unit": "ns",
+            "range": "± 498.72376009621087"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.OrderedDictionary_Lookup(ItemCount: 100000)",
+            "value": 1160810.100773738,
+            "unit": "ns",
+            "range": "± 5185.8483694246115"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.LinkedDictionary_Lookup(ItemCount: 100000)",
+            "value": 509280.00755126955,
+            "unit": "ns",
+            "range": "± 36950.57206042653"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_LowerBound(ItemCount: 1000)",
+            "value": 671878.6603480747,
+            "unit": "ns",
+            "range": "± 1784.2356856784097"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_LowerBound(ItemCount: 1000)",
+            "value": 477271.8977922712,
+            "unit": "ns",
+            "range": "± 1069.3130217348446"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_LowerBound(ItemCount: 100000)",
+            "value": 2507559.07686942,
+            "unit": "ns",
+            "range": "± 59145.3351558366"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_LowerBound(ItemCount: 100000)",
+            "value": 1069020.7459635416,
+            "unit": "ns",
+            "range": "± 2662.1618890609766"
+          },
+          {
+            "name": "RangeFilterBenchmark.Array_MayContainRange(ItemCount: 1000)",
+            "value": 48551.97265414534,
+            "unit": "ns",
+            "range": "± 435.82245604129685"
+          },
+          {
+            "name": "RangeFilterBenchmark.RangeFilter_MayContainRange(ItemCount: 1000)",
+            "value": 147881.62002879175,
+            "unit": "ns",
+            "range": "± 529.0640187232777"
+          },
+          {
+            "name": "RangeFilterBenchmark.Array_MayContainRange(ItemCount: 100000)",
+            "value": 98241.23165021624,
+            "unit": "ns",
+            "range": "± 1968.099970636643"
+          },
+          {
+            "name": "RangeFilterBenchmark.RangeFilter_MayContainRange(ItemCount: 100000)",
+            "value": 189533.0498046875,
+            "unit": "ns",
+            "range": "± 626.7227074650033"
+          },
+          {
+            "name": "RangeFilterBenchmark.Array_MayContainRangeHit(ItemCount: 1000)",
+            "value": 50381.23206111363,
+            "unit": "ns",
+            "range": "± 1880.6149913011188"
+          },
+          {
+            "name": "RangeFilterBenchmark.RangeFilter_MayContainRangeHit(ItemCount: 1000)",
+            "value": 107096.02583007813,
+            "unit": "ns",
+            "range": "± 209.74140504890528"
+          },
+          {
+            "name": "RangeFilterBenchmark.Array_MayContainRangeHit(ItemCount: 100000)",
+            "value": 97590.43394252232,
+            "unit": "ns",
+            "range": "± 352.6042393522291"
+          },
+          {
+            "name": "RangeFilterBenchmark.RangeFilter_MayContainRangeHit(ItemCount: 100000)",
+            "value": 154794.4508626302,
+            "unit": "ns",
+            "range": "± 674.922693856893"
+          },
+          {
+            "name": "StableSortBenchmark.Linq_NearlySorted(ItemCount: 1000)",
+            "value": 12603.567922657934,
+            "unit": "ns",
+            "range": "± 107.03171915114515"
+          },
+          {
+            "name": "StableSortBenchmark.Array_TaggedNearlySorted(ItemCount: 1000)",
+            "value": 26095.65576716832,
+            "unit": "ns",
+            "range": "± 247.43393951183455"
+          },
+          {
+            "name": "StableSortBenchmark.StableSort_NearlySorted(ItemCount: 1000)",
+            "value": 5171.440624660916,
+            "unit": "ns",
+            "range": "± 24.650344132490723"
+          },
+          {
+            "name": "StableSortBenchmark.Linq_NearlySorted(ItemCount: 100000)",
+            "value": 2450704.043108259,
+            "unit": "ns",
+            "range": "± 25329.680583607704"
+          },
+          {
+            "name": "StableSortBenchmark.Array_TaggedNearlySorted(ItemCount: 100000)",
+            "value": 4755590.787388393,
+            "unit": "ns",
+            "range": "± 14079.556940434242"
+          },
+          {
+            "name": "StableSortBenchmark.StableSort_NearlySorted(ItemCount: 100000)",
+            "value": 1211976.0662667411,
+            "unit": "ns",
+            "range": "± 5037.065756706188"
+          },
+          {
+            "name": "StableSortBenchmark.Linq_Random(ItemCount: 1000)",
+            "value": 60286.4185546875,
+            "unit": "ns",
+            "range": "± 658.1806138113056"
+          },
+          {
+            "name": "StableSortBenchmark.Array_TaggedRandom(ItemCount: 1000)",
+            "value": 87771.64673303674,
+            "unit": "ns",
+            "range": "± 377.6221496138404"
+          },
+          {
+            "name": "StableSortBenchmark.Array_UnstableRandom(ItemCount: 1000)",
+            "value": 50096.696270751956,
+            "unit": "ns",
+            "range": "± 787.4248540980805"
+          },
+          {
+            "name": "StableSortBenchmark.StableSort_Random(ItemCount: 1000)",
+            "value": 40299.90195859712,
+            "unit": "ns",
+            "range": "± 197.71172233179647"
+          },
+          {
+            "name": "StableSortBenchmark.Linq_Random(ItemCount: 100000)",
+            "value": 9984785.653356481,
+            "unit": "ns",
+            "range": "± 74442.39123825383"
+          },
+          {
+            "name": "StableSortBenchmark.Array_TaggedRandom(ItemCount: 100000)",
+            "value": 14226440.654017856,
+            "unit": "ns",
+            "range": "± 209133.41760166158"
+          },
+          {
+            "name": "StableSortBenchmark.Array_UnstableRandom(ItemCount: 100000)",
+            "value": 8898049.593229167,
+            "unit": "ns",
+            "range": "± 121628.98029617897"
+          },
+          {
+            "name": "StableSortBenchmark.StableSort_Random(ItemCount: 100000)",
+            "value": 6552019.326302083,
+            "unit": "ns",
+            "range": "± 25830.35069080758"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 13914.878048780487,
+            "unit": "ns",
+            "range": "± 526.3459264846742"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.LinkedDictionary_Remove(ItemCount: 1000)",
+            "value": 6977.964912280701,
+            "unit": "ns",
+            "range": "± 1153.3381050070068"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_Remove(ItemCount: 1000)",
+            "value": 71257.98825073242,
+            "unit": "ns",
+            "range": "± 1372.7189613060066"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_Remove(ItemCount: 1000)",
+            "value": 56960.98391011556,
+            "unit": "ns",
+            "range": "± 821.5614612000388"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 3220705.5897435895,
+            "unit": "ns",
+            "range": "± 74570.65654437299"
+          },
+          {
+            "name": "LinkedDictionaryBenchmark.LinkedDictionary_Remove(ItemCount: 100000)",
+            "value": 1382220.7333333334,
+            "unit": "ns",
+            "range": "± 18383.145599524945"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.ImmutableSortedSet_Remove(ItemCount: 100000)",
+            "value": 5476468.759265988,
+            "unit": "ns",
+            "range": "± 136697.13966849752"
+          },
+          {
+            "name": "PersistentSortedSetBenchmark.PersistentSortedSet_Remove(ItemCount: 100000)",
+            "value": 3180114.574986049,
+            "unit": "ns",
+            "range": "± 55466.304187116686"
+          },
+          {
+            "name": "ReservoirSamplerBenchmark.List_Sample(ItemCount: 1000)",
+            "value": 1835.3135564804077,
+            "unit": "ns",
+            "range": "± 12.108420168779269"
+          },
+          {
+            "name": "ReservoirSamplerBenchmark.ReservoirSampler_Sample(ItemCount: 1000)",
+            "value": 10052.756155831474,
+            "unit": "ns",
+            "range": "± 23.422706922125958"
+          },
+          {
+            "name": "ReservoirSamplerBenchmark.List_Sample(ItemCount: 100000)",
+            "value": 227100.76547767376,
+            "unit": "ns",
+            "range": "± 1274.680296874212"
+          },
+          {
+            "name": "ReservoirSamplerBenchmark.ReservoirSampler_Sample(ItemCount: 100000)",
+            "value": 127303.49801974827,
+            "unit": "ns",
+            "range": "± 182.2961605755077"
+          },
+          {
+            "name": "StableSortBenchmark.Linq_SortedRuns(ItemCount: 1000)",
+            "value": 50230.666954888235,
+            "unit": "ns",
+            "range": "± 176.59978688764738"
+          },
+          {
+            "name": "StableSortBenchmark.Array_TaggedSortedRuns(ItemCount: 1000)",
+            "value": 75637.29761962891,
+            "unit": "ns",
+            "range": "± 334.5690659996365"
+          },
+          {
+            "name": "StableSortBenchmark.StableSort_SortedRuns(ItemCount: 1000)",
+            "value": 15636.138760375976,
+            "unit": "ns",
+            "range": "± 175.163424109213"
+          },
+          {
+            "name": "StableSortBenchmark.Linq_SortedRuns(ItemCount: 100000)",
+            "value": 6322391.165264423,
+            "unit": "ns",
+            "range": "± 39495.800423301145"
+          },
+          {
+            "name": "StableSortBenchmark.Array_TaggedSortedRuns(ItemCount: 100000)",
+            "value": 10801053.959375,
+            "unit": "ns",
+            "range": "± 59678.15988661778"
+          },
+          {
+            "name": "StableSortBenchmark.StableSort_SortedRuns(ItemCount: 100000)",
+            "value": 1406592.9876627603,
+            "unit": "ns",
+            "range": "± 1684.4616512130558"
+          },
+          {
+            "name": "StableSortBenchmark.Linq_Strings(ItemCount: 1000)",
+            "value": 141442.6739894322,
+            "unit": "ns",
+            "range": "± 471.77041140732575"
+          },
+          {
+            "name": "StableSortBenchmark.Array_TaggedStrings(ItemCount: 1000)",
+            "value": 139183.1667742048,
+            "unit": "ns",
+            "range": "± 538.7890389643909"
+          },
+          {
+            "name": "StableSortBenchmark.Array_UnstableStrings(ItemCount: 1000)",
+            "value": 114012.02654012044,
+            "unit": "ns",
+            "range": "± 692.8015763521273"
+          },
+          {
+            "name": "StableSortBenchmark.StableSort_Strings(ItemCount: 1000)",
+            "value": 127644.30067952473,
+            "unit": "ns",
+            "range": "± 848.7174660019059"
+          },
+          {
+            "name": "StableSortBenchmark.Linq_Strings(ItemCount: 100000)",
+            "value": 32355190.88362069,
+            "unit": "ns",
+            "range": "± 214268.94021807716"
+          },
+          {
+            "name": "StableSortBenchmark.Array_TaggedStrings(ItemCount: 100000)",
+            "value": 28940171.872916665,
+            "unit": "ns",
+            "range": "± 649090.1238983334"
+          },
+          {
+            "name": "StableSortBenchmark.Array_UnstableStrings(ItemCount: 100000)",
+            "value": 24578814.839439657,
+            "unit": "ns",
+            "range": "± 326497.08964974934"
+          },
+          {
+            "name": "StableSortBenchmark.StableSort_Strings(ItemCount: 100000)",
+            "value": 26643479.910714287,
+            "unit": "ns",
+            "range": "± 283986.392779021"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_ToArray(ItemCount: 16)",
+            "value": 58.94220118863242,
+            "unit": "ns",
+            "range": "± 0.7925607582926011"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.ValueListBuilder_ToArray(ItemCount: 16)",
+            "value": 20.696951989616668,
+            "unit": "ns",
+            "range": "± 0.16873850790646505"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_ToArray(ItemCount: 1000)",
+            "value": 1461.6175256729125,
+            "unit": "ns",
+            "range": "± 13.280423538023877"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.ValueListBuilder_ToArray(ItemCount: 1000)",
+            "value": 873.9476398785908,
+            "unit": "ns",
+            "range": "± 14.496001044186128"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.List_ToArray(ItemCount: 100000)",
+            "value": 249698.53126627606,
+            "unit": "ns",
+            "range": "± 4069.7232762512117"
+          },
+          {
+            "name": "ValueListBuilderBenchmark.ValueListBuilder_ToArray(ItemCount: 100000)",
+            "value": 154753.01668294272,
+            "unit": "ns",
+            "range": "± 2550.6452517255643"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_Union(ItemCount: 1000)",
+            "value": 14652.307086614173,
+            "unit": "ns",
+            "range": "± 1997.9515025487185"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_Union(ItemCount: 1000)",
+            "value": 9356.242346938776,
+            "unit": "ns",
+            "range": "± 1876.6969206540548"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.HashSet_Union(ItemCount: 100000)",
+            "value": 2456369.8,
+            "unit": "ns",
+            "range": "± 80416.96245470466"
+          },
+          {
+            "name": "CompressedIntSetBenchmark.CompressedIntSet_Union(ItemCount: 100000)",
+            "value": 1047181.448275862,
+            "unit": "ns",
+            "range": "± 40356.54840502186"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.ImmutableDictionary_Update(ItemCount: 1000)",
+            "value": 3339404.8666666667,
+            "unit": "ns",
+            "range": "± 74061.00429151373"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.PersistentHashMap_Update(ItemCount: 1000)",
+            "value": 966963.7513607838,
+            "unit": "ns",
+            "range": "± 52079.968858765445"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.ImmutableDictionary_Update(ItemCount: 100000)",
+            "value": 9356127.943037976,
+            "unit": "ns",
+            "range": "± 431643.99420619436"
+          },
+          {
+            "name": "PersistentHashMapBenchmark.PersistentHashMap_Update(ItemCount: 100000)",
+            "value": 3502218.718377976,
+            "unit": "ns",
+            "range": "± 180485.85101437714"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.Array_Access(ItemCount: 1024)",
+            "value": 534.6212782224019,
+            "unit": "ns",
+            "range": "± 0.5099887775122416"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.BitPackedArray_Access(ItemCount: 1024)",
+            "value": 1255.9491165796915,
+            "unit": "ns",
+            "range": "± 2.5060965870224585"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.Array_Access(ItemCount: 1000000)",
+            "value": 1002.5837889353435,
+            "unit": "ns",
+            "range": "± 1.246070050084973"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.BitPackedArray_Access(ItemCount: 1000000)",
+            "value": 1870.4336245501484,
+            "unit": "ns",
+            "range": "± 5.483193326579332"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 10600.959048461915,
+            "unit": "ns",
+            "range": "± 911.5305236246959"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 9588.41041117701,
+            "unit": "ns",
+            "range": "± 651.0122229705969"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_Add(ItemCount: 1000)",
+            "value": 38854.56051070602,
+            "unit": "ns",
+            "range": "± 207.1498849678665"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.RobinHoodSet_Add(ItemCount: 1000)",
+            "value": 10759.022702026366,
+            "unit": "ns",
+            "range": "± 376.4097796547865"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 2427749.8368130387,
+            "unit": "ns",
+            "range": "± 19932.226887672172"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 2087265.7409078663,
+            "unit": "ns",
+            "range": "± 23545.7782852358"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_Add(ItemCount: 100000)",
+            "value": 9676499.396701388,
+            "unit": "ns",
+            "range": "± 35493.37391728358"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.RobinHoodSet_Add(ItemCount: 100000)",
+            "value": 4622161.593211207,
+            "unit": "ns",
+            "range": "± 49434.30475565254"
+          },
+          {
+            "name": "WeightedReservoirSamplerBenchmark.PriorityQueue_AddSpan(ItemCount: 1000)",
+            "value": 9735.358776750236,
+            "unit": "ns",
+            "range": "± 54.650273752765045"
+          },
+          {
+            "name": "WeightedReservoirSamplerBenchmark.WeightedReservoirSampler_AddSpan(ItemCount: 1000)",
+            "value": 16577.858971957503,
+            "unit": "ns",
+            "range": "± 69.55256357551583"
+          },
+          {
+            "name": "WeightedReservoirSamplerBenchmark.PriorityQueue_AddSpan(ItemCount: 100000)",
+            "value": 1094891.4232132523,
+            "unit": "ns",
+            "range": "± 3302.7786884479565"
+          },
+          {
+            "name": "WeightedReservoirSamplerBenchmark.WeightedReservoirSampler_AddSpan(ItemCount: 100000)",
+            "value": 325373.93771046604,
+            "unit": "ns",
+            "range": "± 869.7612559773279"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_ArgSort(ItemCount: 100)",
+            "value": 520.879082775116,
+            "unit": "ns",
+            "range": "± 3.3434448280562137"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_ArgSort(ItemCount: 100)",
+            "value": 1383.8483153751918,
+            "unit": "ns",
+            "range": "± 30.455584616986737"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_ArgSort(ItemCount: 1000)",
+            "value": 7846.041978563581,
+            "unit": "ns",
+            "range": "± 27.513529630499953"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_ArgSort(ItemCount: 1000)",
+            "value": 7228.429087145575,
+            "unit": "ns",
+            "range": "± 765.1158311516064"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_ArgSort(ItemCount: 100000)",
+            "value": 5611417.186487269,
+            "unit": "ns",
+            "range": "± 17052.451132148428"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_ArgSort(ItemCount: 100000)",
+            "value": 743405.650423177,
+            "unit": "ns",
+            "range": "± 11879.597258004498"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_ArgSort(ItemCount: 1000000)",
+            "value": 67572961.50431034,
+            "unit": "ns",
+            "range": "± 125270.02044395315"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_ArgSort(ItemCount: 1000000)",
+            "value": 8925454.361979166,
+            "unit": "ns",
+            "range": "± 111423.33436883955"
+          },
+          {
+            "name": "HammingIndexBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 402.57682543089896,
+            "unit": "ns",
+            "range": "± 7.275806187963498"
+          },
+          {
+            "name": "HammingIndexBenchmark.HammingIndex_Build(ItemCount: 1000)",
+            "value": 44526.60705696268,
+            "unit": "ns",
+            "range": "± 1330.3943136904438"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.Array_Build(ItemCount: 1024)",
+            "value": 666.1526858836045,
+            "unit": "ns",
+            "range": "± 27.153641493411193"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.BitPackedArray_Build(ItemCount: 1024)",
+            "value": 665.2126660055044,
+            "unit": "ns",
+            "range": "± 19.69400215903992"
+          },
+          {
+            "name": "HammingIndexBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 172432.32336239886,
+            "unit": "ns",
+            "range": "± 16493.64066317603"
+          },
+          {
+            "name": "HammingIndexBenchmark.HammingIndex_Build(ItemCount: 100000)",
+            "value": 22560900.019847974,
+            "unit": "ns",
+            "range": "± 510612.5400075528"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.Array_Build(ItemCount: 1000000)",
+            "value": 1199458.7924262153,
+            "unit": "ns",
+            "range": "± 34992.33562846474"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.BitPackedArray_Build(ItemCount: 1000000)",
+            "value": 1196985.271516927,
+            "unit": "ns",
+            "range": "± 95992.58837777306"
+          },
+          {
+            "name": "AnchorHashBenchmark.Array_Churn(ItemCount: 10)",
+            "value": 11576.693120683942,
+            "unit": "ns",
+            "range": "± 39.58370232624021"
+          },
+          {
+            "name": "AnchorHashBenchmark.AnchorHash_Churn(ItemCount: 10)",
+            "value": 4134.17259999868,
+            "unit": "ns",
+            "range": "± 94.94613756095295"
+          },
+          {
+            "name": "AnchorHashBenchmark.Array_Churn(ItemCount: 100)",
+            "value": 113761.20334734235,
+            "unit": "ns",
+            "range": "± 757.6241808247064"
+          },
+          {
+            "name": "AnchorHashBenchmark.AnchorHash_Churn(ItemCount: 100)",
+            "value": 9150.225196838379,
+            "unit": "ns",
+            "range": "± 40.7236200904488"
+          },
+          {
+            "name": "AnchorHashBenchmark.Array_Churn(ItemCount: 1000)",
+            "value": 1882761.8497522867,
+            "unit": "ns",
+            "range": "± 51257.889482784245"
+          },
+          {
+            "name": "AnchorHashBenchmark.AnchorHash_Churn(ItemCount: 1000)",
+            "value": 86022.1567699291,
+            "unit": "ns",
+            "range": "± 245.9734336170499"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 2634.56102343968,
+            "unit": "ns",
+            "range": "± 6.546812066090696"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 2453.784326171875,
+            "unit": "ns",
+            "range": "± 8.498165997356924"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_Contains(ItemCount: 1000)",
+            "value": 9211.623125273605,
+            "unit": "ns",
+            "range": "± 559.9872453436998"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.RobinHoodSet_Contains(ItemCount: 1000)",
+            "value": 1675.0476779301962,
+            "unit": "ns",
+            "range": "± 4.779415901784847"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1207121.422817888,
+            "unit": "ns",
+            "range": "± 8411.590871286808"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1106834.176724138,
+            "unit": "ns",
+            "range": "± 8256.836203171268"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_Contains(ItemCount: 100000)",
+            "value": 7675464.605738146,
+            "unit": "ns",
+            "range": "± 35477.486462207984"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.RobinHoodSet_Contains(ItemCount: 100000)",
+            "value": 635547.9001139323,
+            "unit": "ns",
+            "range": "± 13039.702674431906"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.HashSet_ContainsMissing(ItemCount: 1000)",
+            "value": 2215.165289254024,
+            "unit": "ns",
+            "range": "± 7.063527730619069"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.RobinHoodSet_ContainsMissing(ItemCount: 1000)",
+            "value": 1634.454832145146,
+            "unit": "ns",
+            "range": "± 3.3133560698951974"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.HashSet_ContainsMissing(ItemCount: 100000)",
+            "value": 1419213.356673177,
+            "unit": "ns",
+            "range": "± 20345.51344523938"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.RobinHoodSet_ContainsMissing(ItemCount: 100000)",
+            "value": 1046746.7134967672,
+            "unit": "ns",
+            "range": "± 4958.584533447462"
+          },
+          {
+            "name": "HammingIndexBenchmark.Array_CountWithin(ItemCount: 1000)",
+            "value": 29251.49173538773,
+            "unit": "ns",
+            "range": "± 97.34177183327861"
+          },
+          {
+            "name": "HammingIndexBenchmark.HammingIndex_CountWithin(ItemCount: 1000)",
+            "value": 7108.056381479899,
+            "unit": "ns",
+            "range": "± 9.068680287511748"
+          },
+          {
+            "name": "HammingIndexBenchmark.Array_CountWithin(ItemCount: 100000)",
+            "value": 2851260.597200521,
+            "unit": "ns",
+            "range": "± 7654.299560936229"
+          },
+          {
+            "name": "HammingIndexBenchmark.HammingIndex_CountWithin(ItemCount: 100000)",
+            "value": 13138.728767903645,
+            "unit": "ns",
+            "range": "± 365.378306648425"
+          },
+          {
+            "name": "HammingIndexBenchmark.Array_CountWithinWide(ItemCount: 1000)",
+            "value": 29268.40085957845,
+            "unit": "ns",
+            "range": "± 50.8445776707921"
+          },
+          {
+            "name": "HammingIndexBenchmark.HammingIndex_CountWithinWide(ItemCount: 1000)",
+            "value": 18254.781419881187,
+            "unit": "ns",
+            "range": "± 15.591613653143288"
+          },
+          {
+            "name": "HammingIndexBenchmark.Array_CountWithinWide(ItemCount: 100000)",
+            "value": 2848816.8679036456,
+            "unit": "ns",
+            "range": "± 6572.659636239764"
+          },
+          {
+            "name": "HammingIndexBenchmark.HammingIndex_CountWithinWide(ItemCount: 100000)",
+            "value": 201900.66555175782,
+            "unit": "ns",
+            "range": "± 1623.21709060963"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.Array_Enumerate(ItemCount: 1024)",
+            "value": 278.59673727353413,
+            "unit": "ns",
+            "range": "± 0.46571328186984384"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.BitPackedArray_Enumerate(ItemCount: 1024)",
+            "value": 1144.5392215991842,
+            "unit": "ns",
+            "range": "± 1.2721845725490968"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.Array_Enumerate(ItemCount: 1000000)",
+            "value": 280216.85280761716,
+            "unit": "ns",
+            "range": "± 2364.7050914548927"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.BitPackedArray_Enumerate(ItemCount: 1000000)",
+            "value": 1122376.3096064816,
+            "unit": "ns",
+            "range": "± 936.103776256675"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_Except(ItemCount: 1000)",
+            "value": 8984.561170212766,
+            "unit": "ns",
+            "range": "± 1114.8331031335913"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_Except(ItemCount: 1000)",
+            "value": 11216.108108108108,
+            "unit": "ns",
+            "range": "± 1576.5362257894137"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_Except(ItemCount: 100000)",
+            "value": 1825317.7758620689,
+            "unit": "ns",
+            "range": "± 24841.478476958295"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_Except(ItemCount: 100000)",
+            "value": 927581.7413793104,
+            "unit": "ns",
+            "range": "± 10729.420280089602"
+          },
+          {
+            "name": "AnchorHashBenchmark.Array_GetNode(ItemCount: 10)",
+            "value": 256416.01814217403,
+            "unit": "ns",
+            "range": "± 3383.9790382940937"
+          },
+          {
+            "name": "AnchorHashBenchmark.AnchorHash_GetNode(ItemCount: 10)",
+            "value": 193003.72411295574,
+            "unit": "ns",
+            "range": "± 1453.0290599215086"
+          },
+          {
+            "name": "AnchorHashBenchmark.Array_GetNode(ItemCount: 100)",
+            "value": 359137.1299164871,
+            "unit": "ns",
+            "range": "± 5546.370958815584"
+          },
+          {
+            "name": "AnchorHashBenchmark.AnchorHash_GetNode(ItemCount: 100)",
+            "value": 139320.57061767578,
+            "unit": "ns",
+            "range": "± 1704.74799743604"
+          },
+          {
+            "name": "AnchorHashBenchmark.Array_GetNode(ItemCount: 1000)",
+            "value": 464993.6707537616,
+            "unit": "ns",
+            "range": "± 2011.018854019013"
+          },
+          {
+            "name": "AnchorHashBenchmark.AnchorHash_GetNode(ItemCount: 1000)",
+            "value": 121582.03787547145,
+            "unit": "ns",
+            "range": "± 1235.8997393966263"
+          },
+          {
+            "name": "LongDictionaryBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 12226.840727567673,
+            "unit": "ns",
+            "range": "± 840.1242881242971"
+          },
+          {
+            "name": "LongDictionaryBenchmark.LongDictionary_Insert(ItemCount: 1000)",
+            "value": 8274.807405548096,
+            "unit": "ns",
+            "range": "± 534.4497626110347"
+          },
+          {
+            "name": "LongDictionaryBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 4028270.763482863,
+            "unit": "ns",
+            "range": "± 59386.14000291031"
+          },
+          {
+            "name": "LongDictionaryBenchmark.LongDictionary_Insert(ItemCount: 100000)",
+            "value": 5050970.772135417,
+            "unit": "ns",
+            "range": "± 30395.71209969448"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_IntersectClustered(ItemCount: 1000)",
+            "value": 8829.878571428571,
+            "unit": "ns",
+            "range": "± 510.932867626429"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_IntersectClustered(ItemCount: 1000)",
+            "value": 202.15897435897435,
+            "unit": "ns",
+            "range": "± 89.68636852930085"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_IntersectClustered(ItemCount: 100000)",
+            "value": 587904.7708333334,
+            "unit": "ns",
+            "range": "± 16049.23075771703"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_IntersectClustered(ItemCount: 100000)",
+            "value": 799.329081632653,
+            "unit": "ns",
+            "range": "± 110.236331770561"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_IntersectDense(ItemCount: 1000)",
+            "value": 11870.32901554404,
+            "unit": "ns",
+            "range": "± 1376.456666585275"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_IntersectDense(ItemCount: 1000)",
+            "value": 10190.949367088608,
+            "unit": "ns",
+            "range": "± 796.6799802889391"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_IntersectDense(ItemCount: 100000)",
+            "value": 2280391.45,
+            "unit": "ns",
+            "range": "± 44209.49420487484"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_IntersectDense(ItemCount: 100000)",
+            "value": 20950.733160621763,
+            "unit": "ns",
+            "range": "± 1496.3295396356755"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_IntersectSparse(ItemCount: 1000)",
+            "value": 15643.64973262032,
+            "unit": "ns",
+            "range": "± 1952.0280986424634"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_IntersectSparse(ItemCount: 1000)",
+            "value": 11054.17730496454,
+            "unit": "ns",
+            "range": "± 1740.251089369774"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_IntersectSparse(ItemCount: 100000)",
+            "value": 3339729.875,
+            "unit": "ns",
+            "range": "± 17707.864499741456"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_IntersectSparse(ItemCount: 100000)",
+            "value": 953223.7931034482,
+            "unit": "ns",
+            "range": "± 22046.620336037435"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_Keys(ItemCount: 100)",
+            "value": 438.393152696115,
+            "unit": "ns",
+            "range": "± 1.452016586115965"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_Keys(ItemCount: 100)",
+            "value": 1117.8016965866088,
+            "unit": "ns",
+            "range": "± 2.1925080997171325"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_Keys(ItemCount: 1000)",
+            "value": 6851.2566612506735,
+            "unit": "ns",
+            "range": "± 34.63442827728711"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_Keys(ItemCount: 1000)",
+            "value": 5156.353428141276,
+            "unit": "ns",
+            "range": "± 366.1693445080746"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_Keys(ItemCount: 100000)",
+            "value": 5263510.161067708,
+            "unit": "ns",
+            "range": "± 29749.802192573658"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_Keys(ItemCount: 100000)",
+            "value": 509905.5849958147,
+            "unit": "ns",
+            "range": "± 7533.786434693069"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_Keys(ItemCount: 1000000)",
+            "value": 65107254.12916667,
+            "unit": "ns",
+            "range": "± 274406.2134550131"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_Keys(ItemCount: 1000000)",
+            "value": 5526161.7875,
+            "unit": "ns",
+            "range": "± 46357.40973652153"
+          },
+          {
+            "name": "LongDictionaryBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 2343.665950902303,
+            "unit": "ns",
+            "range": "± 18.517164022806586"
+          },
+          {
+            "name": "LongDictionaryBenchmark.LongDictionary_Lookup(ItemCount: 1000)",
+            "value": 1520.3570100784302,
+            "unit": "ns",
+            "range": "± 5.674325205783622"
+          },
+          {
+            "name": "LongDictionaryBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1268383.5602539063,
+            "unit": "ns",
+            "range": "± 4368.555367333232"
+          },
+          {
+            "name": "LongDictionaryBenchmark.LongDictionary_Lookup(ItemCount: 100000)",
+            "value": 687550.9816080729,
+            "unit": "ns",
+            "range": "± 10336.350242374543"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Mixed(ItemCount: 100)",
+            "value": 78385.21551513672,
+            "unit": "ns",
+            "range": "± 424.8214420566214"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossMixed(ItemCount: 100)",
+            "value": 48090.502177647184,
+            "unit": "ns",
+            "range": "± 44.80463592372434"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Mixed(ItemCount: 100)",
+            "value": 55442.44538574219,
+            "unit": "ns",
+            "range": "± 152.44555277636354"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Mixed(ItemCount: 10000)",
+            "value": 2188765.184065194,
+            "unit": "ns",
+            "range": "± 2955.7995886730578"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossMixed(ItemCount: 10000)",
+            "value": 2623374.1548828124,
+            "unit": "ns",
+            "range": "± 4458.468315410612"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Mixed(ItemCount: 10000)",
+            "value": 105480.88731282552,
+            "unit": "ns",
+            "range": "± 95.46099705433598"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Mixed(ItemCount: 1000000)",
+            "value": 223493360.8888889,
+            "unit": "ns",
+            "range": "± 2388260.817402434"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossMixed(ItemCount: 1000000)",
+            "value": 275800199.45,
+            "unit": "ns",
+            "range": "± 3753205.5304028247"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Mixed(ItemCount: 1000000)",
+            "value": 220292.4382080078,
+            "unit": "ns",
+            "range": "± 3035.414019845579"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_Pairs(ItemCount: 100)",
+            "value": 447.96991724967955,
+            "unit": "ns",
+            "range": "± 1.3823910245235471"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_Pairs(ItemCount: 100)",
+            "value": 1929.4930613835652,
+            "unit": "ns",
+            "range": "± 675.3059434138056"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_Pairs(ItemCount: 1000)",
+            "value": 7626.887645993914,
+            "unit": "ns",
+            "range": "± 90.70180720674227"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_Pairs(ItemCount: 1000)",
+            "value": 6480.358242166453,
+            "unit": "ns",
+            "range": "± 258.4658233579867"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_Pairs(ItemCount: 100000)",
+            "value": 5618999.911328125,
+            "unit": "ns",
+            "range": "± 15901.674331539578"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_Pairs(ItemCount: 100000)",
+            "value": 741839.1577636718,
+            "unit": "ns",
+            "range": "± 6448.901763098222"
+          },
+          {
+            "name": "RadixSortBenchmark.Array_Pairs(ItemCount: 1000000)",
+            "value": 68962855.15416667,
+            "unit": "ns",
+            "range": "± 206263.96359908383"
+          },
+          {
+            "name": "RadixSortBenchmark.RadixSort_Pairs(ItemCount: 1000000)",
+            "value": 8651396.062769396,
+            "unit": "ns",
+            "range": "± 53028.0913109297"
+          },
+          {
+            "name": "LongDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 8201.610824742267,
+            "unit": "ns",
+            "range": "± 985.6644950091263"
+          },
+          {
+            "name": "LongDictionaryBenchmark.LongDictionary_Remove(ItemCount: 1000)",
+            "value": 7927.1864864864865,
+            "unit": "ns",
+            "range": "± 1141.7431224653067"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 8567.05641025641,
+            "unit": "ns",
+            "range": "± 1031.940955664004"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.RobinHoodSet_Remove(ItemCount: 1000)",
+            "value": 10065.562176165804,
+            "unit": "ns",
+            "range": "± 954.4590288643386"
+          },
+          {
+            "name": "LongDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1510991.5666666667,
+            "unit": "ns",
+            "range": "± 16167.739205363365"
+          },
+          {
+            "name": "LongDictionaryBenchmark.LongDictionary_Remove(ItemCount: 100000)",
+            "value": 1563434.7833333334,
+            "unit": "ns",
+            "range": "± 28149.900221751064"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 1287108.948275862,
+            "unit": "ns",
+            "range": "± 17229.244580874296"
+          },
+          {
+            "name": "RobinHoodSetBenchmark.RobinHoodSet_Remove(ItemCount: 100000)",
+            "value": 1237663.25,
+            "unit": "ns",
+            "range": "± 34248.88717667226"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Sample(ItemCount: 100)",
+            "value": 39177.09429510708,
+            "unit": "ns",
+            "range": "± 141.46023740600003"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossSample(ItemCount: 100)",
+            "value": 44290.2741951778,
+            "unit": "ns",
+            "range": "± 20.719711580784818"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Sample(ItemCount: 100)",
+            "value": 34299.07376835264,
+            "unit": "ns",
+            "range": "± 1305.5794258126316"
+          },
+          {
+            "name": "WeightedReservoirSamplerBenchmark.PriorityQueue_Sample(ItemCount: 1000)",
+            "value": 9685.981882222493,
+            "unit": "ns",
+            "range": "± 24.120070667884377"
+          },
+          {
+            "name": "WeightedReservoirSamplerBenchmark.WeightedReservoirSampler_Sample(ItemCount: 1000)",
+            "value": 16368.355418904623,
+            "unit": "ns",
+            "range": "± 34.456889535483526"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Sample(ItemCount: 10000)",
+            "value": 87421.79095023019,
+            "unit": "ns",
+            "range": "± 53.5076545740219"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossSample(ItemCount: 10000)",
+            "value": 2637242.5090494794,
+            "unit": "ns",
+            "range": "± 2880.4341879434296"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Sample(ItemCount: 10000)",
+            "value": 67627.92561558315,
+            "unit": "ns",
+            "range": "± 45.72908402453283"
+          },
+          {
+            "name": "WeightedReservoirSamplerBenchmark.PriorityQueue_Sample(ItemCount: 100000)",
+            "value": 1104531.4688197544,
+            "unit": "ns",
+            "range": "± 3901.466222733227"
+          },
+          {
+            "name": "WeightedReservoirSamplerBenchmark.WeightedReservoirSampler_Sample(ItemCount: 100000)",
+            "value": 266985.9176235857,
+            "unit": "ns",
+            "range": "± 529.2308328505655"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Sample(ItemCount: 1000000)",
+            "value": 199626.32221511315,
+            "unit": "ns",
+            "range": "± 2719.8042708569883"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossSample(ItemCount: 1000000)",
+            "value": 277032753.23333335,
+            "unit": "ns",
+            "range": "± 2730399.0996841555"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Sample(ItemCount: 1000000)",
+            "value": 145800.1009058459,
+            "unit": "ns",
+            "range": "± 1916.3722105315683"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.Array_Set(ItemCount: 1024)",
+            "value": 711.2011141459147,
+            "unit": "ns",
+            "range": "± 0.5837780372777165"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.BitPackedArray_Set(ItemCount: 1024)",
+            "value": 1900.2567111705912,
+            "unit": "ns",
+            "range": "± 1.2661026562534143"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.Array_Set(ItemCount: 1000000)",
+            "value": 1063.0583852359227,
+            "unit": "ns",
+            "range": "± 16.288344105624056"
+          },
+          {
+            "name": "BitPackedArrayBenchmark.BitPackedArray_Set(ItemCount: 1000000)",
+            "value": 2653.0290316877695,
+            "unit": "ns",
+            "range": "± 43.525120327710646"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_Union(ItemCount: 1000)",
+            "value": 15808.8515625,
+            "unit": "ns",
+            "range": "± 2146.167652897391"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_Union(ItemCount: 1000)",
+            "value": 12833.18064516129,
+            "unit": "ns",
+            "range": "± 2153.192499796848"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.HashSet_Union(ItemCount: 100000)",
+            "value": 2801698.5,
+            "unit": "ns",
+            "range": "± 236824.4226476055"
+          },
+          {
+            "name": "CompressedLongSetBenchmark.CompressedLongSet_Union(ItemCount: 100000)",
+            "value": 1139815.2127659575,
+            "unit": "ns",
+            "range": "± 29015.999001627395"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Update(ItemCount: 100)",
+            "value": 34993.79107259114,
+            "unit": "ns",
+            "range": "± 23.784487026063438"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossUpdate(ItemCount: 100)",
+            "value": 6799.1682270595,
+            "unit": "ns",
+            "range": "± 4.679280154618385"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Update(ItemCount: 100)",
+            "value": 12815.020146337049,
+            "unit": "ns",
+            "range": "± 10.438487419896749"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Update(ItemCount: 10000)",
+            "value": 2096120.7938802084,
+            "unit": "ns",
+            "range": "± 2715.266905685339"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossUpdate(ItemCount: 10000)",
+            "value": 6807.720533300329,
+            "unit": "ns",
+            "range": "± 7.314212155437033"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Update(ItemCount: 10000)",
+            "value": 17002.389906258417,
+            "unit": "ns",
+            "range": "± 22.765657948998314"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.Array_Update(ItemCount: 1000000)",
+            "value": 225456446.97777778,
+            "unit": "ns",
+            "range": "± 2692600.120142419"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.LinearScan_CrossUpdate(ItemCount: 1000000)",
+            "value": 11023.107610987867,
+            "unit": "ns",
+            "range": "± 786.0415434661741"
+          },
+          {
+            "name": "DynamicWeightedSamplerBenchmark.DynamicWeightedSampler_Update(ItemCount: 1000000)",
+            "value": 37856.05587851035,
+            "unit": "ns",
+            "range": "± 908.2536006200831"
+          },
+          {
+            "name": "RunningStatisticsBenchmark.List_Accumulate(ItemCount: 1000)",
+            "value": 1831.9940657736686,
+            "unit": "ns",
+            "range": "± 133.34490956074484"
+          },
+          {
+            "name": "RunningStatisticsBenchmark.RunningStatistics_Accumulate(ItemCount: 1000)",
+            "value": 5313.168808492025,
+            "unit": "ns",
+            "range": "± 22.967615310495695"
+          },
+          {
+            "name": "RunningStatisticsBenchmark.List_Accumulate(ItemCount: 100000)",
+            "value": 294553.89460338245,
+            "unit": "ns",
+            "range": "± 7411.699342627545"
+          },
+          {
+            "name": "RunningStatisticsBenchmark.RunningStatistics_Accumulate(ItemCount: 100000)",
+            "value": 536675.038688151,
+            "unit": "ns",
+            "range": "± 848.3597184071807"
+          },
+          {
+            "name": "EnumMapBenchmark.Dictionary_Add",
+            "value": 463.37245134405185,
+            "unit": "ns",
+            "range": "± 25.704106065233464"
+          },
+          {
+            "name": "EnumMapBenchmark.EnumMap_Add",
+            "value": 68.75855005398775,
+            "unit": "ns",
+            "range": "± 3.4187624294885928"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_Add(ItemCount: 1000)",
+            "value": 42654.34088948568,
+            "unit": "ns",
+            "range": "± 1491.6253565353034"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 10279.797677473589,
+            "unit": "ns",
+            "range": "± 486.3437162107287"
+          },
+          {
+            "name": "HyperLogLogBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 8665.457883394682,
+            "unit": "ns",
+            "range": "± 377.676396022235"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_Add(ItemCount: 1000)",
+            "value": 42160.99559122721,
+            "unit": "ns",
+            "range": "± 989.095088808113"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashCachingSet_Add(ItemCount: 1000)",
+            "value": 8492.96507364909,
+            "unit": "ns",
+            "range": "± 114.19162616109108"
+          },
+          {
+            "name": "HyperLogLogBenchmark.HyperLogLog_Add(ItemCount: 1000)",
+            "value": 19999.887000774514,
+            "unit": "ns",
+            "range": "± 119.71497373618149"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_Add(ItemCount: 100000)",
+            "value": 18158898.688541666,
+            "unit": "ns",
+            "range": "± 218310.8139825012"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 2124757.6925223214,
+            "unit": "ns",
+            "range": "± 39490.643336000954"
+          },
+          {
+            "name": "HyperLogLogBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 2725719.5090625,
+            "unit": "ns",
+            "range": "± 99024.199259365"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_Add(ItemCount: 100000)",
+            "value": 11842472.247844828,
+            "unit": "ns",
+            "range": "± 41090.828130111746"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashCachingSet_Add(ItemCount: 100000)",
+            "value": 3621286.206770833,
+            "unit": "ns",
+            "range": "± 44425.94154086606"
+          },
+          {
+            "name": "HyperLogLogBenchmark.HyperLogLog_Add(ItemCount: 100000)",
+            "value": 449924.169015067,
+            "unit": "ns",
+            "range": "± 698.9758147606112"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_Contains(ItemCount: 1000)",
+            "value": 36985.69279284355,
+            "unit": "ns",
+            "range": "± 962.7408724475802"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 2447.3474177656503,
+            "unit": "ns",
+            "range": "± 3.8984016667212806"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_Contains(ItemCount: 1000)",
+            "value": 35763.5962504069,
+            "unit": "ns",
+            "range": "± 3193.502591569886"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashCachingSet_Contains(ItemCount: 1000)",
+            "value": 1715.155171887628,
+            "unit": "ns",
+            "range": "± 2.92968241610707"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_Contains(ItemCount: 100000)",
+            "value": 15721982.237723215,
+            "unit": "ns",
+            "range": "± 158355.24194411913"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1108538.842739763,
+            "unit": "ns",
+            "range": "± 4743.382411935712"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_Contains(ItemCount: 100000)",
+            "value": 11464832.390625,
+            "unit": "ns",
+            "range": "± 27493.984551469915"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashCachingSet_Contains(ItemCount: 100000)",
+            "value": 639082.6809671336,
+            "unit": "ns",
+            "range": "± 8508.2988030104"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashSet_ContainsMissing(ItemCount: 1000)",
+            "value": 2209.641438977472,
+            "unit": "ns",
+            "range": "± 2.8424445288823086"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashCachingSet_ContainsMissing(ItemCount: 1000)",
+            "value": 1635.5352342469353,
+            "unit": "ns",
+            "range": "± 5.101840153272815"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashSet_ContainsMissing(ItemCount: 100000)",
+            "value": 1405807.304654948,
+            "unit": "ns",
+            "range": "± 10102.026495654844"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashCachingSet_ContainsMissing(ItemCount: 100000)",
+            "value": 912655.5972858297,
+            "unit": "ns",
+            "range": "± 4058.7615673764963"
+          },
+          {
+            "name": "StreamVByteBenchmark.BinaryReader_Decode(ItemCount: 1000)",
+            "value": 16296.428622654506,
+            "unit": "ns",
+            "range": "± 13.190277939586032"
+          },
+          {
+            "name": "StreamVByteBenchmark.VarInt_DecodeVarInt(ItemCount: 1000)",
+            "value": 8117.411995197164,
+            "unit": "ns",
+            "range": "± 87.97962296720878"
+          },
+          {
+            "name": "StreamVByteBenchmark.StreamVByte_Decode(ItemCount: 1000)",
+            "value": 326.61367538997104,
+            "unit": "ns",
+            "range": "± 1.1430509740087595"
+          },
+          {
+            "name": "StreamVByteBenchmark.BinaryReader_Decode(ItemCount: 100000)",
+            "value": 1638413.3583984375,
+            "unit": "ns",
+            "range": "± 1423.1043657818461"
+          },
+          {
+            "name": "StreamVByteBenchmark.VarInt_DecodeVarInt(ItemCount: 100000)",
+            "value": 934323.3412434895,
+            "unit": "ns",
+            "range": "± 11162.215358472507"
+          },
+          {
+            "name": "StreamVByteBenchmark.StreamVByte_Decode(ItemCount: 100000)",
+            "value": 27214.657848903113,
+            "unit": "ns",
+            "range": "± 73.4425049839101"
+          },
+          {
+            "name": "StreamVByteBenchmark.BinaryReader_DecodeDelta(ItemCount: 1000)",
+            "value": 8948.308716872643,
+            "unit": "ns",
+            "range": "± 12.780059983009208"
+          },
+          {
+            "name": "StreamVByteBenchmark.VarInt_DecodeDeltaVarInt(ItemCount: 1000)",
+            "value": 4923.301159722464,
+            "unit": "ns",
+            "range": "± 8.18041653698224"
+          },
+          {
+            "name": "StreamVByteBenchmark.StreamVByte_DecodeDelta(ItemCount: 1000)",
+            "value": 403.8986035982768,
+            "unit": "ns",
+            "range": "± 1.2509316060117461"
+          },
+          {
+            "name": "StreamVByteBenchmark.BinaryReader_DecodeDelta(ItemCount: 100000)",
+            "value": 910235.1032714844,
+            "unit": "ns",
+            "range": "± 6780.923330710939"
+          },
+          {
+            "name": "StreamVByteBenchmark.VarInt_DecodeDeltaVarInt(ItemCount: 100000)",
+            "value": 481822.2897216797,
+            "unit": "ns",
+            "range": "± 1406.8328492901621"
+          },
+          {
+            "name": "StreamVByteBenchmark.StreamVByte_DecodeDelta(ItemCount: 100000)",
+            "value": 37217.09843076509,
+            "unit": "ns",
+            "range": "± 79.65864376402295"
+          },
+          {
+            "name": "StreamVByteBenchmark.BinaryReader_DecodeSmall(ItemCount: 1000)",
+            "value": 8067.70738641147,
+            "unit": "ns",
+            "range": "± 20.756980854781464"
+          },
+          {
+            "name": "StreamVByteBenchmark.VarInt_DecodeSmallVarInt(ItemCount: 1000)",
+            "value": 4277.140793936594,
+            "unit": "ns",
+            "range": "± 14.99980275669376"
+          },
+          {
+            "name": "StreamVByteBenchmark.StreamVByte_DecodeSmall(ItemCount: 1000)",
+            "value": 284.6819788728441,
+            "unit": "ns",
+            "range": "± 1.212891272637892"
+          },
+          {
+            "name": "StreamVByteBenchmark.BinaryReader_DecodeSmall(ItemCount: 100000)",
+            "value": 763046.5758300781,
+            "unit": "ns",
+            "range": "± 1442.6220657687836"
+          },
+          {
+            "name": "StreamVByteBenchmark.VarInt_DecodeSmallVarInt(ItemCount: 100000)",
+            "value": 452836.39816080726,
+            "unit": "ns",
+            "range": "± 1316.4804575567953"
+          },
+          {
+            "name": "StreamVByteBenchmark.StreamVByte_DecodeSmall(ItemCount: 100000)",
+            "value": 26465.36715066844,
+            "unit": "ns",
+            "range": "± 84.20419316061093"
+          },
+          {
+            "name": "StreamVByteBenchmark.BinaryWriter_Encode(ItemCount: 1000)",
+            "value": 9479.703704289028,
+            "unit": "ns",
+            "range": "± 156.1168296715581"
+          },
+          {
+            "name": "StreamVByteBenchmark.VarInt_EncodeVarInt(ItemCount: 1000)",
+            "value": 8183.325594075521,
+            "unit": "ns",
+            "range": "± 74.93751523043517"
+          },
+          {
+            "name": "StreamVByteBenchmark.StreamVByte_Encode(ItemCount: 1000)",
+            "value": 826.1012917200725,
+            "unit": "ns",
+            "range": "± 2.4502542697391543"
+          },
+          {
+            "name": "StreamVByteBenchmark.BinaryWriter_Encode(ItemCount: 100000)",
+            "value": 922990.9341796875,
+            "unit": "ns",
+            "range": "± 1454.4818828189898"
+          },
+          {
+            "name": "StreamVByteBenchmark.VarInt_EncodeVarInt(ItemCount: 100000)",
+            "value": 805025.6826171875,
+            "unit": "ns",
+            "range": "± 4068.61452855445"
+          },
+          {
+            "name": "StreamVByteBenchmark.StreamVByte_Encode(ItemCount: 100000)",
+            "value": 78037.92194475446,
+            "unit": "ns",
+            "range": "± 87.71313968407391"
+          },
+          {
+            "name": "EnumMapBenchmark.Dictionary_Enumerate",
+            "value": 36.5995570020429,
+            "unit": "ns",
+            "range": "± 0.1451383222059389"
+          },
+          {
+            "name": "EnumMapBenchmark.EnumMap_Enumerate",
+            "value": 32.95745653013388,
+            "unit": "ns",
+            "range": "± 0.06943492346025502"
+          },
+          {
+            "name": "HyperLogLogBenchmark.HashSet_Estimate(ItemCount: 1000)",
+            "value": 0.0009297780692577362,
+            "unit": "ns",
+            "range": "± 0.0013768962162114973"
+          },
+          {
+            "name": "HyperLogLogBenchmark.HyperLogLog_Estimate(ItemCount: 1000)",
+            "value": 17079.464605058944,
+            "unit": "ns",
+            "range": "± 19.175970318069993"
+          },
+          {
+            "name": "HyperLogLogBenchmark.HashSet_Estimate(ItemCount: 100000)",
+            "value": 0.0035241955270369847,
+            "unit": "ns",
+            "range": "± 0.0037368717809677728"
+          },
+          {
+            "name": "HyperLogLogBenchmark.HyperLogLog_Estimate(ItemCount: 100000)",
+            "value": 17106.97689412435,
+            "unit": "ns",
+            "range": "± 58.04932785238248"
+          },
+          {
+            "name": "LruCacheBenchmark.Dictionary_Get(ItemCount: 1000)",
+            "value": 16821.999150594074,
+            "unit": "ns",
+            "range": "± 224.33730074745165"
+          },
+          {
+            "name": "LruCacheBenchmark.LruCache_Get(ItemCount: 1000)",
+            "value": 4122.0487808227535,
+            "unit": "ns",
+            "range": "± 16.354824042869193"
+          },
+          {
+            "name": "LruCacheBenchmark.Dictionary_Get(ItemCount: 100000)",
+            "value": 16352.61207843649,
+            "unit": "ns",
+            "range": "± 84.43116676332188"
+          },
+          {
+            "name": "LruCacheBenchmark.LruCache_Get(ItemCount: 100000)",
+            "value": 4306.500336745689,
+            "unit": "ns",
+            "range": "± 76.40016511575685"
+          },
+          {
+            "name": "LruCacheBenchmark.Dictionary_GetMissing(ItemCount: 1000)",
+            "value": 2217.9625846317836,
+            "unit": "ns",
+            "range": "± 17.910105837732356"
+          },
+          {
+            "name": "LruCacheBenchmark.LruCache_GetMissing(ItemCount: 1000)",
+            "value": 2212.0339946746826,
+            "unit": "ns",
+            "range": "± 227.01540845526418"
+          },
+          {
+            "name": "LruCacheBenchmark.Dictionary_GetMissing(ItemCount: 100000)",
+            "value": 285058.7688240841,
+            "unit": "ns",
+            "range": "± 619.0226440188226"
+          },
+          {
+            "name": "LruCacheBenchmark.LruCache_GetMissing(ItemCount: 100000)",
+            "value": 722163.9595811632,
+            "unit": "ns",
+            "range": "± 2508.352354668429"
+          },
+          {
+            "name": "StringHasherBenchmark.Bcl_GetHashCode(Shape: ShortAscii)",
+            "value": 10971.492467440092,
+            "unit": "ns",
+            "range": "± 10.548884264774124"
+          },
+          {
+            "name": "StringHasherBenchmark.EqualityComparer_Default(Shape: ShortAscii)",
+            "value": 11289.43401990618,
+            "unit": "ns",
+            "range": "± 7.9867233856100945"
+          },
+          {
+            "name": "StringHasherBenchmark.Djb2(Shape: ShortAscii)",
+            "value": 15018.436711447579,
+            "unit": "ns",
+            "range": "± 28.563860799679265"
+          },
+          {
+            "name": "StringHasherBenchmark.Djb2A(Shape: ShortAscii)",
+            "value": 15036.790248325893,
+            "unit": "ns",
+            "range": "± 33.58769495858654"
+          },
+          {
+            "name": "StringHasherBenchmark.Sdbm(Shape: ShortAscii)",
+            "value": 25247.313091023763,
+            "unit": "ns",
+            "range": "± 2596.572719824814"
+          },
+          {
+            "name": "StringHasherBenchmark.Elf(Shape: ShortAscii)",
+            "value": 27720.159951669197,
+            "unit": "ns",
+            "range": "± 1281.2223031090355"
+          },
+          {
+            "name": "StringHasherBenchmark.JenkinsOaat(Shape: ShortAscii)",
+            "value": 27671.471400960287,
+            "unit": "ns",
+            "range": "± 2128.163789427486"
+          },
+          {
+            "name": "StringHasherBenchmark.Crc32(Shape: ShortAscii)",
+            "value": 32767.378147379557,
+            "unit": "ns",
+            "range": "± 221.5568316855766"
+          },
+          {
+            "name": "StringHasherBenchmark.Adler32(Shape: ShortAscii)",
+            "value": 61980.85300292969,
+            "unit": "ns",
+            "range": "± 837.7381235237258"
+          },
+          {
+            "name": "StringHasherBenchmark.Bcl_GetHashCode(Shape: LongAscii)",
+            "value": 79871.42686767578,
+            "unit": "ns",
+            "range": "± 262.79429237780096"
+          },
+          {
+            "name": "StringHasherBenchmark.EqualityComparer_Default(Shape: LongAscii)",
+            "value": 79638.23794352214,
+            "unit": "ns",
+            "range": "± 308.75934656849813"
+          },
+          {
+            "name": "StringHasherBenchmark.Djb2(Shape: LongAscii)",
+            "value": 171281.80654801993,
+            "unit": "ns",
+            "range": "± 158.2368461268433"
+          },
+          {
+            "name": "StringHasherBenchmark.Djb2A(Shape: LongAscii)",
+            "value": 171543.79991048176,
+            "unit": "ns",
+            "range": "± 205.46635698560652"
+          },
+          {
+            "name": "StringHasherBenchmark.Sdbm(Shape: LongAscii)",
+            "value": 253588.30868326823,
+            "unit": "ns",
+            "range": "± 1405.412021849546"
+          },
+          {
+            "name": "StringHasherBenchmark.Elf(Shape: LongAscii)",
+            "value": 484092.1923376013,
+            "unit": "ns",
+            "range": "± 1007.727650384977"
+          },
+          {
+            "name": "StringHasherBenchmark.JenkinsOaat(Shape: LongAscii)",
+            "value": 304895.6998535156,
+            "unit": "ns",
+            "range": "± 227.7057769679287"
+          },
+          {
+            "name": "StringHasherBenchmark.Crc32(Shape: LongAscii)",
+            "value": 466493.6304361979,
+            "unit": "ns",
+            "range": "± 492.15369232663716"
+          },
+          {
+            "name": "StringHasherBenchmark.Adler32(Shape: LongAscii)",
+            "value": 628391.7493652344,
+            "unit": "ns",
+            "range": "± 1239.4891166364291"
+          },
+          {
+            "name": "StringHasherBenchmark.Bcl_GetHashCode(Shape: NonAscii)",
+            "value": 17127.40980529785,
+            "unit": "ns",
+            "range": "± 35.43736808746902"
+          },
+          {
+            "name": "StringHasherBenchmark.EqualityComparer_Default(Shape: NonAscii)",
+            "value": 17396.688393147786,
+            "unit": "ns",
+            "range": "± 28.685537126405972"
+          },
+          {
+            "name": "StringHasherBenchmark.Djb2(Shape: NonAscii)",
+            "value": 27202.48437815699,
+            "unit": "ns",
+            "range": "± 138.99420070592245"
+          },
+          {
+            "name": "StringHasherBenchmark.Djb2A(Shape: NonAscii)",
+            "value": 27217.10502361429,
+            "unit": "ns",
+            "range": "± 153.9289756967501"
+          },
+          {
+            "name": "StringHasherBenchmark.Sdbm(Shape: NonAscii)",
+            "value": 44784.56437525256,
+            "unit": "ns",
+            "range": "± 148.29104058923514"
+          },
+          {
+            "name": "StringHasherBenchmark.Elf(Shape: NonAscii)",
+            "value": 62350.84642502357,
+            "unit": "ns",
+            "range": "± 2567.64990990043"
+          },
+          {
+            "name": "StringHasherBenchmark.JenkinsOaat(Shape: NonAscii)",
+            "value": 52126.48201090495,
+            "unit": "ns",
+            "range": "± 2017.9385471796902"
+          },
+          {
+            "name": "StringHasherBenchmark.Crc32(Shape: NonAscii)",
+            "value": 67678.92213541667,
+            "unit": "ns",
+            "range": "± 174.51000253578812"
+          },
+          {
+            "name": "StringHasherBenchmark.Adler32(Shape: NonAscii)",
+            "value": 124469.99651285807,
+            "unit": "ns",
+            "range": "± 219.39139011873522"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 19879.705534435452,
+            "unit": "ns",
+            "range": "± 916.5897482443769"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.CelerityMultiMap_Insert(ItemCount: 1000)",
+            "value": 24863.746026611327,
+            "unit": "ns",
+            "range": "± 582.9508386587495"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 8847486.068098959,
+            "unit": "ns",
+            "range": "± 470880.0661797362"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.CelerityMultiMap_Insert(ItemCount: 100000)",
+            "value": 12278982.36138853,
+            "unit": "ns",
+            "range": "± 602890.2174769054"
+          },
+          {
+            "name": "CountingSortBenchmark.Array_Keys(ItemCount: 100)",
+            "value": 385.83974655743305,
+            "unit": "ns",
+            "range": "± 0.2603321803834704"
+          },
+          {
+            "name": "CountingSortBenchmark.CountingSort_Keys(ItemCount: 100)",
+            "value": 237.48844469004663,
+            "unit": "ns",
+            "range": "± 1.3459418057105392"
+          },
+          {
+            "name": "CountingSortBenchmark.Array_Keys(ItemCount: 1000)",
+            "value": 6057.939778295056,
+            "unit": "ns",
+            "range": "± 9.161718655034312"
+          },
+          {
+            "name": "CountingSortBenchmark.CountingSort_Keys(ItemCount: 1000)",
+            "value": 847.341096910937,
+            "unit": "ns",
+            "range": "± 15.76272884977773"
+          },
+          {
+            "name": "CountingSortBenchmark.Array_Keys(ItemCount: 100000)",
+            "value": 3208113.3350260416,
+            "unit": "ns",
+            "range": "± 7132.696915794349"
+          },
+          {
+            "name": "CountingSortBenchmark.CountingSort_Keys(ItemCount: 100000)",
+            "value": 45734.2848449707,
+            "unit": "ns",
+            "range": "± 1205.43557940615"
+          },
+          {
+            "name": "CountingSortBenchmark.Array_Keys(ItemCount: 1000000)",
+            "value": 33817433.15402299,
+            "unit": "ns",
+            "range": "± 144711.1161841246"
+          },
+          {
+            "name": "CountingSortBenchmark.CountingSort_Keys(ItemCount: 1000000)",
+            "value": 460613.79635304416,
+            "unit": "ns",
+            "range": "± 7091.253451590726"
+          },
+          {
+            "name": "EnumMapBenchmark.Dictionary_Lookup",
+            "value": 80.93426337412426,
+            "unit": "ns",
+            "range": "± 0.1910890427889559"
+          },
+          {
+            "name": "EnumMapBenchmark.EnumMap_Lookup",
+            "value": 44.89062840640545,
+            "unit": "ns",
+            "range": "± 0.08490876849244205"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 2600.182746505737,
+            "unit": "ns",
+            "range": "± 44.684405244685976"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.CelerityMultiMap_Lookup(ItemCount: 1000)",
+            "value": 1721.5212004343668,
+            "unit": "ns",
+            "range": "± 15.146528773497446"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1430157.7133283943,
+            "unit": "ns",
+            "range": "± 4265.8909904627735"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.CelerityMultiMap_Lookup(ItemCount: 100000)",
+            "value": 789118.0730906519,
+            "unit": "ns",
+            "range": "± 1895.8857848389541"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_Mixed(ItemCount: 1000)",
+            "value": 98437.06390170394,
+            "unit": "ns",
+            "range": "± 7259.828924631574"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_Mixed(ItemCount: 1000)",
+            "value": 90950.65343424478,
+            "unit": "ns",
+            "range": "± 507.4581322864605"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_Mixed(ItemCount: 100000)",
+            "value": 29252846.192887932,
+            "unit": "ns",
+            "range": "± 205527.987343841"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_Mixed(ItemCount: 100000)",
+            "value": 20630034.96316964,
+            "unit": "ns",
+            "range": "± 36022.95875945876"
+          },
+          {
+            "name": "RunningStatisticsBenchmark.Linq_Moments(ItemCount: 1000)",
+            "value": 1040.7852441151938,
+            "unit": "ns",
+            "range": "± 3.5033098176855124"
+          },
+          {
+            "name": "RunningStatisticsBenchmark.RunningStatistics_Moments(ItemCount: 1000)",
+            "value": 5321.991315460205,
+            "unit": "ns",
+            "range": "± 66.35598464568092"
+          },
+          {
+            "name": "RunningStatisticsBenchmark.Linq_Moments(ItemCount: 100000)",
+            "value": 104551.32771809895,
+            "unit": "ns",
+            "range": "± 241.7023940032279"
+          },
+          {
+            "name": "RunningStatisticsBenchmark.RunningStatistics_Moments(ItemCount: 100000)",
+            "value": 542248.152376302,
+            "unit": "ns",
+            "range": "± 1304.1638672454797"
+          },
+          {
+            "name": "CountingSortBenchmark.Array_Pairs(ItemCount: 100)",
+            "value": 423.00522656440734,
+            "unit": "ns",
+            "range": "± 2.8609580902672804"
+          },
+          {
+            "name": "CountingSortBenchmark.CountingSort_Pairs(ItemCount: 100)",
+            "value": 389.8833803994315,
+            "unit": "ns",
+            "range": "± 7.1074207508003076"
+          },
+          {
+            "name": "CountingSortBenchmark.Array_Pairs(ItemCount: 1000)",
+            "value": 7066.460518146383,
+            "unit": "ns",
+            "range": "± 236.7146259271841"
+          },
+          {
+            "name": "CountingSortBenchmark.CountingSort_Pairs(ItemCount: 1000)",
+            "value": 1603.166702334086,
+            "unit": "ns",
+            "range": "± 112.07709327792767"
+          },
+          {
+            "name": "CountingSortBenchmark.Array_Pairs(ItemCount: 100000)",
+            "value": 3454402.9712239583,
+            "unit": "ns",
+            "range": "± 17481.26409769627"
+          },
+          {
+            "name": "CountingSortBenchmark.CountingSort_Pairs(ItemCount: 100000)",
+            "value": 135371.52709960938,
+            "unit": "ns",
+            "range": "± 446.7029895300451"
+          },
+          {
+            "name": "CountingSortBenchmark.Array_Pairs(ItemCount: 1000000)",
+            "value": 37228243.014285706,
+            "unit": "ns",
+            "range": "± 145843.38342974623"
+          },
+          {
+            "name": "CountingSortBenchmark.CountingSort_Pairs(ItemCount: 1000000)",
+            "value": 2073678.675713901,
+            "unit": "ns",
+            "range": "± 4519.313442142861"
+          },
+          {
+            "name": "LruCacheBenchmark.Dictionary_Put(ItemCount: 1000)",
+            "value": 28495.48561151079,
+            "unit": "ns",
+            "range": "± 1659.089510368461"
+          },
+          {
+            "name": "LruCacheBenchmark.LruCache_Put(ItemCount: 1000)",
+            "value": 15401.696808510638,
+            "unit": "ns",
+            "range": "± 1367.576017729119"
+          },
+          {
+            "name": "LruCacheBenchmark.Dictionary_Put(ItemCount: 100000)",
+            "value": 3367047.439285714,
+            "unit": "ns",
+            "range": "± 166469.40364092874"
+          },
+          {
+            "name": "LruCacheBenchmark.LruCache_Put(ItemCount: 100000)",
+            "value": 1765522.8275862068,
+            "unit": "ns",
+            "range": "± 20359.482418377236"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_RangeScan(ItemCount: 1000)",
+            "value": 119.2744569182396,
+            "unit": "ns",
+            "range": "± 0.8487731344544197"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_RangeScan(ItemCount: 1000)",
+            "value": 53.18375543455283,
+            "unit": "ns",
+            "range": "± 0.7117924405884192"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_RangeScan(ItemCount: 100000)",
+            "value": 6296.6331347147625,
+            "unit": "ns",
+            "range": "± 26.89860745896148"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_RangeScan(ItemCount: 100000)",
+            "value": 2056.809395345052,
+            "unit": "ns",
+            "range": "± 27.946692805830622"
+          },
+          {
+            "name": "EnumMapBenchmark.Dictionary_Remove",
+            "value": 170.13888888888889,
+            "unit": "ns",
+            "range": "± 99.4813180572814"
+          },
+          {
+            "name": "EnumMapBenchmark.EnumMap_Remove",
+            "value": 80.07908163265306,
+            "unit": "ns",
+            "range": "± 74.38415616502647"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_Remove(ItemCount: 1000)",
+            "value": 108851.9243697479,
+            "unit": "ns",
+            "range": "± 4973.982253721188"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 9480.175257731958,
+            "unit": "ns",
+            "range": "± 1286.0846242901073"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_Remove(ItemCount: 1000)",
+            "value": 78698.5,
+            "unit": "ns",
+            "range": "± 1778.8674834876047"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.CelerityMultiMap_Remove(ItemCount: 1000)",
+            "value": 15688.020408163266,
+            "unit": "ns",
+            "range": "± 628.9663747849648"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 8058.833333333333,
+            "unit": "ns",
+            "range": "± 1109.78868921426"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashCachingSet_Remove(ItemCount: 1000)",
+            "value": 9932.392307692307,
+            "unit": "ns",
+            "range": "± 745.1447612019488"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_Remove(ItemCount: 100000)",
+            "value": 22347734.25862069,
+            "unit": "ns",
+            "range": "± 62011.20651178138"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1542573.9137931035,
+            "unit": "ns",
+            "range": "± 20468.22664786508"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_Remove(ItemCount: 100000)",
+            "value": 14184141.944444444,
+            "unit": "ns",
+            "range": "± 38060.10210669166"
+          },
+          {
+            "name": "CelerityMultiMapBenchmark.CelerityMultiMap_Remove(ItemCount: 100000)",
+            "value": 1895784.2307692308,
+            "unit": "ns",
+            "range": "± 17722.929869088108"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 1301219.4,
+            "unit": "ns",
+            "range": "± 19883.64223269799"
+          },
+          {
+            "name": "HashCachingSetBenchmark.HashCachingSet_Remove(ItemCount: 100000)",
+            "value": 1250708.8,
+            "unit": "ns",
+            "range": "± 22286.434063550085"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_IsProperSupersetOf(ItemCount: 1000)",
+            "value": 1684.116953277588,
+            "unit": "ns",
+            "range": "± 2.038795244631558"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_IsProperSupersetOf(ItemCount: 1000)",
+            "value": 3885.280906132289,
+            "unit": "ns",
+            "range": "± 22.058110972091644"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_IsProperSupersetOf(ItemCount: 100000)",
+            "value": 1106854.6854021992,
+            "unit": "ns",
+            "range": "± 4081.152118417779"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_IsProperSupersetOf(ItemCount: 100000)",
+            "value": 1382706.44203404,
+            "unit": "ns",
+            "range": "± 5314.4184134806865"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_SetEquals(ItemCount: 1000)",
+            "value": 45134.95485745944,
+            "unit": "ns",
+            "range": "± 440.6615029558915"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_SetEquals(ItemCount: 1000)",
+            "value": 48076.56437735722,
+            "unit": "ns",
+            "range": "± 2986.592486621589"
+          },
+          {
+            "name": "BTreeSetBenchmark.SortedSet_SetEquals(ItemCount: 100000)",
+            "value": 16679017.235416668,
+            "unit": "ns",
+            "range": "± 152937.87558934191"
+          },
+          {
+            "name": "BTreeSetBenchmark.BTreeSet_SetEquals(ItemCount: 100000)",
+            "value": 10149135.35546875,
+            "unit": "ns",
+            "range": "± 17225.105985702427"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_Add(ItemCount: 1000)",
+            "value": 68656.38610839844,
+            "unit": "ns",
+            "range": "± 111.7921732090872"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Add(ItemCount: 1000)",
+            "value": 66607.96552327475,
+            "unit": "ns",
+            "range": "± 2228.257614554931"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.Dictionary_Add(ItemCount: 1000)",
+            "value": 3276.1342566353933,
+            "unit": "ns",
+            "range": "± 64.11355118715167"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_Add(ItemCount: 1000)",
+            "value": 66594.54619547525,
+            "unit": "ns",
+            "range": "± 5935.974098195136"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_AddSorted(ItemCount: 1000)",
+            "value": 39438.84331012594,
+            "unit": "ns",
+            "range": "± 3034.900525854082"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.SlidingHyperLogLog_Add(ItemCount: 1000)",
+            "value": 3666.472863427524,
+            "unit": "ns",
+            "range": "± 66.476560272112"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_AddAvl(ItemCount: 1000)",
+            "value": 84107.95325969828,
+            "unit": "ns",
+            "range": "± 488.0030430448266"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.HyperLogLog_PlainAdd(ItemCount: 1000)",
+            "value": 2862.4233647860015,
+            "unit": "ns",
+            "range": "± 2.6417898582145996"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Add(ItemCount: 1000)",
+            "value": 43137.121817753236,
+            "unit": "ns",
+            "range": "± 565.06312260572"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_Add(ItemCount: 100000)",
+            "value": 22728979.228448275,
+            "unit": "ns",
+            "range": "± 97100.94980030695"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Add(ItemCount: 100000)",
+            "value": 19232604.83482143,
+            "unit": "ns",
+            "range": "± 91541.06859833839"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.Dictionary_Add(ItemCount: 100000)",
+            "value": 1411969.6736653645,
+            "unit": "ns",
+            "range": "± 13257.822449222469"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_Add(ItemCount: 100000)",
+            "value": 16496364.034254808,
+            "unit": "ns",
+            "range": "± 37075.708658977135"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_AddSorted(ItemCount: 100000)",
+            "value": 158126903.4051724,
+            "unit": "ns",
+            "range": "± 864509.053115993"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.SlidingHyperLogLog_Add(ItemCount: 100000)",
+            "value": 355261.28625067347,
+            "unit": "ns",
+            "range": "± 2135.075406148128"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_AddAvl(ItemCount: 100000)",
+            "value": 24048574.873922415,
+            "unit": "ns",
+            "range": "± 107762.54230299087"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.HyperLogLog_PlainAdd(ItemCount: 100000)",
+            "value": 285246.98029436386,
+            "unit": "ns",
+            "range": "± 351.995986393269"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Add(ItemCount: 100000)",
+            "value": 12707317.209859913,
+            "unit": "ns",
+            "range": "± 120098.11606350675"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.Dictionary_Add(ItemCount: 1000000)",
+            "value": 21557389.956597224,
+            "unit": "ns",
+            "range": "± 976793.357154146"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.SlidingHyperLogLog_Add(ItemCount: 1000000)",
+            "value": 3638317.9597252156,
+            "unit": "ns",
+            "range": "± 24263.286172032444"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.HyperLogLog_PlainAdd(ItemCount: 1000000)",
+            "value": 2859272.346174569,
+            "unit": "ns",
+            "range": "± 6110.99288431589"
+          },
+          {
+            "name": "LazySegmentTreeBenchmark.Array_AddMax(ItemCount: 1000)",
+            "value": 373038.7694498698,
+            "unit": "ns",
+            "range": "± 802.2712115452117"
+          },
+          {
+            "name": "LazySegmentTreeBenchmark.LazySegmentTree_AddMax(ItemCount: 1000)",
+            "value": 387799.839054362,
+            "unit": "ns",
+            "range": "± 2622.1221586873485"
+          },
+          {
+            "name": "LazySegmentTreeBenchmark.Array_AddMax(ItemCount: 100000)",
+            "value": 74677700.86590038,
+            "unit": "ns",
+            "range": "± 111605.41494355633"
+          },
+          {
+            "name": "LazySegmentTreeBenchmark.LazySegmentTree_AddMax(ItemCount: 100000)",
+            "value": 3044349.60391972,
+            "unit": "ns",
+            "range": "± 16833.58651807234"
+          },
+          {
+            "name": "BitSetBenchmark.BitArray_And(ItemCount: 1024)",
+            "value": 39.004930605491005,
+            "unit": "ns",
+            "range": "± 1.5011049750168657"
+          },
+          {
+            "name": "BitSetBenchmark.BitSet_And(ItemCount: 1024)",
+            "value": 909.6234286979393,
+            "unit": "ns",
+            "range": "± 1.0911232318096384"
+          },
+          {
+            "name": "BitSetBenchmark.BitArray_And(ItemCount: 1000000)",
+            "value": 45069.73322572099,
+            "unit": "ns",
+            "range": "± 1809.992651509818"
+          },
+          {
+            "name": "BitSetBenchmark.BitSet_And(ItemCount: 1000000)",
+            "value": 4542414.159375,
+            "unit": "ns",
+            "range": "± 10742.306006216695"
+          },
+          {
+            "name": "LazySegmentTreeBenchmark.Array_AssignSum(ItemCount: 1000)",
+            "value": 185321.3666268808,
+            "unit": "ns",
+            "range": "± 312.14417324340536"
+          },
+          {
+            "name": "LazySegmentTreeBenchmark.LazySegmentTree_AssignSum(ItemCount: 1000)",
+            "value": 410646.4432418258,
+            "unit": "ns",
+            "range": "± 1072.4007062311107"
+          },
+          {
+            "name": "LazySegmentTreeBenchmark.Array_AssignSum(ItemCount: 100000)",
+            "value": 41006713.06100796,
+            "unit": "ns",
+            "range": "± 100268.48909230148"
+          },
+          {
+            "name": "LazySegmentTreeBenchmark.LazySegmentTree_AssignSum(ItemCount: 100000)",
+            "value": 2668094.1963205645,
+            "unit": "ns",
+            "range": "± 46989.225035220705"
+          },
+          {
+            "name": "XorFilterBenchmark.HashSet_Build(ItemCount: 1000)",
+            "value": 5438.733958090505,
+            "unit": "ns",
+            "range": "± 108.97279469341981"
+          },
+          {
+            "name": "XorFilterBenchmark.XorFilter_Build(ItemCount: 1000)",
+            "value": 42203.74361445986,
+            "unit": "ns",
+            "range": "± 551.7773722681814"
+          },
+          {
+            "name": "XorFilterBenchmark.HashSet_Build(ItemCount: 100000)",
+            "value": 1563392.9714192708,
+            "unit": "ns",
+            "range": "± 16397.61780087669"
+          },
+          {
+            "name": "XorFilterBenchmark.XorFilter_Build(ItemCount: 100000)",
+            "value": 10528594.453826122,
+            "unit": "ns",
+            "range": "± 418296.6599668678"
+          },
+          {
+            "name": "XorFilterBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 3769.510876359611,
+            "unit": "ns",
+            "range": "± 4.599866217781551"
+          },
+          {
+            "name": "XorFilterBenchmark.XorFilter_Contains(ItemCount: 1000)",
+            "value": 6860.181067148845,
+            "unit": "ns",
+            "range": "± 6.930996221095149"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 15486.735269673665,
+            "unit": "ns",
+            "range": "± 347.58028838047335"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.CeleritySet_Contains(ItemCount: 1000)",
+            "value": 20375.197729040076,
+            "unit": "ns",
+            "range": "± 57.782014017968166"
+          },
+          {
+            "name": "XorFilterBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1395050.380750868,
+            "unit": "ns",
+            "range": "± 9346.868552045024"
+          },
+          {
+            "name": "XorFilterBenchmark.XorFilter_Contains(ItemCount: 100000)",
+            "value": 707951.6066196987,
+            "unit": "ns",
+            "range": "± 693.5048101513116"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 3937838.6006196123,
+            "unit": "ns",
+            "range": "± 122477.16516070662"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.CeleritySet_Contains(ItemCount: 100000)",
+            "value": 5719354.338694853,
+            "unit": "ns",
+            "range": "± 262908.8889393992"
+          },
+          {
+            "name": "XorFilterBenchmark.HashSet_ContainsMissing(ItemCount: 1000)",
+            "value": 3279.9008445739746,
+            "unit": "ns",
+            "range": "± 4.574710819684759"
+          },
+          {
+            "name": "XorFilterBenchmark.XorFilter_ContainsMissing(ItemCount: 1000)",
+            "value": 6857.734103498788,
+            "unit": "ns",
+            "range": "± 4.4066671992604345"
+          },
+          {
+            "name": "XorFilterBenchmark.HashSet_ContainsMissing(ItemCount: 100000)",
+            "value": 1812171.8275525323,
+            "unit": "ns",
+            "range": "± 7795.893751260994"
+          },
+          {
+            "name": "XorFilterBenchmark.XorFilter_ContainsMissing(ItemCount: 100000)",
+            "value": 707559.3595920139,
+            "unit": "ns",
+            "range": "± 351.1900892596164"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_CountOf(ItemCount: 1000)",
+            "value": 57728.01152933055,
+            "unit": "ns",
+            "range": "± 385.1361401082933"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_CountOfBinarySearch(ItemCount: 1000)",
+            "value": 1781.5299995286125,
+            "unit": "ns",
+            "range": "± 7.197423592404026"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_CountOfAvl(ItemCount: 1000)",
+            "value": 6717.676341423621,
+            "unit": "ns",
+            "range": "± 32.164765906265146"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_CountOf(ItemCount: 1000)",
+            "value": 2364.150580307533,
+            "unit": "ns",
+            "range": "± 54.27165515940262"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_CountOf(ItemCount: 100000)",
+            "value": 529572.6316692074,
+            "unit": "ns",
+            "range": "± 12826.34372339342"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_CountOfBinarySearch(ItemCount: 100000)",
+            "value": 3006.315984589713,
+            "unit": "ns",
+            "range": "± 138.96450531213094"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_CountOfAvl(ItemCount: 100000)",
+            "value": 19757.07600120262,
+            "unit": "ns",
+            "range": "± 37.86274531521513"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_CountOf(ItemCount: 100000)",
+            "value": 3815.252916946411,
+            "unit": "ns",
+            "range": "± 110.21544893057714"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.Dictionary_CountWindow(ItemCount: 1000)",
+            "value": 912.4709100723267,
+            "unit": "ns",
+            "range": "± 1.059046561232871"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.SlidingHyperLogLog_CountWindow(ItemCount: 1000)",
+            "value": 5360.920696512858,
+            "unit": "ns",
+            "range": "± 17.72522589721444"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.Dictionary_CountWindow(ItemCount: 100000)",
+            "value": 107915.10675890693,
+            "unit": "ns",
+            "range": "± 468.8648365500177"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.SlidingHyperLogLog_CountWindow(ItemCount: 100000)",
+            "value": 16622.437633807844,
+            "unit": "ns",
+            "range": "± 211.76910563671228"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.Dictionary_CountWindow(ItemCount: 1000000)",
+            "value": 1195018.9170109676,
+            "unit": "ns",
+            "range": "± 31328.551131659344"
+          },
+          {
+            "name": "SlidingHyperLogLogBenchmark.SlidingHyperLogLog_CountWindow(ItemCount: 1000000)",
+            "value": 9292.048878636853,
+            "unit": "ns",
+            "range": "± 276.30847657751826"
+          },
+          {
+            "name": "BTreeListBenchmark.List_Enumerate(ItemCount: 1000)",
+            "value": 586.6522076811109,
+            "unit": "ns",
+            "range": "± 0.625387664574595"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_Enumerate(ItemCount: 1000)",
+            "value": 731.9997728489063,
+            "unit": "ns",
+            "range": "± 1.3552298552606423"
+          },
+          {
+            "name": "BTreeListBenchmark.List_Enumerate(ItemCount: 100000)",
+            "value": 59368.18047043373,
+            "unit": "ns",
+            "range": "± 75.19115353056704"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_Enumerate(ItemCount: 100000)",
+            "value": 72617.27007830584,
+            "unit": "ns",
+            "range": "± 115.22308067170317"
+          },
+          {
+            "name": "BTreeListBenchmark.List_Index(ItemCount: 1000)",
+            "value": 7331.377442932129,
+            "unit": "ns",
+            "range": "± 5.188144457840716"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_Index(ItemCount: 1000)",
+            "value": 45665.23891775949,
+            "unit": "ns",
+            "range": "± 244.89664834975474"
+          },
+          {
+            "name": "BTreeListBenchmark.List_Index(ItemCount: 100000)",
+            "value": 9283.790945118872,
+            "unit": "ns",
+            "range": "± 16.61177839821488"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_Index(ItemCount: 100000)",
+            "value": 190020.50022536056,
+            "unit": "ns",
+            "range": "± 551.7371347698437"
+          },
+          {
+            "name": "BTreeListBenchmark.ImmutableList_IndexAvl(ItemCount: 1000)",
+            "value": 486776.5854323815,
+            "unit": "ns",
+            "range": "± 1250.7777861724685"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_IndexAvl(ItemCount: 1000)",
+            "value": 44158.47158708244,
+            "unit": "ns",
+            "range": "± 66.34479060201383"
+          },
+          {
+            "name": "BTreeListBenchmark.ImmutableList_IndexAvl(ItemCount: 100000)",
+            "value": 1852027.6038523708,
+            "unit": "ns",
+            "range": "± 2782.3631902517072"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_IndexAvl(ItemCount: 100000)",
+            "value": 189376.81539601294,
+            "unit": "ns",
+            "range": "± 301.18401507597355"
+          },
+          {
+            "name": "BTreeListBenchmark.List_Insert(ItemCount: 1000)",
+            "value": 64165.63492063492,
+            "unit": "ns",
+            "range": "± 3881.983190793025"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_Insert(ItemCount: 1000)",
+            "value": 53472.90555555555,
+            "unit": "ns",
+            "range": "± 4271.005571866257"
+          },
+          {
+            "name": "BTreeListBenchmark.List_Insert(ItemCount: 100000)",
+            "value": 3344704.1428571427,
+            "unit": "ns",
+            "range": "± 33410.57220758266"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_Insert(ItemCount: 100000)",
+            "value": 121249.69230769231,
+            "unit": "ns",
+            "range": "± 21900.321559581942"
+          },
+          {
+            "name": "BTreeListBenchmark.ImmutableList_InsertAvl(ItemCount: 1000)",
+            "value": 147424.24193548388,
+            "unit": "ns",
+            "range": "± 2676.705602262378"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_InsertAvl(ItemCount: 1000)",
+            "value": 53901.89072847682,
+            "unit": "ns",
+            "range": "± 3726.9506149550016"
+          },
+          {
+            "name": "BTreeListBenchmark.ImmutableList_InsertAvl(ItemCount: 100000)",
+            "value": 473423.58849557524,
+            "unit": "ns",
+            "range": "± 59343.83338503998"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_InsertAvl(ItemCount: 100000)",
+            "value": 134976.091954023,
+            "unit": "ns",
+            "range": "± 13169.077680347747"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 12433.510417644795,
+            "unit": "ns",
+            "range": "± 58.78597643690572"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.CelerityDictionary_Lookup(ItemCount: 1000)",
+            "value": 14015.844109598796,
+            "unit": "ns",
+            "range": "± 79.1647055295991"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_Lookup(ItemCount: 1000)",
+            "value": 38385.07407517507,
+            "unit": "ns",
+            "range": "± 2219.8871021260975"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_Lookup(ItemCount: 1000)",
+            "value": 50029.73493335865,
+            "unit": "ns",
+            "range": "± 914.8824470175332"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 3966540.7080729166,
+            "unit": "ns",
+            "range": "± 121675.4135382745"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.CelerityDictionary_Lookup(ItemCount: 100000)",
+            "value": 4019303.0653935187,
+            "unit": "ns",
+            "range": "± 61785.44257630559"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_Lookup(ItemCount: 100000)",
+            "value": 18043864.08189655,
+            "unit": "ns",
+            "range": "± 167645.05212922595"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_Lookup(ItemCount: 100000)",
+            "value": 13856743.239872685,
+            "unit": "ns",
+            "range": "± 122502.34569702481"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.Dictionary_LookupMissing(ItemCount: 1000)",
+            "value": 12400.007488908439,
+            "unit": "ns",
+            "range": "± 43.13096752815852"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.CelerityDictionary_LookupMissing(ItemCount: 1000)",
+            "value": 27896.31344709725,
+            "unit": "ns",
+            "range": "± 152.70124901569392"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.Dictionary_LookupMissing(ItemCount: 100000)",
+            "value": 4720392.385810319,
+            "unit": "ns",
+            "range": "± 119853.84062365543"
+          },
+          {
+            "name": "StringKeyProbeBenchmark.CelerityDictionary_LookupMissing(ItemCount: 100000)",
+            "value": 7164677.7392578125,
+            "unit": "ns",
+            "range": "± 360738.3135058122"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_Mixed(ItemCount: 1000)",
+            "value": 193668.43523538523,
+            "unit": "ns",
+            "range": "± 1899.8173568856787"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_Mixed(ItemCount: 1000)",
+            "value": 127398.82658438847,
+            "unit": "ns",
+            "range": "± 3302.9791877660614"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Mixed(ItemCount: 1000)",
+            "value": 710634.6789899553,
+            "unit": "ns",
+            "range": "± 1664.2659340251535"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_MixedSorted(ItemCount: 1000)",
+            "value": 66857.18073983028,
+            "unit": "ns",
+            "range": "± 1285.0372586619792"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_MixedAvl(ItemCount: 1000)",
+            "value": 207341.2147035952,
+            "unit": "ns",
+            "range": "± 857.8200498883433"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Mixed(ItemCount: 1000)",
+            "value": 97941.21814371744,
+            "unit": "ns",
+            "range": "± 3507.9214548551204"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_Mixed(ItemCount: 100000)",
+            "value": 48904562.08080808,
+            "unit": "ns",
+            "range": "± 345412.62819486647"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_Mixed(ItemCount: 100000)",
+            "value": 28683976.908405174,
+            "unit": "ns",
+            "range": "± 69098.95659261067"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Mixed(ItemCount: 100000)",
+            "value": 4496440494.275862,
+            "unit": "ns",
+            "range": "± 19936198.452278696"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_MixedSorted(ItemCount: 100000)",
+            "value": 39272675.74450549,
+            "unit": "ns",
+            "range": "± 68393.06520048223"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_MixedAvl(ItemCount: 100000)",
+            "value": 47259788.858934164,
+            "unit": "ns",
+            "range": "± 167277.52688947704"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Mixed(ItemCount: 100000)",
+            "value": 27772376.913541667,
+            "unit": "ns",
+            "range": "± 144521.19647024604"
+          },
+          {
+            "name": "BitSetBenchmark.BitArray_Or(ItemCount: 1024)",
+            "value": 38.69046056057726,
+            "unit": "ns",
+            "range": "± 1.2803910010798458"
+          },
+          {
+            "name": "BitSetBenchmark.BitSet_Or(ItemCount: 1024)",
+            "value": 900.3368450690961,
+            "unit": "ns",
+            "range": "± 8.867588450308038"
+          },
+          {
+            "name": "BitSetBenchmark.BitArray_Or(ItemCount: 1000000)",
+            "value": 43405.440669569856,
+            "unit": "ns",
+            "range": "± 1076.0480009069233"
+          },
+          {
+            "name": "BitSetBenchmark.BitSet_Or(ItemCount: 1000000)",
+            "value": 4547371.085658482,
+            "unit": "ns",
+            "range": "± 13117.53302020325"
+          },
+          {
+            "name": "BitSetBenchmark.BitArray_PopCount(ItemCount: 1024)",
+            "value": 1003.9944281578064,
+            "unit": "ns",
+            "range": "± 2.4683371861528207"
+          },
+          {
+            "name": "BitSetBenchmark.BitSet_PopCount(ItemCount: 1024)",
+            "value": 6.67974043046606,
+            "unit": "ns",
+            "range": "± 0.013922319275235046"
+          },
+          {
+            "name": "BitSetBenchmark.BitArray_PopCount(ItemCount: 1000000)",
+            "value": 5099991.247135417,
+            "unit": "ns",
+            "range": "± 14737.75395169462"
+          },
+          {
+            "name": "BitSetBenchmark.BitSet_PopCount(ItemCount: 1000000)",
+            "value": 7017.015911374773,
+            "unit": "ns",
+            "range": "± 9.09828944718253"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_RangeScan(ItemCount: 1000)",
+            "value": 2981.5005754541467,
+            "unit": "ns",
+            "range": "± 3.147690526198136"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_RangeScan(ItemCount: 1000)",
+            "value": 76.98841172662274,
+            "unit": "ns",
+            "range": "± 1.5897402029836811"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_RangeScan(ItemCount: 100000)",
+            "value": 917339.7809082031,
+            "unit": "ns",
+            "range": "± 14076.794983588981"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_RangeScan(ItemCount: 100000)",
+            "value": 3729.635157140096,
+            "unit": "ns",
+            "range": "± 4.428283338327955"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Rank(ItemCount: 1000)",
+            "value": 248340.6435721261,
+            "unit": "ns",
+            "range": "± 2639.371913155333"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_RankBinarySearch(ItemCount: 1000)",
+            "value": 749.9694240833151,
+            "unit": "ns",
+            "range": "± 11.630863925155683"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_RankAvl(ItemCount: 1000)",
+            "value": 3292.817646815859,
+            "unit": "ns",
+            "range": "± 3.2397407122461686"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Rank(ItemCount: 1000)",
+            "value": 1031.4296657698494,
+            "unit": "ns",
+            "range": "± 4.7690875973042735"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Rank(ItemCount: 100000)",
+            "value": 67989837.76530613,
+            "unit": "ns",
+            "range": "± 213452.63206453383"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_RankBinarySearch(ItemCount: 100000)",
+            "value": 1318.2910859009314,
+            "unit": "ns",
+            "range": "± 3.4848251278379703"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_RankAvl(ItemCount: 100000)",
+            "value": 10205.41313307626,
+            "unit": "ns",
+            "range": "± 54.376825743788736"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Rank(ItemCount: 100000)",
+            "value": 1853.5580680211385,
+            "unit": "ns",
+            "range": "± 110.43152993207127"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_Remove(ItemCount: 1000)",
+            "value": 141915.75510204083,
+            "unit": "ns",
+            "range": "± 9349.971748139107"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Remove(ItemCount: 1000)",
+            "value": 128376.40151515152,
+            "unit": "ns",
+            "range": "± 7562.148171473892"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_Remove(ItemCount: 1000)",
+            "value": 120894.95652173914,
+            "unit": "ns",
+            "range": "± 11759.021325502319"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_RemoveSorted(ItemCount: 1000)",
+            "value": 79248.35537190082,
+            "unit": "ns",
+            "range": "± 15089.51506475026"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_RemoveAvl(ItemCount: 1000)",
+            "value": 114237.60824742269,
+            "unit": "ns",
+            "range": "± 6515.14090936563"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Remove(ItemCount: 1000)",
+            "value": 73695.40625,
+            "unit": "ns",
+            "range": "± 1547.2781170728747"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.SortedDictionary_Remove(ItemCount: 100000)",
+            "value": 27083106.80357143,
+            "unit": "ns",
+            "range": "± 504094.1061037177"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Remove(ItemCount: 100000)",
+            "value": 20592162.85714286,
+            "unit": "ns",
+            "range": "± 371356.81398038735"
+          },
+          {
+            "name": "BTreeDictionaryBenchmark.BTreeDictionary_Remove(ItemCount: 100000)",
+            "value": 19405370.189655174,
+            "unit": "ns",
+            "range": "± 282220.51940780453"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_RemoveSorted(ItemCount: 100000)",
+            "value": 157904954.25862068,
+            "unit": "ns",
+            "range": "± 278542.1643786827"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_RemoveAvl(ItemCount: 100000)",
+            "value": 21018478.611111112,
+            "unit": "ns",
+            "range": "± 108652.91484827106"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Remove(ItemCount: 100000)",
+            "value": 11155246.611111112,
+            "unit": "ns",
+            "range": "± 273875.56140283484"
+          },
+          {
+            "name": "BTreeListBenchmark.List_RemoveAt(ItemCount: 1000)",
+            "value": 29058.605263157893,
+            "unit": "ns",
+            "range": "± 642.9221839119763"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_RemoveAt(ItemCount: 1000)",
+            "value": 39115.89880952381,
+            "unit": "ns",
+            "range": "± 3171.156048558625"
+          },
+          {
+            "name": "BTreeListBenchmark.List_RemoveAt(ItemCount: 100000)",
+            "value": 3205352.4464285714,
+            "unit": "ns",
+            "range": "± 39441.415750625514"
+          },
+          {
+            "name": "BTreeListBenchmark.BTreeList_RemoveAt(ItemCount: 100000)",
+            "value": 109013.02046783626,
+            "unit": "ns",
+            "range": "± 10614.424109140178"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Select(ItemCount: 1000)",
+            "value": 477810.0961072198,
+            "unit": "ns",
+            "range": "± 1473.1616638458522"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_SelectByIndex(ItemCount: 1000)",
+            "value": 74.0291023665461,
+            "unit": "ns",
+            "range": "± 0.30463291583671737"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_SelectAvl(ItemCount: 1000)",
+            "value": 963.1928746359689,
+            "unit": "ns",
+            "range": "± 4.859007604235525"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Select(ItemCount: 1000)",
+            "value": 264.67744855527525,
+            "unit": "ns",
+            "range": "± 15.295542368858332"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.SortedSet_Select(ItemCount: 100000)",
+            "value": 115427225.66,
+            "unit": "ns",
+            "range": "± 837137.8721529986"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.List_SelectByIndex(ItemCount: 100000)",
+            "value": 79.09920710750988,
+            "unit": "ns",
+            "range": "± 0.22011232736647163"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.ImmutableSortedSet_SelectAvl(ItemCount: 100000)",
+            "value": 2637.935137968797,
+            "unit": "ns",
+            "range": "± 6.78198159648346"
+          },
+          {
+            "name": "RankedMultiSetBenchmark.RankedMultiSet_Select(ItemCount: 100000)",
+            "value": 994.8784867745859,
+            "unit": "ns",
+            "range": "± 14.229968497183688"
+          },
+          {
+            "name": "BitSetBenchmark.BitArray_Xor(ItemCount: 1024)",
+            "value": 39.79879938881352,
+            "unit": "ns",
+            "range": "± 1.4067198719396474"
+          },
+          {
+            "name": "BitSetBenchmark.BitSet_Xor(ItemCount: 1024)",
+            "value": 909.2908996173313,
+            "unit": "ns",
+            "range": "± 1.312655611994751"
+          },
+          {
+            "name": "BitSetBenchmark.BitArray_Xor(ItemCount: 1000000)",
+            "value": 43424.14844304865,
+            "unit": "ns",
+            "range": "± 1345.1157981909876"
+          },
+          {
+            "name": "BitSetBenchmark.BitSet_Xor(ItemCount: 1000000)",
+            "value": 4546234.252604167,
+            "unit": "ns",
+            "range": "± 11341.407142263042"
+          },
+          {
+            "name": "CuckooFilterBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 9246.701788395008,
+            "unit": "ns",
+            "range": "± 247.89218137102372"
+          },
+          {
+            "name": "InvertibleBloomFilterBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 4128.191397857666,
+            "unit": "ns",
+            "range": "± 64.94069650079554"
+          },
+          {
+            "name": "KllSketchBenchmark.List_Add(ItemCount: 1000)",
+            "value": 1517.508062005043,
+            "unit": "ns",
+            "range": "± 85.44542190934138"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Add(ItemCount: 1000)",
+            "value": 50880.3762512207,
+            "unit": "ns",
+            "range": "± 244.92325227684634"
+          },
+          {
+            "name": "CuckooFilterBenchmark.CuckooFilter_Add(ItemCount: 1000)",
+            "value": 4456.839325233742,
+            "unit": "ns",
+            "range": "± 16.979259931161216"
+          },
+          {
+            "name": "InvertibleBloomFilterBenchmark.InvertibleBloomFilter_Add(ItemCount: 1000)",
+            "value": 10052.965122091358,
+            "unit": "ns",
+            "range": "± 13.775373997852697"
+          },
+          {
+            "name": "KllSketchBenchmark.KllSketch_Add(ItemCount: 1000)",
+            "value": 11384.30018036941,
+            "unit": "ns",
+            "range": "± 47.674181985108646"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_AddAvl(ItemCount: 1000)",
+            "value": 65177.53668682392,
+            "unit": "ns",
+            "range": "± 615.6119228530333"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Add(ItemCount: 1000)",
+            "value": 47092.43222867526,
+            "unit": "ns",
+            "range": "± 105.27383797429319"
+          },
+          {
+            "name": "CuckooFilterBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 3607534.331933594,
+            "unit": "ns",
+            "range": "± 72429.30838854524"
+          },
+          {
+            "name": "InvertibleBloomFilterBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 1245220.2976616754,
+            "unit": "ns",
+            "range": "± 24547.84162305758"
+          },
+          {
+            "name": "KllSketchBenchmark.List_Add(ItemCount: 100000)",
+            "value": 214596.3957746639,
+            "unit": "ns",
+            "range": "± 5522.377031505837"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Add(ItemCount: 100000)",
+            "value": 243666006.5714286,
+            "unit": "ns",
+            "range": "± 912369.2602544157"
+          },
+          {
+            "name": "CuckooFilterBenchmark.CuckooFilter_Add(ItemCount: 100000)",
+            "value": 1647396.2488839286,
+            "unit": "ns",
+            "range": "± 3627.7576907617427"
+          },
+          {
+            "name": "InvertibleBloomFilterBenchmark.InvertibleBloomFilter_Add(ItemCount: 100000)",
+            "value": 1021741.6984953703,
+            "unit": "ns",
+            "range": "± 1525.0888809549067"
+          },
+          {
+            "name": "KllSketchBenchmark.KllSketch_Add(ItemCount: 100000)",
+            "value": 3259116.8370535714,
+            "unit": "ns",
+            "range": "± 5055.697155371823"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_AddAvl(ItemCount: 100000)",
+            "value": 24532741.340401787,
+            "unit": "ns",
+            "range": "± 123831.54915467204"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Add(ItemCount: 100000)",
+            "value": 14067717.099158654,
+            "unit": "ns",
+            "range": "± 97357.66519507304"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_AnyOverlap(ItemCount: 1000)",
+            "value": 575202.8159360533,
+            "unit": "ns",
+            "range": "± 1355.6831657462587"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_AnyOverlap(ItemCount: 1000)",
+            "value": 30766.123536246163,
+            "unit": "ns",
+            "range": "± 61.33092099985788"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_AnyOverlap(ItemCount: 100000)",
+            "value": 1100309.3585668104,
+            "unit": "ns",
+            "range": "± 3553.355143669658"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_AnyOverlap(ItemCount: 100000)",
+            "value": 51185.17920156626,
+            "unit": "ns",
+            "range": "± 159.6889739149562"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 8328.381635665894,
+            "unit": "ns",
+            "range": "± 58.513003436617964"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_Build(ItemCount: 1000)",
+            "value": 9200.02620424543,
+            "unit": "ns",
+            "range": "± 26.26177150430166"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_Build(ItemCount: 1000)",
+            "value": 512.756952608232,
+            "unit": "ns",
+            "range": "± 22.679398763522087"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_Build(ItemCount: 1000)",
+            "value": 19103.30087062291,
+            "unit": "ns",
+            "range": "± 79.19139107210445"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 5014907.8496767245,
+            "unit": "ns",
+            "range": "± 36696.04696817285"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_Build(ItemCount: 100000)",
+            "value": 5090968.859375,
+            "unit": "ns",
+            "range": "± 12327.502042896851"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_Build(ItemCount: 100000)",
+            "value": 361830.4000805664,
+            "unit": "ns",
+            "range": "± 43117.53701605083"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_Build(ItemCount: 100000)",
+            "value": 8043870.497844827,
+            "unit": "ns",
+            "range": "± 62874.764916129985"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_Build(ItemCount: 1000000)",
+            "value": 59465395.11877396,
+            "unit": "ns",
+            "range": "± 512402.5509642849"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_Build(ItemCount: 1000000)",
+            "value": 60650900.7936508,
+            "unit": "ns",
+            "range": "± 195483.31570267235"
+          },
+          {
+            "name": "DisjointSetBenchmark.Dictionary_Components(ItemCount: 1000)",
+            "value": 10468.995357279875,
+            "unit": "ns",
+            "range": "± 304.09434924903144"
+          },
+          {
+            "name": "DisjointSetBenchmark.DisjointSet_Components(ItemCount: 1000)",
+            "value": 11791.972661972046,
+            "unit": "ns",
+            "range": "± 636.6807886536279"
+          },
+          {
+            "name": "DisjointSetBenchmark.Dictionary_Components(ItemCount: 100000)",
+            "value": 2744044.63671875,
+            "unit": "ns",
+            "range": "± 54151.05607502762"
+          },
+          {
+            "name": "DisjointSetBenchmark.DisjointSet_Components(ItemCount: 100000)",
+            "value": 2320196.904863911,
+            "unit": "ns",
+            "range": "± 41070.46409266568"
+          },
+          {
+            "name": "DisjointSetBenchmark.Dictionary_Connected(ItemCount: 1000)",
+            "value": 5010.803242124361,
+            "unit": "ns",
+            "range": "± 7.389695714011472"
+          },
+          {
+            "name": "DisjointSetBenchmark.DisjointSet_Connected(ItemCount: 1000)",
+            "value": 8844.995784301758,
+            "unit": "ns",
+            "range": "± 291.68766419721743"
+          },
+          {
+            "name": "DisjointSetBenchmark.Dictionary_Connected(ItemCount: 100000)",
+            "value": 108442.26143704928,
+            "unit": "ns",
+            "range": "± 282.4695980533728"
+          },
+          {
+            "name": "DisjointSetBenchmark.DisjointSet_Connected(ItemCount: 100000)",
+            "value": 203210.39396720097,
+            "unit": "ns",
+            "range": "± 494.9580407403652"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_Contains(ItemCount: 1000)",
+            "value": 11858896.04266827,
+            "unit": "ns",
+            "range": "± 9047.450344428726"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_Contains(ItemCount: 1000)",
+            "value": 2089889.1461838942,
+            "unit": "ns",
+            "range": "± 3428.830776802463"
+          },
+          {
+            "name": "CuckooFilterBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 3281.4262541257417,
+            "unit": "ns",
+            "range": "± 3.7289925079258412"
+          },
+          {
+            "name": "CuckooFilterBenchmark.CuckooFilter_Contains(ItemCount: 1000)",
+            "value": 4407.193906511579,
+            "unit": "ns",
+            "range": "± 5.438717848020495"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_Contains(ItemCount: 100000)",
+            "value": 22956264.45535714,
+            "unit": "ns",
+            "range": "± 150141.81910258587"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_Contains(ItemCount: 100000)",
+            "value": 4088342.900090144,
+            "unit": "ns",
+            "range": "± 57618.36249460048"
+          },
+          {
+            "name": "CuckooFilterBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1157823.4072265625,
+            "unit": "ns",
+            "range": "± 3654.1846948754323"
+          },
+          {
+            "name": "CuckooFilterBenchmark.CuckooFilter_Contains(ItemCount: 100000)",
+            "value": 1577225.1639122595,
+            "unit": "ns",
+            "range": "± 2019.2775923258696"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_Contains(ItemCount: 1000000)",
+            "value": 35011620.45432099,
+            "unit": "ns",
+            "range": "± 83886.54782279875"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_Contains(ItemCount: 1000000)",
+            "value": 5817608.245059743,
+            "unit": "ns",
+            "range": "± 224470.2783111791"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_ContainsBranching(ItemCount: 1000)",
+            "value": 11710208.715104166,
+            "unit": "ns",
+            "range": "± 27699.75193308464"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_ContainsBranching(ItemCount: 1000)",
+            "value": 5334272.471540178,
+            "unit": "ns",
+            "range": "± 141706.28957519063"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_ContainsBranching(ItemCount: 100000)",
+            "value": 22668658.3671875,
+            "unit": "ns",
+            "range": "± 572848.9397699831"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_ContainsBranching(ItemCount: 100000)",
+            "value": 8858780.236049106,
+            "unit": "ns",
+            "range": "± 5141.028638829571"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_ContainsBranching(ItemCount: 1000000)",
+            "value": 35099011.980952375,
+            "unit": "ns",
+            "range": "± 114061.67451318243"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_ContainsBranching(ItemCount: 1000000)",
+            "value": 10976800.470853366,
+            "unit": "ns",
+            "range": "± 174023.94513666484"
+          },
+          {
+            "name": "CuckooFilterBenchmark.HashSet_ContainsMissing(ItemCount: 1000)",
+            "value": 2937.377678341336,
+            "unit": "ns",
+            "range": "± 3.2083489878961626"
+          },
+          {
+            "name": "CuckooFilterBenchmark.CuckooFilter_ContainsMissing(ItemCount: 1000)",
+            "value": 7502.228463309152,
+            "unit": "ns",
+            "range": "± 10.009535246433021"
+          },
+          {
+            "name": "CuckooFilterBenchmark.HashSet_ContainsMissing(ItemCount: 100000)",
+            "value": 1474718.0221819195,
+            "unit": "ns",
+            "range": "± 10470.961989763886"
+          },
+          {
+            "name": "CuckooFilterBenchmark.CuckooFilter_ContainsMissing(ItemCount: 100000)",
+            "value": 801317.138671875,
+            "unit": "ns",
+            "range": "± 1559.7639036997402"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.Dictionary_Insert(ItemCount: 8)",
+            "value": 113.74779403209686,
+            "unit": "ns",
+            "range": "± 0.875071559348333"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.SmallDictionary_Insert(ItemCount: 8)",
+            "value": 45.794957968695414,
+            "unit": "ns",
+            "range": "± 0.3423258807075392"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.Dictionary_Insert(ItemCount: 64)",
+            "value": 572.0976428985596,
+            "unit": "ns",
+            "range": "± 14.134609760602032"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.SmallDictionary_Insert(ItemCount: 64)",
+            "value": 740.9630272388458,
+            "unit": "ns",
+            "range": "± 9.952992730692673"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.Dictionary_Lookup(ItemCount: 8)",
+            "value": 20.633054827268307,
+            "unit": "ns",
+            "range": "± 0.05070872679929679"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.SmallDictionary_Lookup(ItemCount: 8)",
+            "value": 18.950929041673888,
+            "unit": "ns",
+            "range": "± 0.9058870341697127"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.Dictionary_Lookup(ItemCount: 64)",
+            "value": 167.30753529482874,
+            "unit": "ns",
+            "range": "± 0.1825975104721261"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.SmallDictionary_Lookup(ItemCount: 64)",
+            "value": 661.2419273771088,
+            "unit": "ns",
+            "range": "± 3.6666831715527293"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Lookup(ItemCount: 1000)",
+            "value": 12249.554451778018,
+            "unit": "ns",
+            "range": "± 53.32725319339049"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_LookupAvl(ItemCount: 1000)",
+            "value": 17972.66204307819,
+            "unit": "ns",
+            "range": "± 180.11394044019056"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Lookup(ItemCount: 1000)",
+            "value": 11254.087079184395,
+            "unit": "ns",
+            "range": "± 440.47845682078196"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Lookup(ItemCount: 100000)",
+            "value": 8985394.619342672,
+            "unit": "ns",
+            "range": "± 35885.381002118775"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_LookupAvl(ItemCount: 100000)",
+            "value": 14701722.354266826,
+            "unit": "ns",
+            "range": "± 107395.77440299945"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Lookup(ItemCount: 100000)",
+            "value": 8590999.98984375,
+            "unit": "ns",
+            "range": "± 38867.1972874626"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_LowerBound(ItemCount: 1000)",
+            "value": 11884912.669642856,
+            "unit": "ns",
+            "range": "± 14487.196478969045"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_LowerBound(ItemCount: 1000)",
+            "value": 1651320.3109509698,
+            "unit": "ns",
+            "range": "± 13371.24203161792"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_LowerBound(ItemCount: 100000)",
+            "value": 23826998.261160713,
+            "unit": "ns",
+            "range": "± 17004.019013569683"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_LowerBound(ItemCount: 100000)",
+            "value": 3924373.4837015085,
+            "unit": "ns",
+            "range": "± 18624.12279069009"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.Array_LowerBound(ItemCount: 1000000)",
+            "value": 35287639.873809524,
+            "unit": "ns",
+            "range": "± 100628.36216376656"
+          },
+          {
+            "name": "FrozenSortedSetBenchmark.FrozenSortedSet_LowerBound(ItemCount: 1000000)",
+            "value": 5417849.896282327,
+            "unit": "ns",
+            "range": "± 35207.722050845354"
+          },
+          {
+            "name": "KllSketchBenchmark.List_Mixed(ItemCount: 1000)",
+            "value": 10714.044127831092,
+            "unit": "ns",
+            "range": "± 67.17529692647335"
+          },
+          {
+            "name": "KllSketchBenchmark.KllSketch_Mixed(ItemCount: 1000)",
+            "value": 14394.583233969552,
+            "unit": "ns",
+            "range": "± 76.9578509534862"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Mixed(ItemCount: 1000)",
+            "value": 155265.17538217397,
+            "unit": "ns",
+            "range": "± 1650.1209080422802"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedDictionary_MixedTreeWalk(ItemCount: 1000)",
+            "value": 5864974.664341518,
+            "unit": "ns",
+            "range": "± 47046.83303111964"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_MixedAvl(ItemCount: 1000)",
+            "value": 190014.74356815734,
+            "unit": "ns",
+            "range": "± 4878.565990274328"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Mixed(ItemCount: 1000)",
+            "value": 118590.32260018808,
+            "unit": "ns",
+            "range": "± 255.62175811831258"
+          },
+          {
+            "name": "KllSketchBenchmark.List_Mixed(ItemCount: 100000)",
+            "value": 7055041.708912037,
+            "unit": "ns",
+            "range": "± 25652.923758381985"
+          },
+          {
+            "name": "KllSketchBenchmark.KllSketch_Mixed(ItemCount: 100000)",
+            "value": 3275334.416155134,
+            "unit": "ns",
+            "range": "± 5940.148762076448"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Mixed(ItemCount: 100000)",
+            "value": 9791691.076322116,
+            "unit": "ns",
+            "range": "± 48347.1807220911"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedDictionary_MixedTreeWalk(ItemCount: 100000)",
+            "value": 1621815360.8648648,
+            "unit": "ns",
+            "range": "± 37444402.40767671"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_MixedAvl(ItemCount: 100000)",
+            "value": 359790.1099121094,
+            "unit": "ns",
+            "range": "± 8008.316513562008"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Mixed(ItemCount: 100000)",
+            "value": 156889.89464490168,
+            "unit": "ns",
+            "range": "± 1896.8905103768532"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_PointQuery(ItemCount: 1000)",
+            "value": 885182.2820457176,
+            "unit": "ns",
+            "range": "± 2906.886285873763"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_PointQuery(ItemCount: 1000)",
+            "value": 36967.171060415414,
+            "unit": "ns",
+            "range": "± 59.343219520228836"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_PointQuery(ItemCount: 100000)",
+            "value": 257915067.86206895,
+            "unit": "ns",
+            "range": "± 2066631.3597725236"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_PointQuery(ItemCount: 100000)",
+            "value": 1694763.9271955818,
+            "unit": "ns",
+            "range": "± 14697.279548797434"
+          },
+          {
+            "name": "KllSketchBenchmark.List_Query(ItemCount: 1000)",
+            "value": 116.00557500000002,
+            "unit": "ns",
+            "range": "± 12.808976344907387"
+          },
+          {
+            "name": "KllSketchBenchmark.KllSketch_Query(ItemCount: 1000)",
+            "value": 352.99237499999987,
+            "unit": "ns",
+            "range": "± 11.867107577209673"
+          },
+          {
+            "name": "KllSketchBenchmark.List_Query(ItemCount: 100000)",
+            "value": 4842.89048275862,
+            "unit": "ns",
+            "range": "± 31.169813633054318"
+          },
+          {
+            "name": "KllSketchBenchmark.KllSketch_Query(ItemCount: 100000)",
+            "value": 1865.2242857142858,
+            "unit": "ns",
+            "range": "± 4.670007761173204"
+          },
+          {
+            "name": "KllSketchBenchmark.Array_QueryPresorted(ItemCount: 1000)",
+            "value": 0.46471286192536354,
+            "unit": "ns",
+            "range": "± 0.004048021348759099"
+          },
+          {
+            "name": "KllSketchBenchmark.KllSketch_QueryPresorted(ItemCount: 1000)",
+            "value": 7.649447360138098,
+            "unit": "ns",
+            "range": "± 0.5376810725998803"
+          },
+          {
+            "name": "KllSketchBenchmark.Array_QueryPresorted(ItemCount: 100000)",
+            "value": 0.4466957412660122,
+            "unit": "ns",
+            "range": "± 0.0028795745515103094"
+          },
+          {
+            "name": "KllSketchBenchmark.KllSketch_QueryPresorted(ItemCount: 100000)",
+            "value": 7.892695998323375,
+            "unit": "ns",
+            "range": "± 0.16975575227662798"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_RangeScan(ItemCount: 1000)",
+            "value": 28.69735467008182,
+            "unit": "ns",
+            "range": "± 0.29851472254899336"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_RangeScanAvl(ItemCount: 1000)",
+            "value": 99.99184359822955,
+            "unit": "ns",
+            "range": "± 0.9300815937424878"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_RangeScan(ItemCount: 1000)",
+            "value": 25.024986445903778,
+            "unit": "ns",
+            "range": "± 0.10451064577700177"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_RangeScan(ItemCount: 100000)",
+            "value": 1303.9817103068033,
+            "unit": "ns",
+            "range": "± 11.950411158910105"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_RangeScanAvl(ItemCount: 100000)",
+            "value": 12528.455774034772,
+            "unit": "ns",
+            "range": "± 11.816660868482506"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_RangeScan(ItemCount: 100000)",
+            "value": 1582.071663100144,
+            "unit": "ns",
+            "range": "± 2.4778035224372474"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Rank(ItemCount: 1000)",
+            "value": 1159.994216305869,
+            "unit": "ns",
+            "range": "± 3.8445030351393035"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_RankAvl(ItemCount: 1000)",
+            "value": 1992.5311402945683,
+            "unit": "ns",
+            "range": "± 3.8900834803674775"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Rank(ItemCount: 1000)",
+            "value": 1257.8051738739014,
+            "unit": "ns",
+            "range": "± 35.018788373907945"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Rank(ItemCount: 100000)",
+            "value": 1934.5668382997867,
+            "unit": "ns",
+            "range": "± 4.685798674281035"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_RankAvl(ItemCount: 100000)",
+            "value": 6889.474849155971,
+            "unit": "ns",
+            "range": "± 14.3045219379967"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Rank(ItemCount: 100000)",
+            "value": 2131.613358282274,
+            "unit": "ns",
+            "range": "± 57.1050244432815"
+          },
+          {
+            "name": "InvertibleBloomFilterBenchmark.HashSet_Reconcile(ItemCount: 1000)",
+            "value": 20701.65335489909,
+            "unit": "ns",
+            "range": "± 222.92155538316825"
+          },
+          {
+            "name": "InvertibleBloomFilterBenchmark.InvertibleBloomFilter_Reconcile(ItemCount: 1000)",
+            "value": 19805.734359215046,
+            "unit": "ns",
+            "range": "± 29.68240847927687"
+          },
+          {
+            "name": "InvertibleBloomFilterBenchmark.HashSet_Reconcile(ItemCount: 100000)",
+            "value": 4886490.648716518,
+            "unit": "ns",
+            "range": "± 19196.268031682022"
+          },
+          {
+            "name": "InvertibleBloomFilterBenchmark.InvertibleBloomFilter_Reconcile(ItemCount: 100000)",
+            "value": 2056965.20703125,
+            "unit": "ns",
+            "range": "± 3967.0158422327527"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.Dictionary_Remove(ItemCount: 8)",
+            "value": 117.375,
+            "unit": "ns",
+            "range": "± 33.53770246917631"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.SmallDictionary_Remove(ItemCount: 8)",
+            "value": 159.6401515151515,
+            "unit": "ns",
+            "range": "± 23.981251773376826"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.Dictionary_Remove(ItemCount: 64)",
+            "value": 379.7706766917293,
+            "unit": "ns",
+            "range": "± 41.74655271914746"
+          },
+          {
+            "name": "SmallDictionaryBenchmark.SmallDictionary_Remove(ItemCount: 64)",
+            "value": 742.4438502673797,
+            "unit": "ns",
+            "range": "± 284.82913346621905"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Remove(ItemCount: 1000)",
+            "value": 83020.83791208791,
+            "unit": "ns",
+            "range": "± 5043.125685737557"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_RemoveAvl(ItemCount: 1000)",
+            "value": 95010.41860465116,
+            "unit": "ns",
+            "range": "± 4366.454716061361"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Remove(ItemCount: 1000)",
+            "value": 81280.70588235294,
+            "unit": "ns",
+            "range": "± 2252.6124971660333"
+          },
+          {
+            "name": "CuckooFilterBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 8702.58210703532,
+            "unit": "ns",
+            "range": "± 128.4096060817906"
+          },
+          {
+            "name": "CuckooFilterBenchmark.CuckooFilter_Remove(ItemCount: 1000)",
+            "value": 9110.018087659564,
+            "unit": "ns",
+            "range": "± 14.73012122318975"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Remove(ItemCount: 100000)",
+            "value": 242507697.13793105,
+            "unit": "ns",
+            "range": "± 1334846.7794530822"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_RemoveAvl(ItemCount: 100000)",
+            "value": 23061879.724137932,
+            "unit": "ns",
+            "range": "± 323386.2893023767"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Remove(ItemCount: 100000)",
+            "value": 12955116.75,
+            "unit": "ns",
+            "range": "± 46858.94520763589"
+          },
+          {
+            "name": "CuckooFilterBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 2883404.927980886,
+            "unit": "ns",
+            "range": "± 150839.61762351642"
+          },
+          {
+            "name": "CuckooFilterBenchmark.CuckooFilter_Remove(ItemCount: 100000)",
+            "value": 3313235.2396334135,
+            "unit": "ns",
+            "range": "± 2994.515928286963"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Select(ItemCount: 1000)",
+            "value": 70.15275385379792,
+            "unit": "ns",
+            "range": "± 0.11972794701430735"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_SelectAvl(ItemCount: 1000)",
+            "value": 614.5656946676748,
+            "unit": "ns",
+            "range": "± 4.838425677174191"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Select(ItemCount: 1000)",
+            "value": 226.8584434900965,
+            "unit": "ns",
+            "range": "± 0.385049456450856"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.SortedList_Select(ItemCount: 100000)",
+            "value": 75.55022059988093,
+            "unit": "ns",
+            "range": "± 0.41861375017653774"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.ImmutableSortedSet_SelectAvl(ItemCount: 100000)",
+            "value": 2405.9415603920265,
+            "unit": "ns",
+            "range": "± 2.6659106942420165"
+          },
+          {
+            "name": "RankedDictionaryBenchmark.RankedDictionary_Select(ItemCount: 100000)",
+            "value": 748.487759201615,
+            "unit": "ns",
+            "range": "± 58.87098350111368"
+          },
+          {
+            "name": "RollingQuantileBenchmark.Array_Slide(ItemCount: 1000)",
+            "value": 131534.0472728588,
+            "unit": "ns",
+            "range": "± 1338.0454990239778"
+          },
+          {
+            "name": "RollingQuantileBenchmark.RollingQuantile_Slide(ItemCount: 1000)",
+            "value": 54910.684967041016,
+            "unit": "ns",
+            "range": "± 653.8145146581136"
+          },
+          {
+            "name": "RollingQuantileBenchmark.Array_Slide(ItemCount: 10000)",
+            "value": 289691.1278250558,
+            "unit": "ns",
+            "range": "± 640.9807255993082"
+          },
+          {
+            "name": "RollingQuantileBenchmark.RollingQuantile_Slide(ItemCount: 10000)",
+            "value": 70879.23644147601,
+            "unit": "ns",
+            "range": "± 870.7735086520591"
+          },
+          {
+            "name": "RollingQuantileBenchmark.Array_Slide(ItemCount: 100000)",
+            "value": 1714365.8084542411,
+            "unit": "ns",
+            "range": "± 3740.59721539352"
+          },
+          {
+            "name": "RollingQuantileBenchmark.RollingQuantile_Slide(ItemCount: 100000)",
+            "value": 96990.91829833985,
+            "unit": "ns",
+            "range": "± 636.939251431978"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_SortedScan(ItemCount: 1000)",
+            "value": 358137.88700810185,
+            "unit": "ns",
+            "range": "± 850.0929325983063"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_SortedScan(ItemCount: 1000)",
+            "value": 36875.80336893016,
+            "unit": "ns",
+            "range": "± 116.12746930981847"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_SortedScan(ItemCount: 100000)",
+            "value": 36725941.56871794,
+            "unit": "ns",
+            "range": "± 1812533.8127223225"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_SortedScan(ItemCount: 100000)",
+            "value": 1692132.8454337285,
+            "unit": "ns",
+            "range": "± 16812.671736159937"
+          },
+          {
+            "name": "DisjointSetBenchmark.Dictionary_Union(ItemCount: 1000)",
+            "value": 60972.85164352943,
+            "unit": "ns",
+            "range": "± 1057.5557954849278"
+          },
+          {
+            "name": "DisjointSetBenchmark.DisjointSet_Union(ItemCount: 1000)",
+            "value": 19699.379566061085,
+            "unit": "ns",
+            "range": "± 127.74571562681284"
+          },
+          {
+            "name": "DisjointSetBenchmark.Dictionary_Union(ItemCount: 100000)",
+            "value": 34763179.71491228,
+            "unit": "ns",
+            "range": "± 1106100.8102814462"
+          },
+          {
+            "name": "DisjointSetBenchmark.DisjointSet_Union(ItemCount: 100000)",
+            "value": 5479799.083243535,
+            "unit": "ns",
+            "range": "± 110166.25996219476"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_WindowQuery(ItemCount: 1000)",
+            "value": 1109463.0268102575,
+            "unit": "ns",
+            "range": "± 77908.06986607597"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_WindowQuery(ItemCount: 1000)",
+            "value": 65991.28490984881,
+            "unit": "ns",
+            "range": "± 103.51903452840229"
+          },
+          {
+            "name": "IntervalTreeBenchmark.List_WindowQuery(ItemCount: 100000)",
+            "value": 357000597.85714287,
+            "unit": "ns",
+            "range": "± 794472.1722366512"
+          },
+          {
+            "name": "IntervalTreeBenchmark.IntervalTree_WindowQuery(ItemCount: 100000)",
+            "value": 4848533.285993303,
+            "unit": "ns",
+            "range": "± 196076.9209778896"
+          },
+          {
+            "name": "EnumSetBenchmark.HashSet_Add",
+            "value": 422.39596983482096,
+            "unit": "ns",
+            "range": "± 1.4662525188924107"
+          },
+          {
+            "name": "EnumSetBenchmark.EnumSet_Add",
+            "value": 74.95881917434079,
+            "unit": "ns",
+            "range": "± 0.5940746324724813"
+          },
+          {
+            "name": "DDSketchBenchmark.List_Add(ItemCount: 1000)",
+            "value": 1621.0960306440081,
+            "unit": "ns",
+            "range": "± 10.375111618028088"
+          },
+          {
+            "name": "SparseSetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 3440.4327259721426,
+            "unit": "ns",
+            "range": "± 45.204984879285014"
+          },
+          {
+            "name": "ThetaSketchBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 8418.891327449253,
+            "unit": "ns",
+            "range": "± 326.52642723243326"
+          },
+          {
+            "name": "DDSketchBenchmark.DDSketch_Add(ItemCount: 1000)",
+            "value": 8020.790369104456,
+            "unit": "ns",
+            "range": "± 45.45836501349765"
+          },
+          {
+            "name": "SparseSetBenchmark.SparseSet_Add(ItemCount: 1000)",
+            "value": 3652.1648963928224,
+            "unit": "ns",
+            "range": "± 22.78426875426621"
+          },
+          {
+            "name": "ThetaSketchBenchmark.ThetaSketch_Add(ItemCount: 1000)",
+            "value": 7010.568327683669,
+            "unit": "ns",
+            "range": "± 61.59510358482662"
+          },
+          {
+            "name": "DDSketchBenchmark.List_Add(ItemCount: 100000)",
+            "value": 307547.5772810172,
+            "unit": "ns",
+            "range": "± 15570.237504054949"
+          },
+          {
+            "name": "SparseSetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 1267754.26444639,
+            "unit": "ns",
+            "range": "± 16749.48084641787"
+          },
+          {
+            "name": "ThetaSketchBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 3307261.365690104,
+            "unit": "ns",
+            "range": "± 42584.10356184173"
+          },
+          {
+            "name": "DDSketchBenchmark.DDSketch_Add(ItemCount: 100000)",
+            "value": 744417.0195835659,
+            "unit": "ns",
+            "range": "± 2192.111744938668"
+          },
+          {
+            "name": "SparseSetBenchmark.SparseSet_Add(ItemCount: 100000)",
+            "value": 1032142.7431867733,
+            "unit": "ns",
+            "range": "± 28107.523329815333"
+          },
+          {
+            "name": "ThetaSketchBenchmark.ThetaSketch_Add(ItemCount: 100000)",
+            "value": 1329980.6095145089,
+            "unit": "ns",
+            "range": "± 1633.7566681994006"
+          },
+          {
+            "name": "RTreeBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 1568.036517906189,
+            "unit": "ns",
+            "range": "± 7.039323780220752"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_Build(ItemCount: 1000)",
+            "value": 109378.04051513672,
+            "unit": "ns",
+            "range": "± 5054.216015816787"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 937.019040788923,
+            "unit": "ns",
+            "range": "± 2.9232739544050483"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_Build(ItemCount: 1000)",
+            "value": 72002.57652452256,
+            "unit": "ns",
+            "range": "± 2296.2029162883205"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Dictionary_Build(ItemCount: 1000)",
+            "value": 92444.05903038612,
+            "unit": "ns",
+            "range": "± 1099.468697566747"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Build(ItemCount: 1000)",
+            "value": 91000.21934291294,
+            "unit": "ns",
+            "range": "± 1330.1426960172726"
+          },
+          {
+            "name": "RTreeBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 446914.38330078125,
+            "unit": "ns",
+            "range": "± 8757.284920897782"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_Build(ItemCount: 100000)",
+            "value": 44675428.75,
+            "unit": "ns",
+            "range": "± 231992.1856861128"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 433207.09506225586,
+            "unit": "ns",
+            "range": "± 153649.47487386275"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_Build(ItemCount: 100000)",
+            "value": 20273742.308035713,
+            "unit": "ns",
+            "range": "± 42011.51033427496"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Dictionary_Build(ItemCount: 100000)",
+            "value": 39097494.004267745,
+            "unit": "ns",
+            "range": "± 2025508.7344374156"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Build(ItemCount: 100000)",
+            "value": 16773148.1359375,
+            "unit": "ns",
+            "range": "± 150437.44949080094"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Array_BuildTight(ItemCount: 1000)",
+            "value": 82885.94534505208,
+            "unit": "ns",
+            "range": "± 1278.7627089521272"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_BuildTight(ItemCount: 1000)",
+            "value": 90260.13129679362,
+            "unit": "ns",
+            "range": "± 1687.5145276880307"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Array_BuildTight(ItemCount: 100000)",
+            "value": 17916106.918256577,
+            "unit": "ns",
+            "range": "± 1094366.5513536562"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_BuildTight(ItemCount: 100000)",
+            "value": 16894526.440193966,
+            "unit": "ns",
+            "range": "± 172595.64219320886"
+          },
+          {
+            "name": "SparseSetBenchmark.HashSet_ClearRefill(ItemCount: 1000)",
+            "value": 3164.573109081813,
+            "unit": "ns",
+            "range": "± 16.94796216979646"
+          },
+          {
+            "name": "SparseSetBenchmark.SparseSet_ClearRefill(ItemCount: 1000)",
+            "value": 2490.6527745477083,
+            "unit": "ns",
+            "range": "± 143.74646193800268"
+          },
+          {
+            "name": "SparseSetBenchmark.HashSet_ClearRefill(ItemCount: 100000)",
+            "value": 991824.7805091594,
+            "unit": "ns",
+            "range": "± 4291.873711699671"
+          },
+          {
+            "name": "SparseSetBenchmark.SparseSet_ClearRefill(ItemCount: 100000)",
+            "value": 348367.70413773146,
+            "unit": "ns",
+            "range": "± 11670.39196005046"
+          },
+          {
+            "name": "EnumSetBenchmark.HashSet_Contains",
+            "value": 79.69201726383633,
+            "unit": "ns",
+            "range": "± 0.10659390291012155"
+          },
+          {
+            "name": "EnumSetBenchmark.EnumSet_Contains",
+            "value": 33.214891793472425,
+            "unit": "ns",
+            "range": "± 0.04159061593253948"
+          },
+          {
+            "name": "SparseSetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 2490.0420412523995,
+            "unit": "ns",
+            "range": "± 4.3357074384253735"
+          },
+          {
+            "name": "SparseSetBenchmark.SparseSet_Contains(ItemCount: 1000)",
+            "value": 865.8276977867915,
+            "unit": "ns",
+            "range": "± 1.167267241853104"
+          },
+          {
+            "name": "SparseSetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 963686.6229422434,
+            "unit": "ns",
+            "range": "± 8479.006297135094"
+          },
+          {
+            "name": "SparseSetBenchmark.SparseSet_Contains(ItemCount: 100000)",
+            "value": 229596.63301595053,
+            "unit": "ns",
+            "range": "± 1255.7877287249883"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.Dictionary_Count(ItemCount: 1000)",
+            "value": 4417.751007352556,
+            "unit": "ns",
+            "range": "± 44.33128599361513"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.CelerityMultiSet_Count(ItemCount: 1000)",
+            "value": 2523.6959010157093,
+            "unit": "ns",
+            "range": "± 45.37615737384167"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.Dictionary_Count(ItemCount: 100000)",
+            "value": 816449.9854189117,
+            "unit": "ns",
+            "range": "± 5951.852919515181"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.CelerityMultiSet_Count(ItemCount: 100000)",
+            "value": 473020.29256184894,
+            "unit": "ns",
+            "range": "± 2861.46264073318"
+          },
+          {
+            "name": "DequeBenchmark.LinkedList_Enumerate(ItemCount: 1000)",
+            "value": 1426.1744724682399,
+            "unit": "ns",
+            "range": "± 0.7346241723366533"
+          },
+          {
+            "name": "DequeBenchmark.Deque_Enumerate(ItemCount: 1000)",
+            "value": 762.6101899828229,
+            "unit": "ns",
+            "range": "± 3.5977084486172135"
+          },
+          {
+            "name": "DequeBenchmark.LinkedList_Enumerate(ItemCount: 100000)",
+            "value": 194713.2202252327,
+            "unit": "ns",
+            "range": "± 7884.0488034714135"
+          },
+          {
+            "name": "DequeBenchmark.Deque_Enumerate(ItemCount: 100000)",
+            "value": 63318.01243760851,
+            "unit": "ns",
+            "range": "± 995.0690404543572"
+          },
+          {
+            "name": "ThetaSketchBenchmark.HashSet_Intersect(ItemCount: 1000)",
+            "value": 2933.410511425563,
+            "unit": "ns",
+            "range": "± 10.666037985754043"
+          },
+          {
+            "name": "ThetaSketchBenchmark.ThetaSketch_Intersect(ItemCount: 1000)",
+            "value": 1828.8102561102974,
+            "unit": "ns",
+            "range": "± 6.199255316852211"
+          },
+          {
+            "name": "ThetaSketchBenchmark.HashSet_Intersect(ItemCount: 100000)",
+            "value": 1671241.970770474,
+            "unit": "ns",
+            "range": "± 4451.611347377481"
+          },
+          {
+            "name": "ThetaSketchBenchmark.ThetaSketch_Intersect(ItemCount: 100000)",
+            "value": 35676.295717366535,
+            "unit": "ns",
+            "range": "± 470.4859580988486"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_KNearest(ItemCount: 1000)",
+            "value": 3197807.621310764,
+            "unit": "ns",
+            "range": "± 9520.792717615826"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_KNearest(ItemCount: 1000)",
+            "value": 1045941.595594618,
+            "unit": "ns",
+            "range": "± 13832.964557323656"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_KNearest(ItemCount: 100000)",
+            "value": 158188748.53703704,
+            "unit": "ns",
+            "range": "± 11219729.696014833"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_KNearest(ItemCount: 100000)",
+            "value": 1434185.730390625,
+            "unit": "ns",
+            "range": "± 11704.895413444972"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 2046.46283170912,
+            "unit": "ns",
+            "range": "± 4.372811190771972"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.CelerityMultiSet_Lookup(ItemCount: 1000)",
+            "value": 1376.7732931992102,
+            "unit": "ns",
+            "range": "± 5.8461266319151415"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 288209.8225848858,
+            "unit": "ns",
+            "range": "± 580.6741951748767"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.CelerityMultiSet_Lookup(ItemCount: 100000)",
+            "value": 162483.65604248046,
+            "unit": "ns",
+            "range": "± 264.3382877525582"
+          },
+          {
+            "name": "DDSketchBenchmark.List_Mixed(ItemCount: 1000)",
+            "value": 9925.361623693396,
+            "unit": "ns",
+            "range": "± 171.56616703093954"
+          },
+          {
+            "name": "DDSketchBenchmark.DDSketch_Mixed(ItemCount: 1000)",
+            "value": 8486.453544071743,
+            "unit": "ns",
+            "range": "± 87.06116362557842"
+          },
+          {
+            "name": "DDSketchBenchmark.List_Mixed(ItemCount: 100000)",
+            "value": 6692468.6552734375,
+            "unit": "ns",
+            "range": "± 35191.367133536914"
+          },
+          {
+            "name": "DDSketchBenchmark.DDSketch_Mixed(ItemCount: 100000)",
+            "value": 740547.573125,
+            "unit": "ns",
+            "range": "± 2054.7055206387713"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_NearestQuery(ItemCount: 1000)",
+            "value": 836945.383582482,
+            "unit": "ns",
+            "range": "± 2247.039178198994"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_NearestQuery(ItemCount: 1000)",
+            "value": 124181.43625313895,
+            "unit": "ns",
+            "range": "± 942.3179751295744"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_NearestQuery(ItemCount: 100000)",
+            "value": 88346535.08620688,
+            "unit": "ns",
+            "range": "± 1061439.482096053"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_NearestQuery(ItemCount: 100000)",
+            "value": 233634.9128136268,
+            "unit": "ns",
+            "range": "± 1009.9855287502552"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_NearestSorted(ItemCount: 1000)",
+            "value": 109322.08811078753,
+            "unit": "ns",
+            "range": "± 2353.0208869411026"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_NearestSorted(ItemCount: 1000)",
+            "value": 123658.08544921875,
+            "unit": "ns",
+            "range": "± 673.6333676936458"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_NearestSorted(ItemCount: 100000)",
+            "value": 541721.3219625539,
+            "unit": "ns",
+            "range": "± 2159.3553071638726"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_NearestSorted(ItemCount: 100000)",
+            "value": 235156.7651803153,
+            "unit": "ns",
+            "range": "± 2979.102777700454"
+          },
+          {
+            "name": "CompressedGraphBenchmark.List_Neighbors(ItemCount: 1000)",
+            "value": 5185.373120371501,
+            "unit": "ns",
+            "range": "± 622.2142634031964"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Neighbors(ItemCount: 1000)",
+            "value": 3620.697737579346,
+            "unit": "ns",
+            "range": "± 23.448640695574653"
+          },
+          {
+            "name": "CompressedGraphBenchmark.List_Neighbors(ItemCount: 100000)",
+            "value": 1719790.2155172413,
+            "unit": "ns",
+            "range": "± 8666.552057141162"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Neighbors(ItemCount: 100000)",
+            "value": 1228933.4928747106,
+            "unit": "ns",
+            "range": "± 2966.413101910752"
+          },
+          {
+            "name": "RTreeBenchmark.Array_OverlapQuery(ItemCount: 1000)",
+            "value": 3386292.669596354,
+            "unit": "ns",
+            "range": "± 4763.458691166779"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_OverlapQuery(ItemCount: 1000)",
+            "value": 216482.56915690104,
+            "unit": "ns",
+            "range": "± 701.5401352708585"
+          },
+          {
+            "name": "RTreeBenchmark.Array_OverlapQuery(ItemCount: 100000)",
+            "value": 447647147.55172414,
+            "unit": "ns",
+            "range": "± 1285562.9334370156"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_OverlapQuery(ItemCount: 100000)",
+            "value": 2641224.7165715145,
+            "unit": "ns",
+            "range": "± 34984.80769998418"
+          },
+          {
+            "name": "RTreeBenchmark.Array_OverlapSorted(ItemCount: 1000)",
+            "value": 266933.1619873047,
+            "unit": "ns",
+            "range": "± 15541.613419396395"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_OverlapSorted(ItemCount: 1000)",
+            "value": 217418.81450544085,
+            "unit": "ns",
+            "range": "± 563.0781480878074"
+          },
+          {
+            "name": "RTreeBenchmark.Array_OverlapSorted(ItemCount: 100000)",
+            "value": 25330174.295138888,
+            "unit": "ns",
+            "range": "± 25906.177176434747"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_OverlapSorted(ItemCount: 100000)",
+            "value": 2610148.6114783655,
+            "unit": "ns",
+            "range": "± 3385.9140312005234"
+          },
+          {
+            "name": "RTreeBenchmark.Array_PointQuery(ItemCount: 1000)",
+            "value": 2873797.9383370536,
+            "unit": "ns",
+            "range": "± 5907.041355561763"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_PointQuery(ItemCount: 1000)",
+            "value": 140380.88199589172,
+            "unit": "ns",
+            "range": "± 244.47197727588278"
+          },
+          {
+            "name": "RTreeBenchmark.Array_PointQuery(ItemCount: 100000)",
+            "value": 401040548.60714287,
+            "unit": "ns",
+            "range": "± 1655031.491211535"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_PointQuery(ItemCount: 100000)",
+            "value": 1412854.0611255786,
+            "unit": "ns",
+            "range": "± 1827.2292333754572"
+          },
+          {
+            "name": "RTreeBenchmark.Array_PointSorted(ItemCount: 1000)",
+            "value": 145582.38575846356,
+            "unit": "ns",
+            "range": "± 1026.97649148323"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_PointSorted(ItemCount: 1000)",
+            "value": 140531.1243460519,
+            "unit": "ns",
+            "range": "± 491.129428590907"
+          },
+          {
+            "name": "RTreeBenchmark.Array_PointSorted(ItemCount: 100000)",
+            "value": 14873082.28761574,
+            "unit": "ns",
+            "range": "± 154833.8831349248"
+          },
+          {
+            "name": "RTreeBenchmark.RTree_PointSorted(ItemCount: 100000)",
+            "value": 1417912.6962890625,
+            "unit": "ns",
+            "range": "± 1858.6780073140205"
+          },
+          {
+            "name": "DequeBenchmark.LinkedList_PushFront(ItemCount: 1000)",
+            "value": 15002.333333333334,
+            "unit": "ns",
+            "range": "± 598.9409627301828"
+          },
+          {
+            "name": "DequeBenchmark.Deque_PushFront(ItemCount: 1000)",
+            "value": 4381.696428571428,
+            "unit": "ns",
+            "range": "± 1091.2870210821616"
+          },
+          {
+            "name": "DequeBenchmark.LinkedList_PushFront(ItemCount: 100000)",
+            "value": 1476892.6371681415,
+            "unit": "ns",
+            "range": "± 70024.61391540198"
+          },
+          {
+            "name": "DequeBenchmark.Deque_PushFront(ItemCount: 100000)",
+            "value": 394498.538961039,
+            "unit": "ns",
+            "range": "± 17810.309360911073"
+          },
+          {
+            "name": "MinHashLshIndexBenchmark.List_Query(ItemCount: 1000)",
+            "value": 11523259.570052084,
+            "unit": "ns",
+            "range": "± 41143.776251855335"
+          },
+          {
+            "name": "MinHashLshIndexBenchmark.MinHashLshIndex_Query(ItemCount: 1000)",
+            "value": 31329.01821195162,
+            "unit": "ns",
+            "range": "± 64.59380378308448"
+          },
+          {
+            "name": "DDSketchBenchmark.List_Query(ItemCount: 1000)",
+            "value": 8516.396178025465,
+            "unit": "ns",
+            "range": "± 15.090460137771244"
+          },
+          {
+            "name": "DDSketchBenchmark.DDSketch_Query(ItemCount: 1000)",
+            "value": 166.34131921254672,
+            "unit": "ns",
+            "range": "± 0.9683567538816239"
+          },
+          {
+            "name": "MinHashLshIndexBenchmark.List_Query(ItemCount: 100000)",
+            "value": 1162486731.142857,
+            "unit": "ns",
+            "range": "± 88932176.0065812"
+          },
+          {
+            "name": "MinHashLshIndexBenchmark.MinHashLshIndex_Query(ItemCount: 100000)",
+            "value": 35079.70944424333,
+            "unit": "ns",
+            "range": "± 506.99589551049405"
+          },
+          {
+            "name": "DDSketchBenchmark.List_Query(ItemCount: 100000)",
+            "value": 6368383.632378472,
+            "unit": "ns",
+            "range": "± 11610.01037986428"
+          },
+          {
+            "name": "DDSketchBenchmark.DDSketch_Query(ItemCount: 100000)",
+            "value": 210.68365519622276,
+            "unit": "ns",
+            "range": "± 1.0332625041030423"
+          },
+          {
+            "name": "DDSketchBenchmark.Array_QueryPresorted(ItemCount: 1000)",
+            "value": 0.3008060964445273,
+            "unit": "ns",
+            "range": "± 0.0025184854839155665"
+          },
+          {
+            "name": "DDSketchBenchmark.DDSketch_QueryPresorted(ItemCount: 1000)",
+            "value": 166.09657230547495,
+            "unit": "ns",
+            "range": "± 0.5570975756085491"
+          },
+          {
+            "name": "DDSketchBenchmark.Array_QueryPresorted(ItemCount: 100000)",
+            "value": 0.26339567576845485,
+            "unit": "ns",
+            "range": "± 0.0011189089604414489"
+          },
+          {
+            "name": "DDSketchBenchmark.DDSketch_QueryPresorted(ItemCount: 100000)",
+            "value": 210.37968912617913,
+            "unit": "ns",
+            "range": "± 1.130696089204236"
+          },
+          {
+            "name": "DequeBenchmark.LinkedList_Queue(ItemCount: 1000)",
+            "value": 21262.505154639177,
+            "unit": "ns",
+            "range": "± 925.1090715391275"
+          },
+          {
+            "name": "DequeBenchmark.Deque_Queue(ItemCount: 1000)",
+            "value": 4277.236686390533,
+            "unit": "ns",
+            "range": "± 1341.3197049133935"
+          },
+          {
+            "name": "DequeBenchmark.LinkedList_Queue(ItemCount: 100000)",
+            "value": 2745889.75,
+            "unit": "ns",
+            "range": "± 67310.07181433446"
+          },
+          {
+            "name": "DequeBenchmark.Deque_Queue(ItemCount: 100000)",
+            "value": 266264.7300884956,
+            "unit": "ns",
+            "range": "± 11531.456416664969"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_RadiusQuery(ItemCount: 1000)",
+            "value": 784780.6534705529,
+            "unit": "ns",
+            "range": "± 1596.4581909705448"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_RadiusQuery(ItemCount: 1000)",
+            "value": 106339.04068106192,
+            "unit": "ns",
+            "range": "± 2568.237689965565"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_RadiusQuery(ItemCount: 100000)",
+            "value": 89131916.68390805,
+            "unit": "ns",
+            "range": "± 1137048.9785184816"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_RadiusQuery(ItemCount: 100000)",
+            "value": 1437477.7215786637,
+            "unit": "ns",
+            "range": "± 2937.3894574982105"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_RadiusSlab(ItemCount: 1000)",
+            "value": 82650.69505528042,
+            "unit": "ns",
+            "range": "± 2671.8859334390077"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_RadiusSlab(ItemCount: 1000)",
+            "value": 108831.88940865653,
+            "unit": "ns",
+            "range": "± 221.1082889256824"
+          },
+          {
+            "name": "KdTreeBenchmark.Array_RadiusSlab(ItemCount: 100000)",
+            "value": 4914771.945043104,
+            "unit": "ns",
+            "range": "± 13037.882950692163"
+          },
+          {
+            "name": "KdTreeBenchmark.KdTree_RadiusSlab(ItemCount: 100000)",
+            "value": 1436768.668204472,
+            "unit": "ns",
+            "range": "± 2499.1240984486276"
+          },
+          {
+            "name": "EnumSetBenchmark.HashSet_Remove",
+            "value": 150.54336734693877,
+            "unit": "ns",
+            "range": "± 101.8963244191923"
+          },
+          {
+            "name": "EnumSetBenchmark.EnumSet_Remove",
+            "value": 3.5972222222222223,
+            "unit": "ns",
+            "range": "± 13.774733693622837"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 4554.15,
+            "unit": "ns",
+            "range": "± 771.4550681086698"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.CelerityMultiSet_Remove(ItemCount: 1000)",
+            "value": 5728.145833333333,
+            "unit": "ns",
+            "range": "± 1133.349444308545"
+          },
+          {
+            "name": "SparseSetBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 10152.37688442211,
+            "unit": "ns",
+            "range": "± 1901.4132632452076"
+          },
+          {
+            "name": "SparseSetBenchmark.SparseSet_Remove(ItemCount: 1000)",
+            "value": 3254.8762886597938,
+            "unit": "ns",
+            "range": "± 1135.1150304196487"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 503054.0714285714,
+            "unit": "ns",
+            "range": "± 23118.37649005039"
+          },
+          {
+            "name": "CelerityMultiSetBenchmark.CelerityMultiSet_Remove(ItemCount: 100000)",
+            "value": 670539.8285714285,
+            "unit": "ns",
+            "range": "± 21696.21335013218"
+          },
+          {
+            "name": "SparseSetBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 1207482.2407407407,
+            "unit": "ns",
+            "range": "± 10047.560502210674"
+          },
+          {
+            "name": "SparseSetBenchmark.SparseSet_Remove(ItemCount: 100000)",
+            "value": 348920.343373494,
+            "unit": "ns",
+            "range": "± 20773.85490253754"
+          },
+          {
+            "name": "CompressedGraphBenchmark.List_Reverse(ItemCount: 1000)",
+            "value": 49756.68791416713,
+            "unit": "ns",
+            "range": "± 456.1481781639103"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Reverse(ItemCount: 1000)",
+            "value": 14648.013725825718,
+            "unit": "ns",
+            "range": "± 77.4466909805125"
+          },
+          {
+            "name": "CompressedGraphBenchmark.List_Reverse(ItemCount: 100000)",
+            "value": 34184356.115,
+            "unit": "ns",
+            "range": "± 2337536.017041381"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Reverse(ItemCount: 100000)",
+            "value": 4884394.714583334,
+            "unit": "ns",
+            "range": "± 39718.97451323794"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Array_ReverseTight(ItemCount: 1000)",
+            "value": 21168.42660101529,
+            "unit": "ns",
+            "range": "± 321.78207352151964"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_ReverseTight(ItemCount: 1000)",
+            "value": 14767.447142464775,
+            "unit": "ns",
+            "range": "± 120.5840440977605"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Array_ReverseTight(ItemCount: 100000)",
+            "value": 10467245.268450798,
+            "unit": "ns",
+            "range": "± 529337.5371413389"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_ReverseTight(ItemCount: 100000)",
+            "value": 4785193.62419181,
+            "unit": "ns",
+            "range": "± 33539.469087841964"
+          },
+          {
+            "name": "CompressedGraphBenchmark.List_Topological(ItemCount: 1000)",
+            "value": 18932.859424459522,
+            "unit": "ns",
+            "range": "± 56.88669311121036"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Topological(ItemCount: 1000)",
+            "value": 11674.187070029122,
+            "unit": "ns",
+            "range": "± 81.97840626283325"
+          },
+          {
+            "name": "CompressedGraphBenchmark.List_Topological(ItemCount: 100000)",
+            "value": 9559706.005926725,
+            "unit": "ns",
+            "range": "± 32546.18736028945"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Topological(ItemCount: 100000)",
+            "value": 4321542.1920797415,
+            "unit": "ns",
+            "range": "± 9007.010950112555"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Dictionary_Traverse(ItemCount: 1000)",
+            "value": 11812.388023376465,
+            "unit": "ns",
+            "range": "± 664.9328069719854"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Traverse(ItemCount: 1000)",
+            "value": 5205.008034926194,
+            "unit": "ns",
+            "range": "± 20.45410473050699"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Dictionary_Traverse(ItemCount: 100000)",
+            "value": 2992907.7620675224,
+            "unit": "ns",
+            "range": "± 53799.84927064486"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_Traverse(ItemCount: 100000)",
+            "value": 927853.4690867456,
+            "unit": "ns",
+            "range": "± 8611.413275216482"
+          },
+          {
+            "name": "CompressedGraphBenchmark.List_TraverseArray(ItemCount: 1000)",
+            "value": 5968.507980640118,
+            "unit": "ns",
+            "range": "± 41.8589614046914"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_TraverseArray(ItemCount: 1000)",
+            "value": 5197.288509510182,
+            "unit": "ns",
+            "range": "± 15.733366751129518"
+          },
+          {
+            "name": "CompressedGraphBenchmark.List_TraverseArray(ItemCount: 100000)",
+            "value": 1909318.2610452587,
+            "unit": "ns",
+            "range": "± 10745.941864482998"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_TraverseArray(ItemCount: 100000)",
+            "value": 947623.7364908854,
+            "unit": "ns",
+            "range": "± 18401.298254243553"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Array_TraverseTight(ItemCount: 1000)",
+            "value": 4464.002270762126,
+            "unit": "ns",
+            "range": "± 473.43473914693556"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_TraverseTight(ItemCount: 1000)",
+            "value": 5216.771663120815,
+            "unit": "ns",
+            "range": "± 22.898584132989033"
+          },
+          {
+            "name": "CompressedGraphBenchmark.Array_TraverseTight(ItemCount: 100000)",
+            "value": 1200642.168743265,
+            "unit": "ns",
+            "range": "± 58294.13162579636"
+          },
+          {
+            "name": "CompressedGraphBenchmark.CompressedGraph_TraverseTight(ItemCount: 100000)",
+            "value": 965637.4168178013,
+            "unit": "ns",
+            "range": "± 2100.1973289400667"
+          },
+          {
+            "name": "EnumSetBenchmark.HashSet_Union",
+            "value": 332.33558158216806,
+            "unit": "ns",
+            "range": "± 1.3351174067862215"
+          },
+          {
+            "name": "EnumSetBenchmark.EnumSet_Union",
+            "value": 12.4647487324697,
+            "unit": "ns",
+            "range": "± 0.7510530230538857"
+          },
+          {
+            "name": "CountMinSketchBenchmark.Dictionary_Add(ItemCount: 1000)",
+            "value": 7556.678728993734,
+            "unit": "ns",
+            "range": "± 26.67442468710336"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 10885.26617940267,
+            "unit": "ns",
+            "range": "± 104.21302245137461"
+          },
+          {
+            "name": "CountMinSketchBenchmark.CountMinSketch_Add(ItemCount: 1000)",
+            "value": 7882.383367004394,
+            "unit": "ns",
+            "range": "± 71.09613778933175"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.PooledCeleritySet_Add(ItemCount: 1000)",
+            "value": 8116.789521316002,
+            "unit": "ns",
+            "range": "± 203.18076672617178"
+          },
+          {
+            "name": "CountMinSketchBenchmark.Dictionary_Add(ItemCount: 100000)",
+            "value": 1122986.243233817,
+            "unit": "ns",
+            "range": "± 5757.724064319905"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 4083179.116927083,
+            "unit": "ns",
+            "range": "± 51814.35217261008"
+          },
+          {
+            "name": "CountMinSketchBenchmark.CountMinSketch_Add(ItemCount: 100000)",
+            "value": 720987.3361253005,
+            "unit": "ns",
+            "range": "± 5214.94503425923"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.PooledCeleritySet_Add(ItemCount: 100000)",
+            "value": 2943678.5584435095,
+            "unit": "ns",
+            "range": "± 11074.818250179267"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 12208.637346991178,
+            "unit": "ns",
+            "range": "± 99.07495031662991"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_Build(ItemCount: 1000)",
+            "value": 13250.753387996128,
+            "unit": "ns",
+            "range": "± 299.1898383594229"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_Build(ItemCount: 1024)",
+            "value": 92.68156927029291,
+            "unit": "ns",
+            "range": "± 0.563668215191374"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_Build(ItemCount: 1024)",
+            "value": 50.0405031399029,
+            "unit": "ns",
+            "range": "± 1.2890304244933124"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 6276076.204202586,
+            "unit": "ns",
+            "range": "± 13669.288586203227"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_Build(ItemCount: 100000)",
+            "value": 6555116.637152778,
+            "unit": "ns",
+            "range": "± 97627.5645002765"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.Array_Build(ItemCount: 1000000)",
+            "value": 74372892.43877551,
+            "unit": "ns",
+            "range": "± 127120.45240516073"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_Build(ItemCount: 1000000)",
+            "value": 77175984.38095239,
+            "unit": "ns",
+            "range": "± 509398.188358714"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_Build(ItemCount: 1000000)",
+            "value": 64385.8838277181,
+            "unit": "ns",
+            "range": "± 576.4807682229333"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_Build(ItemCount: 1000000)",
+            "value": 82101.49472481864,
+            "unit": "ns",
+            "range": "± 613.2656389602319"
+          },
+          {
+            "name": "SpatialGridBenchmark.Dictionary_Churn(ItemCount: 1000)",
+            "value": 8273.51936086019,
+            "unit": "ns",
+            "range": "± 108.80469137313597"
+          },
+          {
+            "name": "SpatialGridBenchmark.SpatialGrid_Churn(ItemCount: 1000)",
+            "value": 1762.8783579553876,
+            "unit": "ns",
+            "range": "± 12.221440370256584"
+          },
+          {
+            "name": "SpatialGridBenchmark.Dictionary_Churn(ItemCount: 100000)",
+            "value": 1474052.165321442,
+            "unit": "ns",
+            "range": "± 64765.19526271454"
+          },
+          {
+            "name": "SpatialGridBenchmark.SpatialGrid_Churn(ItemCount: 100000)",
+            "value": 320583.3555360991,
+            "unit": "ns",
+            "range": "± 1092.4900706651624"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 3848.9531899813946,
+            "unit": "ns",
+            "range": "± 7.086127968111925"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.PooledCeleritySet_Contains(ItemCount: 1000)",
+            "value": 1958.14320400783,
+            "unit": "ns",
+            "range": "± 40.43789735553677"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1417356.3626751078,
+            "unit": "ns",
+            "range": "± 4250.647743038903"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.PooledCeleritySet_Contains(ItemCount: 100000)",
+            "value": 591216.6176938658,
+            "unit": "ns",
+            "range": "± 2732.5096615292564"
+          },
+          {
+            "name": "RadixHeapBenchmark.PriorityQueue_Dijkstra(ItemCount: 1000)",
+            "value": 139016.87138264973,
+            "unit": "ns",
+            "range": "± 1597.4061117482313"
+          },
+          {
+            "name": "RadixHeapBenchmark.RadixHeap_Dijkstra(ItemCount: 1000)",
+            "value": 87913.30640084403,
+            "unit": "ns",
+            "range": "± 551.9596063166448"
+          },
+          {
+            "name": "RadixHeapBenchmark.PriorityQueue_Dijkstra(ItemCount: 100000)",
+            "value": 32529007.995689657,
+            "unit": "ns",
+            "range": "± 136995.17886115774"
+          },
+          {
+            "name": "RadixHeapBenchmark.RadixHeap_Dijkstra(ItemCount: 100000)",
+            "value": 19743498.6,
+            "unit": "ns",
+            "range": "± 258212.4884520757"
+          },
+          {
+            "name": "RadixHeapBenchmark.PriorityQueue_Drain(ItemCount: 1000)",
+            "value": 25205.803211378014,
+            "unit": "ns",
+            "range": "± 757.7021720713385"
+          },
+          {
+            "name": "RadixHeapBenchmark.RadixHeap_Drain(ItemCount: 1000)",
+            "value": 37029.083611624585,
+            "unit": "ns",
+            "range": "± 353.69468159612444"
+          },
+          {
+            "name": "RadixHeapBenchmark.PriorityQueue_Drain(ItemCount: 100000)",
+            "value": 13458102.298549106,
+            "unit": "ns",
+            "range": "± 57878.83159763922"
+          },
+          {
+            "name": "RadixHeapBenchmark.RadixHeap_Drain(ItemCount: 100000)",
+            "value": 6776006.479513889,
+            "unit": "ns",
+            "range": "± 221603.8002572061"
+          },
+          {
+            "name": "CountMinSketchBenchmark.Dictionary_Estimate(ItemCount: 1000)",
+            "value": 2989.7672688293455,
+            "unit": "ns",
+            "range": "± 3.049687413193292"
+          },
+          {
+            "name": "CountMinSketchBenchmark.CountMinSketch_Estimate(ItemCount: 1000)",
+            "value": 9194.939061678373,
+            "unit": "ns",
+            "range": "± 14.115490710313564"
+          },
+          {
+            "name": "CountMinSketchBenchmark.Dictionary_Estimate(ItemCount: 100000)",
+            "value": 339208.2444436961,
+            "unit": "ns",
+            "range": "± 585.4628814916314"
+          },
+          {
+            "name": "CountMinSketchBenchmark.CountMinSketch_Estimate(ItemCount: 100000)",
+            "value": 2043700.8919270833,
+            "unit": "ns",
+            "range": "± 13683.909762461855"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.Array_Floor(ItemCount: 1000)",
+            "value": 13914276.318287037,
+            "unit": "ns",
+            "range": "± 12324.934262230601"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_Floor(ItemCount: 1000)",
+            "value": 2587307.9376502405,
+            "unit": "ns",
+            "range": "± 12734.546909834531"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.Array_Floor(ItemCount: 100000)",
+            "value": 27270217.15401786,
+            "unit": "ns",
+            "range": "± 509191.71075295686"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_Floor(ItemCount: 100000)",
+            "value": 7134030.788611779,
+            "unit": "ns",
+            "range": "± 19862.920979002643"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.Array_Floor(ItemCount: 1000000)",
+            "value": 44161142.66079546,
+            "unit": "ns",
+            "range": "± 1584699.9106228712"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_Floor(ItemCount: 1000000)",
+            "value": 9283274.130408654,
+            "unit": "ns",
+            "range": "± 78639.69590967134"
+          },
+          {
+            "name": "SpatialGridBenchmark.Dictionary_Frame(ItemCount: 1000)",
+            "value": 31874.757191249304,
+            "unit": "ns",
+            "range": "± 297.5550597440038"
+          },
+          {
+            "name": "SpatialGridBenchmark.SpatialGrid_Frame(ItemCount: 1000)",
+            "value": 4671.973908833095,
+            "unit": "ns",
+            "range": "± 81.22005629226976"
+          },
+          {
+            "name": "SpatialGridBenchmark.Dictionary_Frame(ItemCount: 100000)",
+            "value": 5273009.241312967,
+            "unit": "ns",
+            "range": "± 198733.32306651506"
+          },
+          {
+            "name": "SpatialGridBenchmark.SpatialGrid_Frame(ItemCount: 100000)",
+            "value": 1887862.0240885417,
+            "unit": "ns",
+            "range": "± 4416.995326947078"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_Get(ItemCount: 1000)",
+            "value": 22832.056530422633,
+            "unit": "ns",
+            "range": "± 138.8912270158933"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_Get(ItemCount: 1000)",
+            "value": 24677.799423782915,
+            "unit": "ns",
+            "range": "± 73.61271838111911"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.LruCache_CrossGet(ItemCount: 1000)",
+            "value": 6452.890214566832,
+            "unit": "ns",
+            "range": "± 6.2178165239107965"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_Get(ItemCount: 100000)",
+            "value": 23399.83605617947,
+            "unit": "ns",
+            "range": "± 42.24765687458254"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_Get(ItemCount: 100000)",
+            "value": 25390.76915135877,
+            "unit": "ns",
+            "range": "± 205.38060163300827"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.LruCache_CrossGet(ItemCount: 100000)",
+            "value": 6751.89326599666,
+            "unit": "ns",
+            "range": "± 10.370546914104867"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_GetMissing(ItemCount: 1000)",
+            "value": 3137.7538153784617,
+            "unit": "ns",
+            "range": "± 5.831737279255442"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_GetMissing(ItemCount: 1000)",
+            "value": 2807.4327059778675,
+            "unit": "ns",
+            "range": "± 9.112342622004801"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_GetMissing(ItemCount: 100000)",
+            "value": 388206.1720815805,
+            "unit": "ns",
+            "range": "± 547.860247483263"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_GetMissing(ItemCount: 100000)",
+            "value": 808116.3810614224,
+            "unit": "ns",
+            "range": "± 2702.808615862767"
+          },
+          {
+            "name": "RadixHeapBenchmark.PriorityQueue_Hold(ItemCount: 1000)",
+            "value": 33794.74743652344,
+            "unit": "ns",
+            "range": "± 792.3646239170993"
+          },
+          {
+            "name": "RadixHeapBenchmark.RadixHeap_Hold(ItemCount: 1000)",
+            "value": 31075.175384521484,
+            "unit": "ns",
+            "range": "± 441.94921683770815"
+          },
+          {
+            "name": "RadixHeapBenchmark.PriorityQueue_Hold(ItemCount: 100000)",
+            "value": 7893624.0578125,
+            "unit": "ns",
+            "range": "± 46179.693136986934"
+          },
+          {
+            "name": "RadixHeapBenchmark.RadixHeap_Hold(ItemCount: 100000)",
+            "value": 6106526.561914062,
+            "unit": "ns",
+            "range": "± 140706.00375273463"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 11336.690717969623,
+            "unit": "ns",
+            "range": "± 205.3023916727283"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.RobinHoodDictionary_Insert(ItemCount: 1000)",
+            "value": 15026.517965044293,
+            "unit": "ns",
+            "range": "± 96.25563567951525"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 2641961.2193561425,
+            "unit": "ns",
+            "range": "± 61328.09344019284"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.RobinHoodDictionary_Insert(ItemCount: 100000)",
+            "value": 7986367.8925107755,
+            "unit": "ns",
+            "range": "± 74102.31811677973"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 3058.0795444912383,
+            "unit": "ns",
+            "range": "± 6.272589384980549"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.RobinHoodDictionary_Lookup(ItemCount: 1000)",
+            "value": 2925.8082338530444,
+            "unit": "ns",
+            "range": "± 14.299336090737347"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1270846.7390046297,
+            "unit": "ns",
+            "range": "± 4462.651470982932"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.RobinHoodDictionary_Lookup(ItemCount: 100000)",
+            "value": 894694.4503636854,
+            "unit": "ns",
+            "range": "± 3120.717797858696"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_LoopWorkload(ItemCount: 1000)",
+            "value": 53483.63809523809,
+            "unit": "ns",
+            "range": "± 6345.602378091657"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_LoopWorkload(ItemCount: 1000)",
+            "value": 37533.67857142857,
+            "unit": "ns",
+            "range": "± 4361.959935778696"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.SieveCache_CrossLoopWorkload(ItemCount: 1000)",
+            "value": 17769.013333333332,
+            "unit": "ns",
+            "range": "± 720.7367944311202"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_LoopWorkload(ItemCount: 100000)",
+            "value": 5100636.513043478,
+            "unit": "ns",
+            "range": "± 414829.47914793476"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_LoopWorkload(ItemCount: 100000)",
+            "value": 3015447.8703703703,
+            "unit": "ns",
+            "range": "± 30334.65067206167"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.SieveCache_CrossLoopWorkload(ItemCount: 100000)",
+            "value": 1286765.7833333334,
+            "unit": "ns",
+            "range": "± 19821.490897283486"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_Put(ItemCount: 1000)",
+            "value": 41326.46153846154,
+            "unit": "ns",
+            "range": "± 307.0601544673917"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_Put(ItemCount: 1000)",
+            "value": 48021.25,
+            "unit": "ns",
+            "range": "± 3473.9827244504568"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_Put(ItemCount: 100000)",
+            "value": 5943847.066666666,
+            "unit": "ns",
+            "range": "± 46926.85719722977"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_Put(ItemCount: 100000)",
+            "value": 5232437.344827586,
+            "unit": "ns",
+            "range": "± 31784.734066255165"
+          },
+          {
+            "name": "SpatialGridBenchmark.Dictionary_Query(ItemCount: 1000)",
+            "value": 13593.908367580838,
+            "unit": "ns",
+            "range": "± 168.97479985506268"
+          },
+          {
+            "name": "SpatialGridBenchmark.SpatialGrid_Query(ItemCount: 1000)",
+            "value": 2826.6506560007733,
+            "unit": "ns",
+            "range": "± 5.523909846807795"
+          },
+          {
+            "name": "SpatialGridBenchmark.Dictionary_Query(ItemCount: 100000)",
+            "value": 4275676.238671875,
+            "unit": "ns",
+            "range": "± 149744.75781750432"
+          },
+          {
+            "name": "SpatialGridBenchmark.SpatialGrid_Query(ItemCount: 100000)",
+            "value": 1628223.6672851562,
+            "unit": "ns",
+            "range": "± 3212.1257901775607"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_RankEarly(ItemCount: 1024)",
+            "value": 1199.146459065951,
+            "unit": "ns",
+            "range": "± 2.4340259611677957"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_RankEarly(ItemCount: 1024)",
+            "value": 1974.2358624493634,
+            "unit": "ns",
+            "range": "± 14.251268586840277"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_RankEarly(ItemCount: 1000000)",
+            "value": 32021.672788266784,
+            "unit": "ns",
+            "range": "± 51.70504289349745"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_RankEarly(ItemCount: 1000000)",
+            "value": 1951.3334715101455,
+            "unit": "ns",
+            "range": "± 3.3907135238078654"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_RankLate(ItemCount: 1024)",
+            "value": 6770.876505621548,
+            "unit": "ns",
+            "range": "± 20.492908715923328"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_RankLate(ItemCount: 1024)",
+            "value": 1967.4588416527058,
+            "unit": "ns",
+            "range": "± 8.869238163986031"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_RankLate(ItemCount: 1000000)",
+            "value": 4859098.087094908,
+            "unit": "ns",
+            "range": "± 9402.467671828277"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_RankLate(ItemCount: 1000000)",
+            "value": 1950.645604133606,
+            "unit": "ns",
+            "range": "± 5.343033710210214"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_RankMid(ItemCount: 1024)",
+            "value": 4680.048141479492,
+            "unit": "ns",
+            "range": "± 16.59595530110815"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_RankMid(ItemCount: 1024)",
+            "value": 1971.5354860093857,
+            "unit": "ns",
+            "range": "± 7.282888343714936"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_RankMid(ItemCount: 1000000)",
+            "value": 2470726.707175926,
+            "unit": "ns",
+            "range": "± 5801.0673930666"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_RankMid(ItemCount: 1000000)",
+            "value": 1950.5898147865578,
+            "unit": "ns",
+            "range": "± 4.891832936577462"
+          },
+          {
+            "name": "SpatialGridBenchmark.KdTree_Rebuild(ItemCount: 1000)",
+            "value": 143523.42891751803,
+            "unit": "ns",
+            "range": "± 380.51393633255674"
+          },
+          {
+            "name": "SpatialGridBenchmark.SpatialGrid_Rebuild(ItemCount: 1000)",
+            "value": 4675.205376197552,
+            "unit": "ns",
+            "range": "± 13.096737143902622"
+          },
+          {
+            "name": "SpatialGridBenchmark.KdTree_Rebuild(ItemCount: 100000)",
+            "value": 25995573.70474138,
+            "unit": "ns",
+            "range": "± 111987.95178054427"
+          },
+          {
+            "name": "SpatialGridBenchmark.SpatialGrid_Rebuild(ItemCount: 100000)",
+            "value": 1875560.0315031828,
+            "unit": "ns",
+            "range": "± 6137.654769131257"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 10274.484615384616,
+            "unit": "ns",
+            "range": "± 976.7069605953953"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 9899.37823834197,
+            "unit": "ns",
+            "range": "± 1212.4925351759064"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.PooledCeleritySet_Remove(ItemCount: 1000)",
+            "value": 7038.70987654321,
+            "unit": "ns",
+            "range": "± 1073.112056932614"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.RobinHoodDictionary_Remove(ItemCount: 1000)",
+            "value": 7769.994764397906,
+            "unit": "ns",
+            "range": "± 1249.8436796882463"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 1801768.142857143,
+            "unit": "ns",
+            "range": "± 15134.844186608269"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1802078.6206896552,
+            "unit": "ns",
+            "range": "± 16408.078901138466"
+          },
+          {
+            "name": "PooledCeleritySetBenchmark.PooledCeleritySet_Remove(ItemCount: 100000)",
+            "value": 1189606.2666666666,
+            "unit": "ns",
+            "range": "± 14616.03128047946"
+          },
+          {
+            "name": "RobinHoodDictionaryBenchmark.RobinHoodDictionary_Remove(ItemCount: 100000)",
+            "value": 1510332.0740740742,
+            "unit": "ns",
+            "range": "± 12652.356855317586"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_Select(ItemCount: 100)",
+            "value": 477.6591385735406,
+            "unit": "ns",
+            "range": "± 3.4893573557724933"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_Select(ItemCount: 100)",
+            "value": 276.2327266732852,
+            "unit": "ns",
+            "range": "± 10.73198968485349"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_Select(ItemCount: 1000)",
+            "value": 9812.287805816273,
+            "unit": "ns",
+            "range": "± 356.25881341634346"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_Select(ItemCount: 1000)",
+            "value": 4004.356547764369,
+            "unit": "ns",
+            "range": "± 56.55103889091278"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_Select(ItemCount: 1024)",
+            "value": 12246.027361113449,
+            "unit": "ns",
+            "range": "± 24.394936734161288"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_Select(ItemCount: 1024)",
+            "value": 9048.88117980957,
+            "unit": "ns",
+            "range": "± 15.65358284009875"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_Select(ItemCount: 100000)",
+            "value": 5905092.372265625,
+            "unit": "ns",
+            "range": "± 28387.0077439023"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_Select(ItemCount: 100000)",
+            "value": 971875.3023976294,
+            "unit": "ns",
+            "range": "± 2507.0260592625655"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_Select(ItemCount: 1000000)",
+            "value": 68986865.9212963,
+            "unit": "ns",
+            "range": "± 384658.9431931301"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_Select(ItemCount: 1000000)",
+            "value": 7591621.24469866,
+            "unit": "ns",
+            "range": "± 166234.23582843752"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.Array_Select(ItemCount: 1000000)",
+            "value": 3715539.3331473214,
+            "unit": "ns",
+            "range": "± 7278.515453442118"
+          },
+          {
+            "name": "RankSelectBitVectorBenchmark.RankSelectBitVector_Select(ItemCount: 1000000)",
+            "value": 22062.485485370344,
+            "unit": "ns",
+            "range": "± 92.58846877442065"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_SortPrefix(ItemCount: 100)",
+            "value": 476.79522429979767,
+            "unit": "ns",
+            "range": "± 5.63489258008454"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_SortPrefix(ItemCount: 100)",
+            "value": 313.4522539007253,
+            "unit": "ns",
+            "range": "± 46.532463373104"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_SortPrefix(ItemCount: 1000)",
+            "value": 9631.532053629557,
+            "unit": "ns",
+            "range": "± 149.3878329451474"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_SortPrefix(ItemCount: 1000)",
+            "value": 4308.129314150129,
+            "unit": "ns",
+            "range": "± 301.73815015229894"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_SortPrefix(ItemCount: 100000)",
+            "value": 5911968.703125,
+            "unit": "ns",
+            "range": "± 15131.045915157301"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_SortPrefix(ItemCount: 100000)",
+            "value": 1059122.8091325432,
+            "unit": "ns",
+            "range": "± 9541.203078377574"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_SortPrefix(ItemCount: 1000000)",
+            "value": 68866793.19396552,
+            "unit": "ns",
+            "range": "± 218542.53433478213"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_SortPrefix(ItemCount: 1000000)",
+            "value": 8920141.770132212,
+            "unit": "ns",
+            "range": "± 30771.471750039946"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_TopK(ItemCount: 100)",
+            "value": 418.6945798314851,
+            "unit": "ns",
+            "range": "± 4.665726683767063"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_TopK(ItemCount: 100)",
+            "value": 80.73217894291055,
+            "unit": "ns",
+            "range": "± 0.7174091894247784"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_TopK(ItemCount: 1000)",
+            "value": 7852.327567791117,
+            "unit": "ns",
+            "range": "± 128.40785543923147"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_TopK(ItemCount: 1000)",
+            "value": 817.9182260447535,
+            "unit": "ns",
+            "range": "± 7.415060271922546"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_TopK(ItemCount: 100000)",
+            "value": 1766610.8984375,
+            "unit": "ns",
+            "range": "± 24708.823721541492"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_TopK(ItemCount: 100000)",
+            "value": 353025.8879647091,
+            "unit": "ns",
+            "range": "± 11650.798611983604"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_TopK(ItemCount: 1000000)",
+            "value": 21248873.1,
+            "unit": "ns",
+            "range": "± 206442.8446293802"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_TopK(ItemCount: 1000000)",
+            "value": 4857300.308072916,
+            "unit": "ns",
+            "range": "± 119980.92306038267"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_TopKHeap(ItemCount: 100)",
+            "value": 154.6059046302523,
+            "unit": "ns",
+            "range": "± 0.5803239359886051"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_TopKHeap(ItemCount: 100)",
+            "value": 79.43961752057075,
+            "unit": "ns",
+            "range": "± 0.7541647241817306"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_TopKHeap(ItemCount: 1000)",
+            "value": 1919.0879761150904,
+            "unit": "ns",
+            "range": "± 79.02810882522307"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_TopKHeap(ItemCount: 1000)",
+            "value": 813.8576157569885,
+            "unit": "ns",
+            "range": "± 4.927858897421246"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_TopKHeap(ItemCount: 100000)",
+            "value": 512683.8855329241,
+            "unit": "ns",
+            "range": "± 1695.2990010519188"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_TopKHeap(ItemCount: 100000)",
+            "value": 364906.17178239493,
+            "unit": "ns",
+            "range": "± 1882.0681827159758"
+          },
+          {
+            "name": "PartialSortBenchmark.Array_TopKHeap(ItemCount: 1000000)",
+            "value": 6454820.946875,
+            "unit": "ns",
+            "range": "± 45580.80134286311"
+          },
+          {
+            "name": "PartialSortBenchmark.PartialSort_TopKHeap(ItemCount: 1000000)",
+            "value": 4720737.394921875,
+            "unit": "ns",
+            "range": "± 32866.19152238554"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenDictionary_TryGetValue(ItemCount: 1000)",
+            "value": 2573627.726996528,
+            "unit": "ns",
+            "range": "± 16457.666342910074"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_TryGetValue(ItemCount: 1000)",
+            "value": 5679107.191127232,
+            "unit": "ns",
+            "range": "± 31166.635064229624"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenDictionary_TryGetValue(ItemCount: 100000)",
+            "value": 3906791.792564655,
+            "unit": "ns",
+            "range": "± 28271.651071905566"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_TryGetValue(ItemCount: 100000)",
+            "value": 10444092.90094866,
+            "unit": "ns",
+            "range": "± 19625.741076951916"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenDictionary_TryGetValue(ItemCount: 1000000)",
+            "value": 4935619.647372159,
+            "unit": "ns",
+            "range": "± 89240.31208004318"
+          },
+          {
+            "name": "FrozenSortedMapBenchmark.FrozenSortedMap_TryGetValue(ItemCount: 1000000)",
+            "value": 12173350.72935268,
+            "unit": "ns",
+            "range": "± 168464.27211708543"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_ZipfWorkload(ItemCount: 1000)",
+            "value": 73223.53846153847,
+            "unit": "ns",
+            "range": "± 4046.118735091882"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_ZipfWorkload(ItemCount: 1000)",
+            "value": 55669.02702702703,
+            "unit": "ns",
+            "range": "± 6080.4493785177965"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.Dictionary_ZipfWorkload(ItemCount: 100000)",
+            "value": 5786151.1034482755,
+            "unit": "ns",
+            "range": "± 25429.993648312266"
+          },
+          {
+            "name": "TinyLfuCacheBenchmark.TinyLfuCache_ZipfWorkload(ItemCount: 100000)",
+            "value": 4627340.166666667,
+            "unit": "ns",
+            "range": "± 21933.796594302363"
+          },
+          {
+            "name": "IntSetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 8917.033993976873,
+            "unit": "ns",
+            "range": "± 565.3166486281764"
+          },
+          {
+            "name": "TopKSketchBenchmark.Dictionary_Add(ItemCount: 1000)",
+            "value": 8683.050757960269,
+            "unit": "ns",
+            "range": "± 211.41147827056102"
+          },
+          {
+            "name": "IntSetBenchmark.IntSet_Add(ItemCount: 1000)",
+            "value": 5599.6430170694985,
+            "unit": "ns",
+            "range": "± 78.45122021430645"
+          },
+          {
+            "name": "TopKSketchBenchmark.TopKSketch_Add(ItemCount: 1000)",
+            "value": 15100.15492078993,
+            "unit": "ns",
+            "range": "± 101.28626462528838"
+          },
+          {
+            "name": "IntSetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 3049245.3426432293,
+            "unit": "ns",
+            "range": "± 51199.77914209319"
+          },
+          {
+            "name": "TopKSketchBenchmark.Dictionary_Add(ItemCount: 100000)",
+            "value": 2308873.2439822634,
+            "unit": "ns",
+            "range": "± 44987.85769354144"
+          },
+          {
+            "name": "IntSetBenchmark.IntSet_Add(ItemCount: 100000)",
+            "value": 2597992.0462740385,
+            "unit": "ns",
+            "range": "± 83355.72218242042"
+          },
+          {
+            "name": "TopKSketchBenchmark.TopKSketch_Add(ItemCount: 100000)",
+            "value": 2860692.159765625,
+            "unit": "ns",
+            "range": "± 19756.512909709752"
+          },
+          {
+            "name": "GapBufferBenchmark.List_Append(ItemCount: 1000)",
+            "value": 1489.1196245378064,
+            "unit": "ns",
+            "range": "± 27.899149947308654"
+          },
+          {
+            "name": "GapBufferBenchmark.GapBuffer_Append(ItemCount: 1000)",
+            "value": 1657.9387069808113,
+            "unit": "ns",
+            "range": "± 33.06787928315819"
+          },
+          {
+            "name": "GapBufferBenchmark.List_Append(ItemCount: 100000)",
+            "value": 168163.37830756122,
+            "unit": "ns",
+            "range": "± 8666.630066304255"
+          },
+          {
+            "name": "GapBufferBenchmark.GapBuffer_Append(ItemCount: 100000)",
+            "value": 180251.55803606837,
+            "unit": "ns",
+            "range": "± 11528.224265240715"
+          },
+          {
+            "name": "AncestryIndexBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 2392.6052508036296,
+            "unit": "ns",
+            "range": "± 41.24278136899145"
+          },
+          {
+            "name": "AncestryIndexBenchmark.AncestryIndex_Build(ItemCount: 1000)",
+            "value": 16637.917078145347,
+            "unit": "ns",
+            "range": "± 386.6392557819196"
+          },
+          {
+            "name": "AhoCorasickBenchmark.Regex_Build(ItemCount: 1000)",
+            "value": 170468.6178955078,
+            "unit": "ns",
+            "range": "± 2173.163281519469"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_Build(ItemCount: 1000)",
+            "value": 45537.35535720299,
+            "unit": "ns",
+            "range": "± 389.6057962048608"
+          },
+          {
+            "name": "AncestryIndexBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 1037014.0759626116,
+            "unit": "ns",
+            "range": "± 6193.02127163336"
+          },
+          {
+            "name": "AncestryIndexBenchmark.AncestryIndex_Build(ItemCount: 100000)",
+            "value": 5285442.670932112,
+            "unit": "ns",
+            "range": "± 104317.74158149325"
+          },
+          {
+            "name": "AhoCorasickBenchmark.Regex_Build(ItemCount: 100000)",
+            "value": 176910.53933189655,
+            "unit": "ns",
+            "range": "± 1233.9361871008523"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_Build(ItemCount: 100000)",
+            "value": 48454.315689086914,
+            "unit": "ns",
+            "range": "± 307.4298331242989"
+          },
+          {
+            "name": "AhoCorasickBenchmark.String_Contains(ItemCount: 1000)",
+            "value": 18812.31432070051,
+            "unit": "ns",
+            "range": "± 313.2163409675032"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_Contains(ItemCount: 1000)",
+            "value": 5274.1696850811995,
+            "unit": "ns",
+            "range": "± 5.5155546114641565"
+          },
+          {
+            "name": "IntSetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 3259.674142908167,
+            "unit": "ns",
+            "range": "± 5.205902610787332"
+          },
+          {
+            "name": "IntSetBenchmark.IntSet_Contains(ItemCount: 1000)",
+            "value": 1446.1487201690675,
+            "unit": "ns",
+            "range": "± 1.8372854713567748"
+          },
+          {
+            "name": "AhoCorasickBenchmark.String_Contains(ItemCount: 100000)",
+            "value": 1150601.871875,
+            "unit": "ns",
+            "range": "± 1583.07076958681"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_Contains(ItemCount: 100000)",
+            "value": 867353.1990234375,
+            "unit": "ns",
+            "range": "± 3979.3107150962064"
+          },
+          {
+            "name": "IntSetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1155581.8267299107,
+            "unit": "ns",
+            "range": "± 3818.843598913173"
+          },
+          {
+            "name": "IntSetBenchmark.IntSet_Contains(ItemCount: 100000)",
+            "value": 489936.2695072362,
+            "unit": "ns",
+            "range": "± 16665.203604780654"
+          },
+          {
+            "name": "AhoCorasickBenchmark.Regex_ContainsRegex(ItemCount: 1000)",
+            "value": 99876.72532301683,
+            "unit": "ns",
+            "range": "± 397.74972860758317"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_ContainsRegex(ItemCount: 1000)",
+            "value": 5272.640601546676,
+            "unit": "ns",
+            "range": "± 6.233650221865371"
+          },
+          {
+            "name": "AhoCorasickBenchmark.Regex_ContainsRegex(ItemCount: 100000)",
+            "value": 10391490.876674106,
+            "unit": "ns",
+            "range": "± 17607.316412464213"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_ContainsRegex(ItemCount: 100000)",
+            "value": 870979.9351091057,
+            "unit": "ns",
+            "range": "± 6075.369957695923"
+          },
+          {
+            "name": "AhoCorasickBenchmark.String_Count(ItemCount: 1000)",
+            "value": 17752.14930521647,
+            "unit": "ns",
+            "range": "± 86.96316378735342"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_Count(ItemCount: 1000)",
+            "value": 5198.3242184448245,
+            "unit": "ns",
+            "range": "± 22.911611821511766"
+          },
+          {
+            "name": "AhoCorasickBenchmark.String_Count(ItemCount: 100000)",
+            "value": 3288899.447162829,
+            "unit": "ns",
+            "range": "± 72542.34166595027"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_Count(ItemCount: 100000)",
+            "value": 857375.2352764423,
+            "unit": "ns",
+            "range": "± 7584.029688879367"
+          },
+          {
+            "name": "AhoCorasickBenchmark.String_CountFew(ItemCount: 1000)",
+            "value": 612.8403409889767,
+            "unit": "ns",
+            "range": "± 7.617952441860079"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_CountFew(ItemCount: 1000)",
+            "value": 2282.9705983675444,
+            "unit": "ns",
+            "range": "± 27.19062843425695"
+          },
+          {
+            "name": "AhoCorasickBenchmark.String_CountFew(ItemCount: 100000)",
+            "value": 44401.053959599245,
+            "unit": "ns",
+            "range": "± 117.08093549926738"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_CountFew(ItemCount: 100000)",
+            "value": 417514.63690396014,
+            "unit": "ns",
+            "range": "± 9795.031801657577"
+          },
+          {
+            "name": "GapBufferBenchmark.List_CursorEdit(ItemCount: 1000)",
+            "value": 38422.75862068965,
+            "unit": "ns",
+            "range": "± 562.2206865363974"
+          },
+          {
+            "name": "GapBufferBenchmark.GapBuffer_CursorEdit(ItemCount: 1000)",
+            "value": 11820.357894736842,
+            "unit": "ns",
+            "range": "± 2949.466874670508"
+          },
+          {
+            "name": "GapBufferBenchmark.BTreeList_CrossCursorEdit(ItemCount: 1000)",
+            "value": 27099.964285714286,
+            "unit": "ns",
+            "range": "± 900.1370052980147"
+          },
+          {
+            "name": "GapBufferBenchmark.List_CursorEdit(ItemCount: 100000)",
+            "value": 2252978.5862068967,
+            "unit": "ns",
+            "range": "± 11823.092829492753"
+          },
+          {
+            "name": "GapBufferBenchmark.GapBuffer_CursorEdit(ItemCount: 100000)",
+            "value": 13542.367567567568,
+            "unit": "ns",
+            "range": "± 1595.286489545069"
+          },
+          {
+            "name": "GapBufferBenchmark.BTreeList_CrossCursorEdit(ItemCount: 100000)",
+            "value": 46022.066666666666,
+            "unit": "ns",
+            "range": "± 2218.0117547353407"
+          },
+          {
+            "name": "StringInternTableBenchmark.HashSet_Dedupe(ItemCount: 1000)",
+            "value": 11031.306212205152,
+            "unit": "ns",
+            "range": "± 44.8863755276094"
+          },
+          {
+            "name": "StringInternTableBenchmark.StringInternTable_Dedupe(ItemCount: 1000)",
+            "value": 9204.064420846793,
+            "unit": "ns",
+            "range": "± 48.190427258803226"
+          },
+          {
+            "name": "StringInternTableBenchmark.StringInternTable_DedupeFnV1AFull(ItemCount: 1000)",
+            "value": 28915.38550143772,
+            "unit": "ns",
+            "range": "± 55.03450609948759"
+          },
+          {
+            "name": "StringInternTableBenchmark.HashSet_Dedupe(ItemCount: 100000)",
+            "value": 956199.9692382812,
+            "unit": "ns",
+            "range": "± 2825.3823055611924"
+          },
+          {
+            "name": "StringInternTableBenchmark.StringInternTable_Dedupe(ItemCount: 100000)",
+            "value": 767846.3614032452,
+            "unit": "ns",
+            "range": "± 1202.2022235528339"
+          },
+          {
+            "name": "StringInternTableBenchmark.StringInternTable_DedupeFnV1AFull(ItemCount: 100000)",
+            "value": 2606993.296316964,
+            "unit": "ns",
+            "range": "± 4127.937849783027"
+          },
+          {
+            "name": "AncestryIndexBenchmark.Array_DeepLca(ItemCount: 1000)",
+            "value": 49137.64262817383,
+            "unit": "ns",
+            "range": "± 137.09123242193846"
+          },
+          {
+            "name": "AncestryIndexBenchmark.AncestryIndex_DeepLca(ItemCount: 1000)",
+            "value": 1571.0658181508381,
+            "unit": "ns",
+            "range": "± 6.286489369730836"
+          },
+          {
+            "name": "AncestryIndexBenchmark.Array_DeepLca(ItemCount: 100000)",
+            "value": 16772776.098214285,
+            "unit": "ns",
+            "range": "± 1240828.4577093173"
+          },
+          {
+            "name": "AncestryIndexBenchmark.AncestryIndex_DeepLca(ItemCount: 100000)",
+            "value": 4379.683680607723,
+            "unit": "ns",
+            "range": "± 29.343293313083215"
+          },
+          {
+            "name": "GapBufferBenchmark.List_Enumerate(ItemCount: 1000)",
+            "value": 507.8559348494918,
+            "unit": "ns",
+            "range": "± 1.5508485529685638"
+          },
+          {
+            "name": "GapBufferBenchmark.GapBuffer_Enumerate(ItemCount: 1000)",
+            "value": 492.4141262810806,
+            "unit": "ns",
+            "range": "± 63.195930985767184"
+          },
+          {
+            "name": "GapBufferBenchmark.List_Enumerate(ItemCount: 100000)",
+            "value": 48983.32479067202,
+            "unit": "ns",
+            "range": "± 68.24253495839159"
+          },
+          {
+            "name": "GapBufferBenchmark.GapBuffer_Enumerate(ItemCount: 100000)",
+            "value": 39736.14804311899,
+            "unit": "ns",
+            "range": "± 77.27209928669592"
+          },
+          {
+            "name": "AhoCorasickBenchmark.Regex_EnumerateMatches(ItemCount: 1000)",
+            "value": 27972.826668068214,
+            "unit": "ns",
+            "range": "± 67.56770601751343"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_EnumerateMatches(ItemCount: 1000)",
+            "value": 5919.827572857892,
+            "unit": "ns",
+            "range": "± 10.191754492290825"
+          },
+          {
+            "name": "AhoCorasickBenchmark.Regex_EnumerateMatches(ItemCount: 100000)",
+            "value": 5424930.151785715,
+            "unit": "ns",
+            "range": "± 10211.57811580362"
+          },
+          {
+            "name": "AhoCorasickBenchmark.AhoCorasick_EnumerateMatches(ItemCount: 100000)",
+            "value": 865504.8422851562,
+            "unit": "ns",
+            "range": "± 8577.584433688262"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_Expire(ItemCount: 1000)",
+            "value": 28391.46010638298,
+            "unit": "ns",
+            "range": "± 3326.020634999544"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_Expire(ItemCount: 1000)",
+            "value": 13801.64705882353,
+            "unit": "ns",
+            "range": "± 2507.546088671008"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_Expire(ItemCount: 100000)",
+            "value": 4288936.538461538,
+            "unit": "ns",
+            "range": "± 93219.01534553939"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_Expire(ItemCount: 100000)",
+            "value": 1739698.0714285714,
+            "unit": "ns",
+            "range": "± 27752.885332718204"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_Get(ItemCount: 1000)",
+            "value": 25774.868367876326,
+            "unit": "ns",
+            "range": "± 27.04785773192454"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_Get(ItemCount: 1000)",
+            "value": 26434.719756469727,
+            "unit": "ns",
+            "range": "± 16.517977015046696"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_Get(ItemCount: 100000)",
+            "value": 26371.394957930952,
+            "unit": "ns",
+            "range": "± 37.13052499065682"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_Get(ItemCount: 100000)",
+            "value": 27049.344361441475,
+            "unit": "ns",
+            "range": "± 34.27858215500761"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_GetMissing(ItemCount: 1000)",
+            "value": 3652.2178781949556,
+            "unit": "ns",
+            "range": "± 5.649302211343329"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_GetMissing(ItemCount: 1000)",
+            "value": 7298.8025715167705,
+            "unit": "ns",
+            "range": "± 14.5535583895151"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_GetMissing(ItemCount: 100000)",
+            "value": 336656.2629484954,
+            "unit": "ns",
+            "range": "± 1232.8773562469128"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_GetMissing(ItemCount: 100000)",
+            "value": 743620.8141500539,
+            "unit": "ns",
+            "range": "± 1839.6845705285225"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Guid_Bcl",
+            "value": 1108.5790085262722,
+            "unit": "ns",
+            "range": "± 1.9788327412188502"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Guid_EqualityComparer",
+            "value": 2717.5768416478086,
+            "unit": "ns",
+            "range": "± 6.622952316318106"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Guid_Celerity",
+            "value": 4182.516605245656,
+            "unit": "ns",
+            "range": "± 24.491534356742214"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Guid_Celerity_Hash64",
+            "value": 4170.312241165726,
+            "unit": "ns",
+            "range": "± 10.055076374285761"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 9087.542806264517,
+            "unit": "ns",
+            "range": "± 220.45496628820882"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.SwissDictionary_Insert(ItemCount: 1000)",
+            "value": 19842.92315266927,
+            "unit": "ns",
+            "range": "± 254.02787341899312"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 3496692.068815104,
+            "unit": "ns",
+            "range": "± 63238.61714523515"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.SwissDictionary_Insert(ItemCount: 100000)",
+            "value": 2530040.529752604,
+            "unit": "ns",
+            "range": "± 56034.23414774213"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int32_Bcl",
+            "value": 612.8228142602103,
+            "unit": "ns",
+            "range": "± 3.8502195767985268"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int32_EqualityComparer",
+            "value": 596.1348845672608,
+            "unit": "ns",
+            "range": "± 1.900369101731343"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int32_Identity",
+            "value": 609.5507128680193,
+            "unit": "ns",
+            "range": "± 2.9074233195879224"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int32_WangNaive",
+            "value": 1091.8089117120815,
+            "unit": "ns",
+            "range": "± 1.3192349501415657"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int32_Wang",
+            "value": 2590.3948603409985,
+            "unit": "ns",
+            "range": "± 6.382021749127429"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int32_Murmur3",
+            "value": 2369.9755986077444,
+            "unit": "ns",
+            "range": "± 6.154904722070503"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int64_Bcl",
+            "value": 1092.6720895767212,
+            "unit": "ns",
+            "range": "± 0.9069319111688883"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int64_EqualityComparer",
+            "value": 1092.3298556464058,
+            "unit": "ns",
+            "range": "± 1.4408567440996163"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int64_Identity",
+            "value": 608.4055234146118,
+            "unit": "ns",
+            "range": "± 1.075156147126654"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int64_WangNaive",
+            "value": 1635.3190977308486,
+            "unit": "ns",
+            "range": "± 2.2295444347512703"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int64_Wang",
+            "value": 3453.5538850981616,
+            "unit": "ns",
+            "range": "± 11.848039175223368"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int64_Murmur3",
+            "value": 2199.242876547354,
+            "unit": "ns",
+            "range": "± 11.672824100977119"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int64_Wang_Hash64",
+            "value": 3461.9761272006563,
+            "unit": "ns",
+            "range": "± 11.720127046002181"
+          },
+          {
+            "name": "IntegerHasherBenchmark.Int64_Murmur3_Hash64",
+            "value": 2191.1462495591904,
+            "unit": "ns",
+            "range": "± 4.1824579572684435"
+          },
+          {
+            "name": "AncestryIndexBenchmark.Array_IsAncestor(ItemCount: 1000)",
+            "value": 39022.86863425926,
+            "unit": "ns",
+            "range": "± 568.5047540116173"
+          },
+          {
+            "name": "AncestryIndexBenchmark.AncestryIndex_IsAncestor(ItemCount: 1000)",
+            "value": 5602.793991675744,
+            "unit": "ns",
+            "range": "± 15.949640552501023"
+          },
+          {
+            "name": "AncestryIndexBenchmark.Array_IsAncestor(ItemCount: 100000)",
+            "value": 61260.98922203327,
+            "unit": "ns",
+            "range": "± 2469.4423994861468"
+          },
+          {
+            "name": "AncestryIndexBenchmark.AncestryIndex_IsAncestor(ItemCount: 100000)",
+            "value": 10388.829299926758,
+            "unit": "ns",
+            "range": "± 43.128452934349035"
+          },
+          {
+            "name": "AncestryIndexBenchmark.Array_Lca(ItemCount: 1000)",
+            "value": 89386.6137651716,
+            "unit": "ns",
+            "range": "± 538.413685504572"
+          },
+          {
+            "name": "AncestryIndexBenchmark.AncestryIndex_Lca(ItemCount: 1000)",
+            "value": 76788.23007993345,
+            "unit": "ns",
+            "range": "± 225.7583324550217"
+          },
+          {
+            "name": "AncestryIndexBenchmark.Array_Lca(ItemCount: 100000)",
+            "value": 199948.10219545718,
+            "unit": "ns",
+            "range": "± 2506.4037009777985"
+          },
+          {
+            "name": "AncestryIndexBenchmark.AncestryIndex_Lca(ItemCount: 100000)",
+            "value": 116310.07579724542,
+            "unit": "ns",
+            "range": "± 791.4395797837088"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 2614.681425681481,
+            "unit": "ns",
+            "range": "± 14.049430536790648"
+          },
+          {
+            "name": "StringInternTableBenchmark.HashSet_Lookup(ItemCount: 1000)",
+            "value": 9555.836947210904,
+            "unit": "ns",
+            "range": "± 31.017412887126113"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.SwissDictionary_Lookup(ItemCount: 1000)",
+            "value": 2256.602246178521,
+            "unit": "ns",
+            "range": "± 16.024219848783915"
+          },
+          {
+            "name": "StringInternTableBenchmark.StringInternTable_Lookup(ItemCount: 1000)",
+            "value": 7672.74307985659,
+            "unit": "ns",
+            "range": "± 9.823195844259402"
+          },
+          {
+            "name": "StringInternTableBenchmark.StringInternTable_LookupFnV1AFull(ItemCount: 1000)",
+            "value": 25954.334483555383,
+            "unit": "ns",
+            "range": "± 70.9909742855626"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1043033.7305385044,
+            "unit": "ns",
+            "range": "± 9608.77330810858"
+          },
+          {
+            "name": "StringInternTableBenchmark.HashSet_Lookup(ItemCount: 100000)",
+            "value": 959461.7811523437,
+            "unit": "ns",
+            "range": "± 4446.752570717174"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.SwissDictionary_Lookup(ItemCount: 100000)",
+            "value": 555150.545297476,
+            "unit": "ns",
+            "range": "± 1705.3622161867477"
+          },
+          {
+            "name": "StringInternTableBenchmark.StringInternTable_Lookup(ItemCount: 100000)",
+            "value": 774432.0658637153,
+            "unit": "ns",
+            "range": "± 1659.6571696940257"
+          },
+          {
+            "name": "StringInternTableBenchmark.StringInternTable_LookupFnV1AFull(ItemCount: 100000)",
+            "value": 2601138.0564903845,
+            "unit": "ns",
+            "range": "± 4503.383910872887"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_Put(ItemCount: 1000)",
+            "value": 68242.5321637427,
+            "unit": "ns",
+            "range": "± 6285.945486734252"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_Put(ItemCount: 1000)",
+            "value": 37019.106837606836,
+            "unit": "ns",
+            "range": "± 4554.750299199321"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_Put(ItemCount: 100000)",
+            "value": 7120451.333333333,
+            "unit": "ns",
+            "range": "± 175116.02279630478"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_Put(ItemCount: 100000)",
+            "value": 3825732.785714286,
+            "unit": "ns",
+            "range": "± 16361.894969392084"
+          },
+          {
+            "name": "GapBufferBenchmark.List_RandomRead(ItemCount: 1000)",
+            "value": 556.1920213346128,
+            "unit": "ns",
+            "range": "± 1.1222740337208836"
+          },
+          {
+            "name": "GapBufferBenchmark.GapBuffer_RandomRead(ItemCount: 1000)",
+            "value": 919.2173679493092,
+            "unit": "ns",
+            "range": "± 1.1028388379504297"
+          },
+          {
+            "name": "GapBufferBenchmark.List_RandomRead(ItemCount: 100000)",
+            "value": 704.4066689809164,
+            "unit": "ns",
+            "range": "± 1.0568730253481269"
+          },
+          {
+            "name": "GapBufferBenchmark.GapBuffer_RandomRead(ItemCount: 100000)",
+            "value": 1129.7424653371174,
+            "unit": "ns",
+            "range": "± 2.570546515181057"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_Refresh(ItemCount: 1000)",
+            "value": 33652.275862068964,
+            "unit": "ns",
+            "range": "± 529.7787204209294"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_Refresh(ItemCount: 1000)",
+            "value": 36157.56338028169,
+            "unit": "ns",
+            "range": "± 1813.2957030335228"
+          },
+          {
+            "name": "TtlCacheBenchmark.Dictionary_Refresh(ItemCount: 100000)",
+            "value": 3014358.2333333334,
+            "unit": "ns",
+            "range": "± 11862.311171225805"
+          },
+          {
+            "name": "TtlCacheBenchmark.TtlCache_Refresh(ItemCount: 100000)",
+            "value": 3283654.035714286,
+            "unit": "ns",
+            "range": "± 27128.003024730526"
+          },
+          {
+            "name": "IntSetBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 7812.352791878173,
+            "unit": "ns",
+            "range": "± 1422.4064004408604"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 6818.748717948718,
+            "unit": "ns",
+            "range": "± 1522.921984056157"
+          },
+          {
+            "name": "IntSetBenchmark.IntSet_Remove(ItemCount: 1000)",
+            "value": 3236.4134615384614,
+            "unit": "ns",
+            "range": "± 150.20653163935552"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.SwissDictionary_Remove(ItemCount: 1000)",
+            "value": 5322.48623853211,
+            "unit": "ns",
+            "range": "± 620.3940894284514"
+          },
+          {
+            "name": "IntSetBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 1401401.4655172413,
+            "unit": "ns",
+            "range": "± 11797.183137550732"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1429463.111111111,
+            "unit": "ns",
+            "range": "± 15236.340458394287"
+          },
+          {
+            "name": "IntSetBenchmark.IntSet_Remove(ItemCount: 100000)",
+            "value": 1050718.7906976745,
+            "unit": "ns",
+            "range": "± 29230.672796256607"
+          },
+          {
+            "name": "SwissDictionaryBenchmark.SwissDictionary_Remove(ItemCount: 100000)",
+            "value": 984874.2417582418,
+            "unit": "ns",
+            "range": "± 65790.92018626159"
+          },
+          {
+            "name": "TopKSketchBenchmark.Dictionary_TopK(ItemCount: 1000)",
+            "value": 24.860373998681705,
+            "unit": "ns",
+            "range": "± 0.7993168013366727"
+          },
+          {
+            "name": "TopKSketchBenchmark.TopKSketch_TopK(ItemCount: 1000)",
+            "value": 850.7411053397439,
+            "unit": "ns",
+            "range": "± 14.755555062907815"
+          },
+          {
+            "name": "TopKSketchBenchmark.Dictionary_TopK(ItemCount: 100000)",
+            "value": 24.686513914664587,
+            "unit": "ns",
+            "range": "± 0.683445950605935"
+          },
+          {
+            "name": "TopKSketchBenchmark.TopKSketch_TopK(ItemCount: 100000)",
+            "value": 812.1886266779017,
+            "unit": "ns",
+            "range": "± 12.19419811721956"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt32_Bcl",
+            "value": 611.4264506560105,
+            "unit": "ns",
+            "range": "± 2.8467359202527804"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt32_EqualityComparer",
+            "value": 596.874020046658,
+            "unit": "ns",
+            "range": "± 2.5151923387844657"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt32_Identity",
+            "value": 608.9953558104379,
+            "unit": "ns",
+            "range": "± 2.4530202550109097"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt32_WangNaive",
+            "value": 1091.124625241315,
+            "unit": "ns",
+            "range": "± 0.5057543156519582"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt32_Wang",
+            "value": 2590.6486561638967,
+            "unit": "ns",
+            "range": "± 6.876812874537969"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt32_Murmur3",
+            "value": 2368.6333421325685,
+            "unit": "ns",
+            "range": "± 4.331921901724276"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt64_Bcl",
+            "value": 1093.6063096788193,
+            "unit": "ns",
+            "range": "± 2.024923880836622"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt64_EqualityComparer",
+            "value": 1091.8125403831746,
+            "unit": "ns",
+            "range": "± 1.44368604406459"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt64_Identity",
+            "value": 611.1316131273906,
+            "unit": "ns",
+            "range": "± 3.441622381814964"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt64_Murmur3",
+            "value": 2189.2169705799647,
+            "unit": "ns",
+            "range": "± 2.1038145646195434"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt64_Wang",
+            "value": 3446.369903717041,
+            "unit": "ns",
+            "range": "± 2.592532753176262"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt64_WangNaive",
+            "value": 1634.342598108145,
+            "unit": "ns",
+            "range": "± 0.6566678652630313"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt64_Murmur3_Hash64",
+            "value": 2189.7046015930177,
+            "unit": "ns",
+            "range": "± 1.994068817046648"
+          },
+          {
+            "name": "IntegerHasherBenchmark.UInt64_Wang_Hash64",
+            "value": 3458.2474890814888,
+            "unit": "ns",
+            "range": "± 5.9355452657808625"
+          },
+          {
+            "name": "SwissSetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 11744.006244210635,
+            "unit": "ns",
+            "range": "± 431.66936084564804"
+          },
+          {
+            "name": "SwissSetBenchmark.SwissSet_Add(ItemCount: 1000)",
+            "value": 18263.98144204276,
+            "unit": "ns",
+            "range": "± 37.056364747955286"
+          },
+          {
+            "name": "SwissSetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 3902355.2235243055,
+            "unit": "ns",
+            "range": "± 52620.4131161505"
+          },
+          {
+            "name": "SwissSetBenchmark.SwissSet_Add(ItemCount: 100000)",
+            "value": 3042639.3407866377,
+            "unit": "ns",
+            "range": "± 28027.1202691718"
+          },
+          {
+            "name": "IncrementalTopologicalOrderBenchmark.List_AddEdges(ItemCount: 1000)",
+            "value": 537327.4671223959,
+            "unit": "ns",
+            "range": "± 8002.420378267871"
+          },
+          {
+            "name": "IncrementalTopologicalOrderBenchmark.IncrementalTopologicalOrder_AddEdges(ItemCount: 1000)",
+            "value": 301835.87250434025,
+            "unit": "ns",
+            "range": "± 2128.995081599326"
+          },
+          {
+            "name": "IncrementalTopologicalOrderBenchmark.List_AddEdges(ItemCount: 10000)",
+            "value": 8198000.16325431,
+            "unit": "ns",
+            "range": "± 33701.916920085634"
+          },
+          {
+            "name": "IncrementalTopologicalOrderBenchmark.IncrementalTopologicalOrder_AddEdges(ItemCount: 10000)",
+            "value": 3644356.8400390623,
+            "unit": "ns",
+            "range": "± 12739.035324800245"
+          },
+          {
+            "name": "IncrementalTopologicalOrderBenchmark.List_AddEdgesReversed(ItemCount: 1000)",
+            "value": 5551132.551692708,
+            "unit": "ns",
+            "range": "± 155464.20015825512"
+          },
+          {
+            "name": "IncrementalTopologicalOrderBenchmark.IncrementalTopologicalOrder_AddEdgesReversed(ItemCount: 1000)",
+            "value": 1919363.7963671875,
+            "unit": "ns",
+            "range": "± 2571.7803126330664"
+          },
+          {
+            "name": "IncrementalTopologicalOrderBenchmark.List_AddEdgesReversed(ItemCount: 10000)",
+            "value": 921601323.2368422,
+            "unit": "ns",
+            "range": "± 21163884.69688112"
+          },
+          {
+            "name": "IncrementalTopologicalOrderBenchmark.IncrementalTopologicalOrder_AddEdgesReversed(ItemCount: 10000)",
+            "value": 174455830.6956522,
+            "unit": "ns",
+            "range": "± 4329369.456450845"
+          },
+          {
+            "name": "AliasTableBenchmark.Array_Build(ItemCount: 100)",
+            "value": 175.2109112650156,
+            "unit": "ns",
+            "range": "± 3.8996830647295777"
+          },
+          {
+            "name": "AliasTableBenchmark.AliasTable_Build(ItemCount: 100)",
+            "value": 874.7468540509542,
+            "unit": "ns",
+            "range": "± 3.43538656992005"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenDictionary_Build(ItemCount: 1000)",
+            "value": 130214.84402029855,
+            "unit": "ns",
+            "range": "± 344.7065868121996"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.FrozenDictionary_Build(ItemCount: 1000)",
+            "value": 599420.2437065972,
+            "unit": "ns",
+            "range": "± 2238.125525523617"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenCelerityDictionary_Build(ItemCount: 1000)",
+            "value": 66544.69304788523,
+            "unit": "ns",
+            "range": "± 419.8946285979736"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.MinimalPerfectHash_Build(ItemCount: 1000)",
+            "value": 35957.09217482347,
+            "unit": "ns",
+            "range": "± 181.48982138507705"
+          },
+          {
+            "name": "SuffixArrayBenchmark.Dictionary_Build(ItemCount: 1000)",
+            "value": 62835.73447265625,
+            "unit": "ns",
+            "range": "± 1102.6336913304758"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_Build(ItemCount: 1000)",
+            "value": 52581.44175133338,
+            "unit": "ns",
+            "range": "± 848.0281548708024"
+          },
+          {
+            "name": "AliasTableBenchmark.Array_Build(ItemCount: 10000)",
+            "value": 19582.1619203629,
+            "unit": "ns",
+            "range": "± 302.01725896688316"
+          },
+          {
+            "name": "AliasTableBenchmark.AliasTable_Build(ItemCount: 10000)",
+            "value": 135311.78733667833,
+            "unit": "ns",
+            "range": "± 532.1414042338646"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenDictionary_Build(ItemCount: 100000)",
+            "value": 26947954.16294643,
+            "unit": "ns",
+            "range": "± 352402.3764512161"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.FrozenDictionary_Build(ItemCount: 100000)",
+            "value": 56544409.47936507,
+            "unit": "ns",
+            "range": "± 2110439.1812258353"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenCelerityDictionary_Build(ItemCount: 100000)",
+            "value": 13847493.372159092,
+            "unit": "ns",
+            "range": "± 380926.5161996611"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.MinimalPerfectHash_Build(ItemCount: 100000)",
+            "value": 10270482.339978449,
+            "unit": "ns",
+            "range": "± 51816.78109908193"
+          },
+          {
+            "name": "SuffixArrayBenchmark.Dictionary_Build(ItemCount: 100000)",
+            "value": 14190618.876247374,
+            "unit": "ns",
+            "range": "± 1085269.5009607766"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_Build(ItemCount: 100000)",
+            "value": 10996007.050107758,
+            "unit": "ns",
+            "range": "± 37022.10548998803"
+          },
+          {
+            "name": "AliasTableBenchmark.Array_Build(ItemCount: 1000000)",
+            "value": 2495286.0909220376,
+            "unit": "ns",
+            "range": "± 440566.84121053986"
+          },
+          {
+            "name": "AliasTableBenchmark.AliasTable_Build(ItemCount: 1000000)",
+            "value": 16527092.207291666,
+            "unit": "ns",
+            "range": "± 115170.33702527783"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Cancel(ItemCount: 1000)",
+            "value": 4952.725,
+            "unit": "ns",
+            "range": "± 1582.205255318659"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_CancelAddressable(ItemCount: 1000)",
+            "value": 47289.382978723406,
+            "unit": "ns",
+            "range": "± 3708.950092461724"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Cancel(ItemCount: 1000)",
+            "value": 4071.6329787234044,
+            "unit": "ns",
+            "range": "± 568.1084922866723"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Cancel(ItemCount: 100000)",
+            "value": 651638.435,
+            "unit": "ns",
+            "range": "± 260327.13659163693"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_CancelAddressable(ItemCount: 100000)",
+            "value": 5974226.275862069,
+            "unit": "ns",
+            "range": "± 41902.747756728786"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Cancel(ItemCount: 100000)",
+            "value": 429513.2205882353,
+            "unit": "ns",
+            "range": "± 14018.203402618385"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.ImmutableHashSet_Contains(ItemCount: 1000)",
+            "value": 356285.54033954325,
+            "unit": "ns",
+            "range": "± 1222.9657219857475"
+          },
+          {
+            "name": "SuffixArrayBenchmark.String_Contains(ItemCount: 1000)",
+            "value": 1407.5478906278256,
+            "unit": "ns",
+            "range": "± 1.2038108008280037"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.PersistentHashSet_Contains(ItemCount: 1000)",
+            "value": 68820.18676554362,
+            "unit": "ns",
+            "range": "± 1031.4169277640747"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_Contains(ItemCount: 1000)",
+            "value": 810.8332450206464,
+            "unit": "ns",
+            "range": "± 5.022698754323031"
+          },
+          {
+            "name": "SwissSetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 3767.7756392615183,
+            "unit": "ns",
+            "range": "± 3.799277692700373"
+          },
+          {
+            "name": "SwissSetBenchmark.SwissSet_Contains(ItemCount: 1000)",
+            "value": 2731.4759520168964,
+            "unit": "ns",
+            "range": "± 49.40242520684651"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.ImmutableHashSet_Contains(ItemCount: 100000)",
+            "value": 1075078.708984375,
+            "unit": "ns",
+            "range": "± 15467.63651334702"
+          },
+          {
+            "name": "SuffixArrayBenchmark.String_Contains(ItemCount: 100000)",
+            "value": 110279.3111713116,
+            "unit": "ns",
+            "range": "± 28.06891063531519"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.PersistentHashSet_Contains(ItemCount: 100000)",
+            "value": 224207.48371656012,
+            "unit": "ns",
+            "range": "± 3869.352992816884"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_Contains(ItemCount: 100000)",
+            "value": 1357.0010787328085,
+            "unit": "ns",
+            "range": "± 8.59484355214688"
+          },
+          {
+            "name": "SwissSetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1410566.8314251078,
+            "unit": "ns",
+            "range": "± 7483.122704358417"
+          },
+          {
+            "name": "SwissSetBenchmark.SwissSet_Contains(ItemCount: 100000)",
+            "value": 457809.4188779634,
+            "unit": "ns",
+            "range": "± 8460.957038972241"
+          },
+          {
+            "name": "SwissSetBenchmark.HashSet_ContainsMissing(ItemCount: 1000)",
+            "value": 3282.6145602634974,
+            "unit": "ns",
+            "range": "± 4.686987674513416"
+          },
+          {
+            "name": "SwissSetBenchmark.SwissSet_ContainsMissing(ItemCount: 1000)",
+            "value": 2563.1719341278076,
+            "unit": "ns",
+            "range": "± 69.11559294467689"
+          },
+          {
+            "name": "SwissSetBenchmark.HashSet_ContainsMissing(ItemCount: 100000)",
+            "value": 1789216.8559751157,
+            "unit": "ns",
+            "range": "± 10436.05698504282"
+          },
+          {
+            "name": "SwissSetBenchmark.SwissSet_ContainsMissing(ItemCount: 100000)",
+            "value": 352202.0848214286,
+            "unit": "ns",
+            "range": "± 1480.3563135502072"
+          },
+          {
+            "name": "SuffixArrayBenchmark.String_Count(ItemCount: 1000)",
+            "value": 1033.9626512527466,
+            "unit": "ns",
+            "range": "± 2.077873262945754"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_Count(ItemCount: 1000)",
+            "value": 1464.0468546111008,
+            "unit": "ns",
+            "range": "± 28.09112245077547"
+          },
+          {
+            "name": "SuffixArrayBenchmark.String_Count(ItemCount: 100000)",
+            "value": 192156.7686680385,
+            "unit": "ns",
+            "range": "± 1829.6522505640407"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_Count(ItemCount: 100000)",
+            "value": 2520.7799128123693,
+            "unit": "ns",
+            "range": "± 52.58912766176358"
+          },
+          {
+            "name": "SuffixArrayBenchmark.Dictionary_CountIndexed(ItemCount: 1000)",
+            "value": 165.1180731455485,
+            "unit": "ns",
+            "range": "± 5.579359147343788"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_CountIndexed(ItemCount: 1000)",
+            "value": 1467.6540674012283,
+            "unit": "ns",
+            "range": "± 9.209110000004548"
+          },
+          {
+            "name": "SuffixArrayBenchmark.Dictionary_CountIndexed(ItemCount: 100000)",
+            "value": 189.1771046046553,
+            "unit": "ns",
+            "range": "± 0.586984695295851"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_CountIndexed(ItemCount: 100000)",
+            "value": 2541.2007794873466,
+            "unit": "ns",
+            "range": "± 45.32422317369118"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Drain(ItemCount: 1000)",
+            "value": 60903.93125,
+            "unit": "ns",
+            "range": "± 2281.255935652066"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_DrainAddressable(ItemCount: 1000)",
+            "value": 85779.34210526316,
+            "unit": "ns",
+            "range": "± 2118.353178913201"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Drain(ItemCount: 1000)",
+            "value": 9794.007142857143,
+            "unit": "ns",
+            "range": "± 2311.7031265437945"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Drain(ItemCount: 100000)",
+            "value": 11311663.07142857,
+            "unit": "ns",
+            "range": "± 132820.75492053706"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_DrainAddressable(ItemCount: 100000)",
+            "value": 16206503.5,
+            "unit": "ns",
+            "range": "± 167604.4378959203"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Drain(ItemCount: 100000)",
+            "value": 3640591.5606060605,
+            "unit": "ns",
+            "range": "± 111553.81263155841"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.ImmutableHashSet_Enumerate(ItemCount: 1000)",
+            "value": 12881.78329836089,
+            "unit": "ns",
+            "range": "± 72.60265357550237"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.PersistentHashSet_Enumerate(ItemCount: 1000)",
+            "value": 2304.726351038615,
+            "unit": "ns",
+            "range": "± 3.5254302019213255"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.ImmutableHashSet_Enumerate(ItemCount: 100000)",
+            "value": 4666954.647176106,
+            "unit": "ns",
+            "range": "± 1403873.5875803295"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.PersistentHashSet_Enumerate(ItemCount: 100000)",
+            "value": 1074596.7629045758,
+            "unit": "ns",
+            "range": "± 32782.86119294172"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Bcl_GetHashCode(Shape: ShortAscii)",
+            "value": 16137.554109845843,
+            "unit": "ns",
+            "range": "± 80.00452848091152"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Murmur2(Shape: ShortAscii)",
+            "value": 9943.772259012858,
+            "unit": "ns",
+            "range": "± 49.50498622011727"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Murmur3(Shape: ShortAscii)",
+            "value": 12897.53459625244,
+            "unit": "ns",
+            "range": "± 49.64821539975431"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash32(Shape: ShortAscii)",
+            "value": 11579.58651860555,
+            "unit": "ns",
+            "range": "± 10.663736671564592"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash64(Shape: ShortAscii)",
+            "value": 12042.140354024952,
+            "unit": "ns",
+            "range": "± 41.295077400374794"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash3(Shape: ShortAscii)",
+            "value": 10506.059580046554,
+            "unit": "ns",
+            "range": "± 47.447200977699815"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.CityHash64(Shape: ShortAscii)",
+            "value": 7553.418207295736,
+            "unit": "ns",
+            "range": "± 19.196768551082364"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.MetroHash64(Shape: ShortAscii)",
+            "value": 10372.648366467705,
+            "unit": "ns",
+            "range": "± 21.937364205099232"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash64_Hash64(Shape: ShortAscii)",
+            "value": 11163.088557802397,
+            "unit": "ns",
+            "range": "± 35.029255569450555"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Bcl_GetHashCode(Shape: LongAscii)",
+            "value": 101655.44405909946,
+            "unit": "ns",
+            "range": "± 203.6666448399278"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Murmur2(Shape: LongAscii)",
+            "value": 72948.07917480469,
+            "unit": "ns",
+            "range": "± 466.0056033825875"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Murmur3(Shape: LongAscii)",
+            "value": 85855.78959437778,
+            "unit": "ns",
+            "range": "± 166.55617288305604"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash32(Shape: LongAscii)",
+            "value": 48322.390681675504,
+            "unit": "ns",
+            "range": "± 147.9447752413042"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash64(Shape: LongAscii)",
+            "value": 37310.390595612706,
+            "unit": "ns",
+            "range": "± 104.10425914432453"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash3(Shape: LongAscii)",
+            "value": 38002.401125307435,
+            "unit": "ns",
+            "range": "± 146.60051154406398"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.CityHash64(Shape: LongAscii)",
+            "value": 40552.85705566406,
+            "unit": "ns",
+            "range": "± 37.007453387730436"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.MetroHash64(Shape: LongAscii)",
+            "value": 37264.600531216325,
+            "unit": "ns",
+            "range": "± 592.7606572983836"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash64_Hash64(Shape: LongAscii)",
+            "value": 36308.044778758085,
+            "unit": "ns",
+            "range": "± 139.66622058795676"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Bcl_GetHashCode(Shape: NonAscii)",
+            "value": 24374.15040644893,
+            "unit": "ns",
+            "range": "± 28.259985470844057"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Murmur2(Shape: NonAscii)",
+            "value": 14567.041822560628,
+            "unit": "ns",
+            "range": "± 38.5455435625267"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.Murmur3(Shape: NonAscii)",
+            "value": 19525.277057516163,
+            "unit": "ns",
+            "range": "± 54.7095679501365"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash32(Shape: NonAscii)",
+            "value": 15103.720781598773,
+            "unit": "ns",
+            "range": "± 15.834354751997317"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash64(Shape: NonAscii)",
+            "value": 17720.21829332624,
+            "unit": "ns",
+            "range": "± 28.203553662965813"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash3(Shape: NonAscii)",
+            "value": 20295.280923025948,
+            "unit": "ns",
+            "range": "± 427.15094455385406"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.CityHash64(Shape: NonAscii)",
+            "value": 10145.029988970075,
+            "unit": "ns",
+            "range": "± 9.494839644474707"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.MetroHash64(Shape: NonAscii)",
+            "value": 15974.038209181566,
+            "unit": "ns",
+            "range": "± 34.37522445566252"
+          },
+          {
+            "name": "StringThroughputHasherBenchmark.XxHash64_Hash64(Shape: NonAscii)",
+            "value": 16927.350561959403,
+            "unit": "ns",
+            "range": "± 50.43735735333703"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.ImmutableHashSet_Insert(ItemCount: 1000)",
+            "value": 348599.0572804418,
+            "unit": "ns",
+            "range": "± 1709.8916893329326"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.PersistentHashSet_Insert(ItemCount: 1000)",
+            "value": 129070.52154541016,
+            "unit": "ns",
+            "range": "± 1986.5505382395047"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.ImmutableHashSet_Insert(ItemCount: 100000)",
+            "value": 119818408.52413794,
+            "unit": "ns",
+            "range": "± 1886364.6272504495"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.PersistentHashSet_Insert(ItemCount: 100000)",
+            "value": 58354072.72989691,
+            "unit": "ns",
+            "range": "± 3768168.420083435"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenDictionary_Lookup(ItemCount: 1000)",
+            "value": 6916.407456618089,
+            "unit": "ns",
+            "range": "± 5.212656041838091"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.FrozenDictionary_Lookup(ItemCount: 1000)",
+            "value": 120065.7872693292,
+            "unit": "ns",
+            "range": "± 1892.7709915983185"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenCelerityDictionary_Lookup(ItemCount: 1000)",
+            "value": 28068.187806193033,
+            "unit": "ns",
+            "range": "± 59.16499109561254"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.MinimalPerfectHash_Lookup(ItemCount: 1000)",
+            "value": 658341.9076974051,
+            "unit": "ns",
+            "range": "± 3392.5814166293576"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenCelerityDictionary_LookupXxHash32(ItemCount: 1000)",
+            "value": 18246.16782270159,
+            "unit": "ns",
+            "range": "± 163.39257469065677"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenDictionary_Lookup(ItemCount: 100000)",
+            "value": 2380244.479143415,
+            "unit": "ns",
+            "range": "± 28028.21754880067"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.FrozenDictionary_Lookup(ItemCount: 100000)",
+            "value": 52269207.15568476,
+            "unit": "ns",
+            "range": "± 2777692.790322833"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenCelerityDictionary_Lookup(ItemCount: 100000)",
+            "value": 5348822.045840993,
+            "unit": "ns",
+            "range": "± 94382.75630062139"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.MinimalPerfectHash_Lookup(ItemCount: 100000)",
+            "value": 92288325.59778914,
+            "unit": "ns",
+            "range": "± 1993010.378113655"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenCelerityDictionary_LookupXxHash32(ItemCount: 100000)",
+            "value": 4241816.137398098,
+            "unit": "ns",
+            "range": "± 192304.6072906344"
+          },
+          {
+            "name": "SuffixArrayBenchmark.String_Occurrences(ItemCount: 1000)",
+            "value": 1066.928904500501,
+            "unit": "ns",
+            "range": "± 7.615567685531791"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_Occurrences(ItemCount: 1000)",
+            "value": 1572.3207102881538,
+            "unit": "ns",
+            "range": "± 6.982384926264521"
+          },
+          {
+            "name": "SuffixArrayBenchmark.String_Occurrences(ItemCount: 100000)",
+            "value": 194217.38251784752,
+            "unit": "ns",
+            "range": "± 1304.008325441978"
+          },
+          {
+            "name": "SuffixArrayBenchmark.SuffixArray_Occurrences(ItemCount: 100000)",
+            "value": 12997.273056556438,
+            "unit": "ns",
+            "range": "± 36.74713169795851"
+          },
+          {
+            "name": "SwissSetBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 8228.38860103627,
+            "unit": "ns",
+            "range": "± 1999.4542476153051"
+          },
+          {
+            "name": "SwissSetBenchmark.SwissSet_Remove(ItemCount: 1000)",
+            "value": 5891.652631578947,
+            "unit": "ns",
+            "range": "± 1826.860464423739"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.ImmutableHashSet_Remove(ItemCount: 1000)",
+            "value": 133792.5061577691,
+            "unit": "ns",
+            "range": "± 8628.249289640637"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.PersistentHashSet_Remove(ItemCount: 1000)",
+            "value": 66355.69021290746,
+            "unit": "ns",
+            "range": "± 1022.8928372980037"
+          },
+          {
+            "name": "SwissSetBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 1598549.5925925926,
+            "unit": "ns",
+            "range": "± 8764.295206247374"
+          },
+          {
+            "name": "SwissSetBenchmark.SwissSet_Remove(ItemCount: 100000)",
+            "value": 692228.1515151515,
+            "unit": "ns",
+            "range": "± 26221.936847884648"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.ImmutableHashSet_Remove(ItemCount: 100000)",
+            "value": 9979687.615020161,
+            "unit": "ns",
+            "range": "± 630522.0818519343"
+          },
+          {
+            "name": "PersistentHashSetBenchmark.PersistentHashSet_Remove(ItemCount: 100000)",
+            "value": 4261992.564307369,
+            "unit": "ns",
+            "range": "± 261866.42814876436"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Round(ItemCount: 1000)",
+            "value": 72420.66531266837,
+            "unit": "ns",
+            "range": "± 176.28824127449104"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_RoundAddressable(ItemCount: 1000)",
+            "value": 33082.03550772832,
+            "unit": "ns",
+            "range": "± 178.1253543064147"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Round(ItemCount: 1000)",
+            "value": 16604.25177556818,
+            "unit": "ns",
+            "range": "± 274.48904964445205"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Round(ItemCount: 100000)",
+            "value": 15384767.834895832,
+            "unit": "ns",
+            "range": "± 395396.5570454149"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_RoundAddressable(ItemCount: 100000)",
+            "value": 10859705.689583333,
+            "unit": "ns",
+            "range": "± 196785.06515969566"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Round(ItemCount: 100000)",
+            "value": 2561491.8169389204,
+            "unit": "ns",
+            "range": "± 55684.498410735156"
+          },
+          {
+            "name": "AliasTableBenchmark.Array_Sample(ItemCount: 100)",
+            "value": 47254.7560435328,
+            "unit": "ns",
+            "range": "± 852.1206871692777"
+          },
+          {
+            "name": "AliasTableBenchmark.AliasTable_Sample(ItemCount: 100)",
+            "value": 10114.404567972819,
+            "unit": "ns",
+            "range": "± 22.372303024475364"
+          },
+          {
+            "name": "AliasTableBenchmark.Array_Sample(ItemCount: 10000)",
+            "value": 98354.91778353987,
+            "unit": "ns",
+            "range": "± 959.3896098825294"
+          },
+          {
+            "name": "AliasTableBenchmark.AliasTable_Sample(ItemCount: 10000)",
+            "value": 11284.674266108761,
+            "unit": "ns",
+            "range": "± 70.32624821070698"
+          },
+          {
+            "name": "AliasTableBenchmark.Array_Sample(ItemCount: 1000000)",
+            "value": 221604.97553640173,
+            "unit": "ns",
+            "range": "± 13710.447574406811"
+          },
+          {
+            "name": "AliasTableBenchmark.AliasTable_Sample(ItemCount: 1000000)",
+            "value": 19297.377603693527,
+            "unit": "ns",
+            "range": "± 1442.6909465783024"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Schedule(ItemCount: 1000)",
+            "value": 6408.913043478261,
+            "unit": "ns",
+            "range": "± 1284.0126527403238"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_ScheduleAddressable(ItemCount: 1000)",
+            "value": 18539.524590163935,
+            "unit": "ns",
+            "range": "± 4109.418309709078"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Schedule(ItemCount: 1000)",
+            "value": 8685.647540983606,
+            "unit": "ns",
+            "range": "± 1447.3398453261943"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Schedule(ItemCount: 100000)",
+            "value": 1060650.315,
+            "unit": "ns",
+            "range": "± 202703.04896045622"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_ScheduleAddressable(ItemCount: 100000)",
+            "value": 3455581.16,
+            "unit": "ns",
+            "range": "± 699838.7923531146"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Schedule(ItemCount: 100000)",
+            "value": 1113715.459798995,
+            "unit": "ns",
+            "range": "± 395867.4261464137"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenDictionary_SpanLookup(ItemCount: 1000)",
+            "value": 11399.141716792667,
+            "unit": "ns",
+            "range": "± 115.60744169432532"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenCelerityDictionary_SpanLookup(ItemCount: 1000)",
+            "value": 33221.64315577916,
+            "unit": "ns",
+            "range": "± 84.71047384032654"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenDictionary_SpanLookup(ItemCount: 100000)",
+            "value": 3513078.6059065196,
+            "unit": "ns",
+            "range": "± 110852.45543545179"
+          },
+          {
+            "name": "FrozenCelerityDictionaryBenchmark.FrozenCelerityDictionary_SpanLookup(ItemCount: 100000)",
+            "value": 6286941.83570772,
+            "unit": "ns",
+            "range": "± 133279.91174979944"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Tick(ItemCount: 1000)",
+            "value": 85637.4025974026,
+            "unit": "ns",
+            "range": "± 3662.1357722959983"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_TickAddressable(ItemCount: 1000)",
+            "value": 112825.35185185185,
+            "unit": "ns",
+            "range": "± 4942.69981570842"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Tick(ItemCount: 1000)",
+            "value": 136048.55172413794,
+            "unit": "ns",
+            "range": "± 2300.4174556900207"
+          },
+          {
+            "name": "TimerWheelBenchmark.PriorityQueue_Tick(ItemCount: 100000)",
+            "value": 11386986.379310345,
+            "unit": "ns",
+            "range": "± 79308.77282840414"
+          },
+          {
+            "name": "TimerWheelBenchmark.IndexedPriorityQueue_TickAddressable(ItemCount: 100000)",
+            "value": 15822650.083333334,
+            "unit": "ns",
+            "range": "± 191187.4001835626"
+          },
+          {
+            "name": "TimerWheelBenchmark.TimerWheel_Tick(ItemCount: 100000)",
+            "value": 3955453.3846153845,
+            "unit": "ns",
+            "range": "± 79171.62157443886"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.FrozenDictionary_VerifiedLookup(ItemCount: 1000)",
+            "value": 132602.07597824623,
+            "unit": "ns",
+            "range": "± 7388.081172684297"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.MinimalPerfectHash_VerifiedLookup(ItemCount: 1000)",
+            "value": 663147.9125134698,
+            "unit": "ns",
+            "range": "± 2880.740411521433"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.FrozenDictionary_VerifiedLookup(ItemCount: 100000)",
+            "value": 58346850.19663184,
+            "unit": "ns",
+            "range": "± 4412765.411140848"
+          },
+          {
+            "name": "MinimalPerfectHashBenchmark.MinimalPerfectHash_VerifiedLookup(ItemCount: 100000)",
+            "value": 156262041.09625006,
+            "unit": "ns",
+            "range": "± 38318122.66627237"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Add(ItemCount: 1000)",
+            "value": 41643.523797396956,
+            "unit": "ns",
+            "range": "± 223.97589333752987"
+          },
+          {
+            "name": "LongSetBenchmark.HashSet_Add(ItemCount: 1000)",
+            "value": 11209.380612085735,
+            "unit": "ns",
+            "range": "± 924.5006282935154"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Add(ItemCount: 1000)",
+            "value": 2618.040886606489,
+            "unit": "ns",
+            "range": "± 6.624489417269299"
+          },
+          {
+            "name": "LongSetBenchmark.LongSet_Add(ItemCount: 1000)",
+            "value": 6499.769604459722,
+            "unit": "ns",
+            "range": "± 184.71694091106014"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Add(ItemCount: 100000)",
+            "value": 18317369.1515625,
+            "unit": "ns",
+            "range": "± 225385.65654302895"
+          },
+          {
+            "name": "LongSetBenchmark.HashSet_Add(ItemCount: 100000)",
+            "value": 3226318.261458333,
+            "unit": "ns",
+            "range": "± 34421.242433489155"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Add(ItemCount: 100000)",
+            "value": 367706.67438375537,
+            "unit": "ns",
+            "range": "± 6378.74494887728"
+          },
+          {
+            "name": "LongSetBenchmark.LongSet_Add(ItemCount: 100000)",
+            "value": 3842980.9216056033,
+            "unit": "ns",
+            "range": "± 34293.4727017238"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableList_Append(ItemCount: 1000)",
+            "value": 136965.312958816,
+            "unit": "ns",
+            "range": "± 5133.956332443827"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_Append(ItemCount: 1000)",
+            "value": 25359.381190100383,
+            "unit": "ns",
+            "range": "± 605.2363813425129"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Append(ItemCount: 10000)",
+            "value": 1903.0610517572475,
+            "unit": "ns",
+            "range": "± 250.8424004014658"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Append(ItemCount: 10000)",
+            "value": 54886.61749057112,
+            "unit": "ns",
+            "range": "± 318.9286279288439"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableList_Append(ItemCount: 100000)",
+            "value": 30099221.51108871,
+            "unit": "ns",
+            "range": "± 843743.0861652428"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_Append(ItemCount: 100000)",
+            "value": 2742889.1801757812,
+            "unit": "ns",
+            "range": "± 100075.24231439168"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Append(ItemCount: 1000000)",
+            "value": 287674.23859606293,
+            "unit": "ns",
+            "range": "± 19986.45929466385"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Append(ItemCount: 1000000)",
+            "value": 12936888.226023708,
+            "unit": "ns",
+            "range": "± 37048.39102000051"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableArray_AppendAtMost10k(ItemCount: 1000)",
+            "value": 129924.79288051439,
+            "unit": "ns",
+            "range": "± 10441.238376559322"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_AppendAtMost10k(ItemCount: 1000)",
+            "value": 24084.182249450685,
+            "unit": "ns",
+            "range": "± 825.826300030216"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableArray_AppendAtMost10k(ItemCount: 100000)",
+            "value": 11146113.558333334,
+            "unit": "ns",
+            "range": "± 273692.21830094303"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_AppendAtMost10k(ItemCount: 100000)",
+            "value": 250728.7218444824,
+            "unit": "ns",
+            "range": "± 12501.44856971803"
+          },
+          {
+            "name": "SparseTableBenchmark.Array_Build(ItemCount: 1000)",
+            "value": 363.67010460228755,
+            "unit": "ns",
+            "range": "± 5.457074265177854"
+          },
+          {
+            "name": "SparseTableBenchmark.SegmentTree_CrossBuild(ItemCount: 1000)",
+            "value": 1622.8079737494973,
+            "unit": "ns",
+            "range": "± 137.3118351947997"
+          },
+          {
+            "name": "SparseTableBenchmark.SparseTable_Build(ItemCount: 1000)",
+            "value": 10734.254259338379,
+            "unit": "ns",
+            "range": "± 384.24932680935177"
+          },
+          {
+            "name": "WaveletTreeBenchmark.Array_Build(ItemCount: 1024)",
+            "value": 237.85839653015137,
+            "unit": "ns",
+            "range": "± 4.2261589258740715"
+          },
+          {
+            "name": "WaveletTreeBenchmark.WaveletTree_Build(ItemCount: 1024)",
+            "value": 134930.34524009968,
+            "unit": "ns",
+            "range": "± 1060.5075642885483"
+          },
+          {
+            "name": "SparseTableBenchmark.Array_Build(ItemCount: 100000)",
+            "value": 147753.1116027832,
+            "unit": "ns",
+            "range": "± 21427.01867147332"
+          },
+          {
+            "name": "SparseTableBenchmark.SegmentTree_CrossBuild(ItemCount: 100000)",
+            "value": 851012.5030876609,
+            "unit": "ns",
+            "range": "± 15102.79202281413"
+          },
+          {
+            "name": "SparseTableBenchmark.SparseTable_Build(ItemCount: 100000)",
+            "value": 5127898.768489583,
+            "unit": "ns",
+            "range": "± 81056.56917839045"
+          },
+          {
+            "name": "WaveletTreeBenchmark.Array_Build(ItemCount: 1000000)",
+            "value": 605563.4272417726,
+            "unit": "ns",
+            "range": "± 95715.76327650894"
+          },
+          {
+            "name": "WaveletTreeBenchmark.WaveletTree_Build(ItemCount: 1000000)",
+            "value": 180117735.32222223,
+            "unit": "ns",
+            "range": "± 1008018.3277072305"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Contains(ItemCount: 1000)",
+            "value": 38020.600204031805,
+            "unit": "ns",
+            "range": "± 1065.7299988698546"
+          },
+          {
+            "name": "LongSetBenchmark.HashSet_Contains(ItemCount: 1000)",
+            "value": 2595.021239852905,
+            "unit": "ns",
+            "range": "± 6.007311804617972"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Contains(ItemCount: 1000)",
+            "value": 667.6288578099218,
+            "unit": "ns",
+            "range": "± 0.8345440727163461"
+          },
+          {
+            "name": "LongSetBenchmark.LongSet_Contains(ItemCount: 1000)",
+            "value": 1425.6441675115514,
+            "unit": "ns",
+            "range": "± 17.08501074635726"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Contains(ItemCount: 100000)",
+            "value": 13708412.176302083,
+            "unit": "ns",
+            "range": "± 69128.22333303206"
+          },
+          {
+            "name": "LongSetBenchmark.HashSet_Contains(ItemCount: 100000)",
+            "value": 1188150.5941877693,
+            "unit": "ns",
+            "range": "± 5938.799382928618"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Contains(ItemCount: 100000)",
+            "value": 76166.78506364493,
+            "unit": "ns",
+            "range": "± 117.24638750500458"
+          },
+          {
+            "name": "LongSetBenchmark.LongSet_Contains(ItemCount: 100000)",
+            "value": 560108.7919596354,
+            "unit": "ns",
+            "range": "± 2949.893070450044"
+          },
+          {
+            "name": "IndexedPriorityQueueBenchmark.PriorityQueue_DecreaseKey(ItemCount: 1000)",
+            "value": 121191.7309439523,
+            "unit": "ns",
+            "range": "± 9940.517375213978"
+          },
+          {
+            "name": "IndexedPriorityQueueBenchmark.IndexedPriorityQueue_DecreaseKey(ItemCount: 1000)",
+            "value": 65508.256365966794,
+            "unit": "ns",
+            "range": "± 7024.785200393497"
+          },
+          {
+            "name": "IndexedPriorityQueueBenchmark.PriorityQueue_DecreaseKey(ItemCount: 100000)",
+            "value": 27801192.389583334,
+            "unit": "ns",
+            "range": "± 264200.27845388325"
+          },
+          {
+            "name": "IndexedPriorityQueueBenchmark.IndexedPriorityQueue_DecreaseKey(ItemCount: 100000)",
+            "value": 22834552.726041667,
+            "unit": "ns",
+            "range": "± 104589.6570506641"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Edit(ItemCount: 10000)",
+            "value": 347760.9411764706,
+            "unit": "ns",
+            "range": "± 9570.855056183362"
+          },
+          {
+            "name": "RopeBenchmark.List_EditNaive(ItemCount: 10000)",
+            "value": 308192.8292682927,
+            "unit": "ns",
+            "range": "± 7096.058336860116"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Edit(ItemCount: 10000)",
+            "value": 27665.2,
+            "unit": "ns",
+            "range": "± 1276.605935633082"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Edit(ItemCount: 1000000)",
+            "value": 110237053.23076923,
+            "unit": "ns",
+            "range": "± 204568.7683598956"
+          },
+          {
+            "name": "RopeBenchmark.List_EditNaive(ItemCount: 1000000)",
+            "value": 74619571.20689656,
+            "unit": "ns",
+            "range": "± 363593.3821007659"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Edit(ItemCount: 1000000)",
+            "value": 74572.90384615384,
+            "unit": "ns",
+            "range": "± 1546.7032683694101"
+          },
+          {
+            "name": "IndexedPriorityQueueBenchmark.PriorityQueue_Enqueue(ItemCount: 1000)",
+            "value": 3531.8216906956263,
+            "unit": "ns",
+            "range": "± 103.33583605726471"
+          },
+          {
+            "name": "IndexedPriorityQueueBenchmark.IndexedPriorityQueue_Enqueue(ItemCount: 1000)",
+            "value": 10419.399522816051,
+            "unit": "ns",
+            "range": "± 315.8682701010413"
+          },
+          {
+            "name": "IndexedPriorityQueueBenchmark.PriorityQueue_Enqueue(ItemCount: 100000)",
+            "value": 893885.444905599,
+            "unit": "ns",
+            "range": "± 10660.201430093322"
+          },
+          {
+            "name": "IndexedPriorityQueueBenchmark.IndexedPriorityQueue_Enqueue(ItemCount: 100000)",
+            "value": 3481307.9932291666,
+            "unit": "ns",
+            "range": "± 41531.835523250884"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableList_Enumerate(ItemCount: 1000)",
+            "value": 5615.368015289307,
+            "unit": "ns",
+            "range": "± 12.68847677592077"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_Enumerate(ItemCount: 1000)",
+            "value": 571.9594254175822,
+            "unit": "ns",
+            "range": "± 1.389027826889452"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Enumerate(ItemCount: 1000)",
+            "value": 3446.92574449019,
+            "unit": "ns",
+            "range": "± 66.09000952849412"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Enumerate(ItemCount: 1000)",
+            "value": 1109.4068588529315,
+            "unit": "ns",
+            "range": "± 1.6916470733621858"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableList_Enumerate(ItemCount: 100000)",
+            "value": 953171.4889508928,
+            "unit": "ns",
+            "range": "± 17362.79048722877"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_Enumerate(ItemCount: 100000)",
+            "value": 58956.06005227977,
+            "unit": "ns",
+            "range": "± 194.01609770856854"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Enumerate(ItemCount: 100000)",
+            "value": 399574.1350097656,
+            "unit": "ns",
+            "range": "± 18141.780292020812"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Enumerate(ItemCount: 100000)",
+            "value": 213270.7971842448,
+            "unit": "ns",
+            "range": "± 652.8680500242164"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Floor(ItemCount: 1000)",
+            "value": 44695.34889526367,
+            "unit": "ns",
+            "range": "± 236.86010102844295"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Floor(ItemCount: 1000)",
+            "value": 1672.0559473673502,
+            "unit": "ns",
+            "range": "± 7.575194092862677"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Floor(ItemCount: 100000)",
+            "value": 112134.99514973958,
+            "unit": "ns",
+            "range": "± 6778.667946618652"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Floor(ItemCount: 100000)",
+            "value": 1784.5893878936768,
+            "unit": "ns",
+            "range": "± 6.990164467079721"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.Bcl_GetHashCode(Shape: ShortAscii)",
+            "value": 11016.072000963935,
+            "unit": "ns",
+            "range": "± 29.83142886622246"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1(Shape: ShortAscii)",
+            "value": 13834.33392281368,
+            "unit": "ns",
+            "range": "± 93.1346649592807"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1_64(Shape: ShortAscii)",
+            "value": 17000.005656275254,
+            "unit": "ns",
+            "range": "± 917.2701129422047"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A(Shape: ShortAscii)",
+            "value": 16274.846058654784,
+            "unit": "ns",
+            "range": "± 3883.888042159611"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A_Full(Shape: ShortAscii)",
+            "value": 13989.350126858415,
+            "unit": "ns",
+            "range": "± 107.9166505445606"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A_64(Shape: ShortAscii)",
+            "value": 15574.164039611816,
+            "unit": "ns",
+            "range": "± 238.4541278995245"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.Bcl_GetHashCode(Shape: LongAscii)",
+            "value": 80273.91186523438,
+            "unit": "ns",
+            "range": "± 315.59826692600126"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1(Shape: LongAscii)",
+            "value": 185625.07770996093,
+            "unit": "ns",
+            "range": "± 526.2544609998462"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1_64(Shape: LongAscii)",
+            "value": 189177.59981734664,
+            "unit": "ns",
+            "range": "± 1851.8482118201678"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A(Shape: LongAscii)",
+            "value": 78409.02440592447,
+            "unit": "ns",
+            "range": "± 1021.0282193716674"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A_Full(Shape: LongAscii)",
+            "value": 185397.5881473936,
+            "unit": "ns",
+            "range": "± 375.42840548089845"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A_64(Shape: LongAscii)",
+            "value": 187504.3129611545,
+            "unit": "ns",
+            "range": "± 193.17913661898706"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.Bcl_GetHashCode(Shape: NonAscii)",
+            "value": 17028.424447631834,
+            "unit": "ns",
+            "range": "± 22.64414672805261"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1(Shape: NonAscii)",
+            "value": 28177.774112277562,
+            "unit": "ns",
+            "range": "± 582.3500010148733"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1_64(Shape: NonAscii)",
+            "value": 31693.743762207032,
+            "unit": "ns",
+            "range": "± 329.86643744383497"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A(Shape: NonAscii)",
+            "value": 23726.13100985823,
+            "unit": "ns",
+            "range": "± 5026.538071797506"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A_Full(Shape: NonAscii)",
+            "value": 28663.602385384696,
+            "unit": "ns",
+            "range": "± 642.4790605268779"
+          },
+          {
+            "name": "StringFnvHasherBenchmark.FnV1A_64(Shape: NonAscii)",
+            "value": 31987.96092224121,
+            "unit": "ns",
+            "range": "± 36.82476651845737"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableList_Index(ItemCount: 1000)",
+            "value": 448378.51766231144,
+            "unit": "ns",
+            "range": "± 1081.2558218874017"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_Index(ItemCount: 1000)",
+            "value": 17885.452905273436,
+            "unit": "ns",
+            "range": "± 18.662868583769704"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Index(ItemCount: 10000)",
+            "value": 814.2156944932609,
+            "unit": "ns",
+            "range": "± 2.862149418068908"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Index(ItemCount: 10000)",
+            "value": 2551.6905161913705,
+            "unit": "ns",
+            "range": "± 48.89336879774998"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableList_Index(ItemCount: 100000)",
+            "value": 1670840.2195172992,
+            "unit": "ns",
+            "range": "± 9781.134846616302"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_Index(ItemCount: 100000)",
+            "value": 38352.28373560412,
+            "unit": "ns",
+            "range": "± 343.5365525243127"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Index(ItemCount: 1000000)",
+            "value": 837.4053302151816,
+            "unit": "ns",
+            "range": "± 3.2572966062604367"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Index(ItemCount: 1000000)",
+            "value": 7976.153546675197,
+            "unit": "ns",
+            "range": "± 624.4498649612634"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 11069.445973435493,
+            "unit": "ns",
+            "range": "± 862.5446456123806"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.HashCachingDictionary_Insert(ItemCount: 1000)",
+            "value": 8686.151152237602,
+            "unit": "ns",
+            "range": "± 577.8900131519774"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Insert(ItemCount: 10000)",
+            "value": 138743.38461538462,
+            "unit": "ns",
+            "range": "± 2618.0633197372913"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Insert(ItemCount: 10000)",
+            "value": 14387.41304347826,
+            "unit": "ns",
+            "range": "± 725.1253551659453"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 2063968.129140625,
+            "unit": "ns",
+            "range": "± 15697.95952379235"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.HashCachingDictionary_Insert(ItemCount: 100000)",
+            "value": 4165515.3046875,
+            "unit": "ns",
+            "range": "± 75192.36194408212"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Insert(ItemCount: 1000000)",
+            "value": 52384973.821428575,
+            "unit": "ns",
+            "range": "± 145887.35845946948"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Insert(ItemCount: 1000000)",
+            "value": 41084.94680851064,
+            "unit": "ns",
+            "range": "± 2175.8439522902036"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 2059.8849583943684,
+            "unit": "ns",
+            "range": "± 13.874969222590321"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.HashCachingDictionary_Lookup(ItemCount: 1000)",
+            "value": 1785.5417416184036,
+            "unit": "ns",
+            "range": "± 6.131314710145529"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1065716.4884905133,
+            "unit": "ns",
+            "range": "± 1818.2072390180888"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.HashCachingDictionary_Lookup(ItemCount: 100000)",
+            "value": 770266.4260579427,
+            "unit": "ns",
+            "range": "± 7660.480121790323"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_LowerBound(ItemCount: 1000)",
+            "value": 44572.7974222819,
+            "unit": "ns",
+            "range": "± 397.64650249832346"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_LowerBound(ItemCount: 1000)",
+            "value": 2061.857610829671,
+            "unit": "ns",
+            "range": "± 3.903196927906482"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.BTreeSet_CrossLowerBound(ItemCount: 1000)",
+            "value": 36427.94550868443,
+            "unit": "ns",
+            "range": "± 179.71838427786815"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_LowerBound(ItemCount: 100000)",
+            "value": 106339.42796223958,
+            "unit": "ns",
+            "range": "± 1747.8963543032448"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_LowerBound(ItemCount: 100000)",
+            "value": 2084.6765483987742,
+            "unit": "ns",
+            "range": "± 8.383226310573205"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.BTreeSet_CrossLowerBound(ItemCount: 100000)",
+            "value": 99277.55135498047,
+            "unit": "ns",
+            "range": "± 222.6772544990942"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Materialize(ItemCount: 10000)",
+            "value": 973.492462552827,
+            "unit": "ns",
+            "range": "± 24.68951165514063"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Materialize(ItemCount: 10000)",
+            "value": 1092.860012120214,
+            "unit": "ns",
+            "range": "± 22.599359769137802"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Materialize(ItemCount: 1000000)",
+            "value": 457973.44046914455,
+            "unit": "ns",
+            "range": "± 78543.1009154279"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Materialize(ItemCount: 1000000)",
+            "value": 448418.50583065255,
+            "unit": "ns",
+            "range": "± 16094.480168423073"
+          },
+          {
+            "name": "WaveletTreeBenchmark.Array_Quantile(ItemCount: 1024)",
+            "value": 2281.346674601237,
+            "unit": "ns",
+            "range": "± 3.933499561939113"
+          },
+          {
+            "name": "WaveletTreeBenchmark.WaveletTree_Quantile(ItemCount: 1024)",
+            "value": 3872.1671797653726,
+            "unit": "ns",
+            "range": "± 12.195525484891725"
+          },
+          {
+            "name": "WaveletTreeBenchmark.Array_Quantile(ItemCount: 1000000)",
+            "value": 40257798.42307692,
+            "unit": "ns",
+            "range": "± 60988.418340671225"
+          },
+          {
+            "name": "WaveletTreeBenchmark.WaveletTree_Quantile(ItemCount: 1000000)",
+            "value": 7144.243921152751,
+            "unit": "ns",
+            "range": "± 15.413458250473552"
+          },
+          {
+            "name": "WaveletTreeBenchmark.Array_RangeCount(ItemCount: 1024)",
+            "value": 954.382742684463,
+            "unit": "ns",
+            "range": "± 24.59609242477465"
+          },
+          {
+            "name": "WaveletTreeBenchmark.WaveletTree_RangeCount(ItemCount: 1024)",
+            "value": 5371.23467036656,
+            "unit": "ns",
+            "range": "± 42.36272173240528"
+          },
+          {
+            "name": "WaveletTreeBenchmark.Array_RangeCount(ItemCount: 1000000)",
+            "value": 3653876.8108362267,
+            "unit": "ns",
+            "range": "± 174141.75335063934"
+          },
+          {
+            "name": "WaveletTreeBenchmark.WaveletTree_RangeCount(ItemCount: 1000000)",
+            "value": 15228.956345621746,
+            "unit": "ns",
+            "range": "± 31.860765358346512"
+          },
+          {
+            "name": "SparseTableBenchmark.Array_RangeMin(ItemCount: 1000)",
+            "value": 181081.17971598307,
+            "unit": "ns",
+            "range": "± 278.2022261037568"
+          },
+          {
+            "name": "SparseTableBenchmark.SegmentTree_CrossRangeMin(ItemCount: 1000)",
+            "value": 35225.43208681304,
+            "unit": "ns",
+            "range": "± 8782.727700386982"
+          },
+          {
+            "name": "SparseTableBenchmark.SparseTable_RangeMin(ItemCount: 1000)",
+            "value": 1674.1901177724203,
+            "unit": "ns",
+            "range": "± 11.714483221365958"
+          },
+          {
+            "name": "SparseTableBenchmark.Array_RangeMin(ItemCount: 100000)",
+            "value": 25405315.878472224,
+            "unit": "ns",
+            "range": "± 44203.24627170392"
+          },
+          {
+            "name": "SparseTableBenchmark.SegmentTree_CrossRangeMin(ItemCount: 100000)",
+            "value": 232668.2358049665,
+            "unit": "ns",
+            "range": "± 1535.51150095271"
+          },
+          {
+            "name": "SparseTableBenchmark.SparseTable_RangeMin(ItemCount: 100000)",
+            "value": 4363.552849578858,
+            "unit": "ns",
+            "range": "± 53.340138168564074"
+          },
+          {
+            "name": "WaveletTreeBenchmark.Array_Rank(ItemCount: 1024)",
+            "value": 19906.774380493163,
+            "unit": "ns",
+            "range": "± 54.23671420793803"
+          },
+          {
+            "name": "WaveletTreeBenchmark.WaveletTree_Rank(ItemCount: 1024)",
+            "value": 4413.33212000529,
+            "unit": "ns",
+            "range": "± 5.661980385699908"
+          },
+          {
+            "name": "WaveletTreeBenchmark.Array_Rank(ItemCount: 1000000)",
+            "value": 20375158.083333332,
+            "unit": "ns",
+            "range": "± 181599.64557389257"
+          },
+          {
+            "name": "WaveletTreeBenchmark.WaveletTree_Rank(ItemCount: 1000000)",
+            "value": 6932.018664550781,
+            "unit": "ns",
+            "range": "± 24.372167213050105"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 7958.354166666667,
+            "unit": "ns",
+            "range": "± 880.876603836619"
+          },
+          {
+            "name": "LongSetBenchmark.HashSet_Remove(ItemCount: 1000)",
+            "value": 7600.94502617801,
+            "unit": "ns",
+            "range": "± 993.1264592524134"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.HashCachingDictionary_Remove(ItemCount: 1000)",
+            "value": 9193.764102564102,
+            "unit": "ns",
+            "range": "± 1159.888865874209"
+          },
+          {
+            "name": "LongSetBenchmark.LongSet_Remove(ItemCount: 1000)",
+            "value": 7583.144329896907,
+            "unit": "ns",
+            "range": "± 1172.4901547555833"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Remove(ItemCount: 1000)",
+            "value": 102562.74731182796,
+            "unit": "ns",
+            "range": "± 3968.9461465556565"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Remove(ItemCount: 1000)",
+            "value": 1825.4897959183672,
+            "unit": "ns",
+            "range": "± 210.76413453944969"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Remove(ItemCount: 10000)",
+            "value": 255353.776119403,
+            "unit": "ns",
+            "range": "± 8092.303493314246"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Remove(ItemCount: 10000)",
+            "value": 14442.915384615384,
+            "unit": "ns",
+            "range": "± 453.4213821155938"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1328167.0303030303,
+            "unit": "ns",
+            "range": "± 25553.48580488194"
+          },
+          {
+            "name": "LongSetBenchmark.HashSet_Remove(ItemCount: 100000)",
+            "value": 1364929.25,
+            "unit": "ns",
+            "range": "± 17920.279780446588"
+          },
+          {
+            "name": "HashCachingDictionaryBenchmark.HashCachingDictionary_Remove(ItemCount: 100000)",
+            "value": 1415655.5,
+            "unit": "ns",
+            "range": "± 17370.644894103298"
+          },
+          {
+            "name": "LongSetBenchmark.LongSet_Remove(ItemCount: 100000)",
+            "value": 1270392.2068965517,
+            "unit": "ns",
+            "range": "± 10051.25241087366"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.SortedSet_Remove(ItemCount: 100000)",
+            "value": 22804370.327586208,
+            "unit": "ns",
+            "range": "± 579406.7409727366"
+          },
+          {
+            "name": "HierarchicalBitSetBenchmark.HierarchicalBitSet_Remove(ItemCount: 100000)",
+            "value": 238077.8987341772,
+            "unit": "ns",
+            "range": "± 10646.697577056748"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_Remove(ItemCount: 1000000)",
+            "value": 57798854.70689655,
+            "unit": "ns",
+            "range": "± 159181.48848969518"
+          },
+          {
+            "name": "RopeBenchmark.Rope_Remove(ItemCount: 1000000)",
+            "value": 37796.880952380954,
+            "unit": "ns",
+            "range": "± 2032.2259129270456"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_SplitJoin(ItemCount: 10000)",
+            "value": 1121225.2352941176,
+            "unit": "ns",
+            "range": "± 21976.874358728142"
+          },
+          {
+            "name": "RopeBenchmark.Rope_SplitJoin(ItemCount: 10000)",
+            "value": 27520.01265822785,
+            "unit": "ns",
+            "range": "± 1072.4335015385946"
+          },
+          {
+            "name": "RopeBenchmark.StringBuilder_SplitJoin(ItemCount: 1000000)",
+            "value": 123242064.885,
+            "unit": "ns",
+            "range": "± 9594539.525926407"
+          },
+          {
+            "name": "RopeBenchmark.Rope_SplitJoin(ItemCount: 1000000)",
+            "value": 56201.0375,
+            "unit": "ns",
+            "range": "± 1316.7351055931038"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableList_Update(ItemCount: 1000)",
+            "value": 2075786.4778645833,
+            "unit": "ns",
+            "range": "± 39051.62470921024"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_Update(ItemCount: 1000)",
+            "value": 503256.06848846085,
+            "unit": "ns",
+            "range": "± 24642.93816243324"
+          },
+          {
+            "name": "PersistentVectorBenchmark.ImmutableList_Update(ItemCount: 100000)",
+            "value": 5631447.809895833,
+            "unit": "ns",
+            "range": "± 32217.93445754781"
+          },
+          {
+            "name": "PersistentVectorBenchmark.PersistentVector_Update(ItemCount: 100000)",
+            "value": 1375086.969029018,
+            "unit": "ns",
+            "range": "± 21237.712561920387"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.Array_Access(ItemCount: 1024)",
+            "value": 574.0011417125834,
+            "unit": "ns",
+            "range": "± 1.4333645380585236"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.EliasFanoSequence_Access(ItemCount: 1024)",
+            "value": 6881.027136739095,
+            "unit": "ns",
+            "range": "± 67.07524210875896"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.Array_Access(ItemCount: 1000000)",
+            "value": 1031.439392407735,
+            "unit": "ns",
+            "range": "± 1.877864717367901"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.EliasFanoSequence_Access(ItemCount: 1000000)",
+            "value": 9239.74397837321,
+            "unit": "ns",
+            "range": "± 30.906814432292556"
+          },
+          {
+            "name": "SmallSetBenchmark.HashSet_Add(ItemCount: 8)",
+            "value": 105.20093020945788,
+            "unit": "ns",
+            "range": "± 2.4684990968199094"
+          },
+          {
+            "name": "SmallSetBenchmark.SmallSet_Add(ItemCount: 8)",
+            "value": 33.04153089225292,
+            "unit": "ns",
+            "range": "± 0.37295529983933634"
+          },
+          {
+            "name": "SmallSetBenchmark.HashSet_Add(ItemCount: 64)",
+            "value": 570.1481265385945,
+            "unit": "ns",
+            "range": "± 17.36791735639511"
+          },
+          {
+            "name": "SmallSetBenchmark.SmallSet_Add(ItemCount: 64)",
+            "value": 1176.0101239434605,
+            "unit": "ns",
+            "range": "± 119.5540564090734"
+          },
+          {
+            "name": "RangeMapBenchmark.List_Assign(ItemCount: 1000)",
+            "value": 104661,
+            "unit": "ns",
+            "range": "± 2420.306232290558"
+          },
+          {
+            "name": "RangeMapBenchmark.RangeMap_Assign(ItemCount: 1000)",
+            "value": 544120.25,
+            "unit": "ns",
+            "range": "± 9355.475844045483"
+          },
+          {
+            "name": "RangeMapBenchmark.List_Assign(ItemCount: 100000)",
+            "value": 33600823.12068965,
+            "unit": "ns",
+            "range": "± 112653.82626575661"
+          },
+          {
+            "name": "RangeMapBenchmark.RangeMap_Assign(ItemCount: 100000)",
+            "value": 861002.7857142857,
+            "unit": "ns",
+            "range": "± 11001.071316036867"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_Build(ItemCount: 1000)",
+            "value": 14192.450413223141,
+            "unit": "ns",
+            "range": "± 1571.2553837151981"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_Build(ItemCount: 1000)",
+            "value": 150144.98477376302,
+            "unit": "ns",
+            "range": "± 1561.746837585225"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.Array_Build(ItemCount: 1024)",
+            "value": 493.8926205228465,
+            "unit": "ns",
+            "range": "± 51.98788437223745"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.EliasFanoSequence_Build(ItemCount: 1024)",
+            "value": 2402.145178604126,
+            "unit": "ns",
+            "range": "± 12.966573551789496"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_Build(ItemCount: 100000)",
+            "value": 2385793.073076923,
+            "unit": "ns",
+            "range": "± 114038.88691669216"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_Build(ItemCount: 100000)",
+            "value": 34802766.10114943,
+            "unit": "ns",
+            "range": "± 274159.1162369228"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.Array_Build(ItemCount: 1000000)",
+            "value": 2001169.73072574,
+            "unit": "ns",
+            "range": "± 79873.00329765497"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.EliasFanoSequence_Build(ItemCount: 1000000)",
+            "value": 2885773.34765625,
+            "unit": "ns",
+            "range": "± 21991.629171959827"
+          },
+          {
+            "name": "KWayMergeBenchmark.Array_ConcatSort(ItemCount: 1000)",
+            "value": 82312.8558959961,
+            "unit": "ns",
+            "range": "± 1407.256343390842"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_ConcatSort(ItemCount: 1000)",
+            "value": 27778.174859728133,
+            "unit": "ns",
+            "range": "± 317.79754818123746"
+          },
+          {
+            "name": "KWayMergeBenchmark.Array_ConcatSort(ItemCount: 100000)",
+            "value": 20627072.142361112,
+            "unit": "ns",
+            "range": "± 117691.95573504476"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_ConcatSort(ItemCount: 100000)",
+            "value": 9098053.995572917,
+            "unit": "ns",
+            "range": "± 35590.69802285875"
+          },
+          {
+            "name": "KWayMergeBenchmark.Array_ConcatSort(ItemCount: 1000000)",
+            "value": 386762007.3018868,
+            "unit": "ns",
+            "range": "± 10990107.374041088"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_ConcatSort(ItemCount: 1000000)",
+            "value": 177559080.990991,
+            "unit": "ns",
+            "range": "± 3851360.4000574155"
+          },
+          {
+            "name": "SmallSetBenchmark.HashSet_Contains(ItemCount: 8)",
+            "value": 17.93747913837433,
+            "unit": "ns",
+            "range": "± 0.02059916302829168"
+          },
+          {
+            "name": "SmallSetBenchmark.SmallSet_Contains(ItemCount: 8)",
+            "value": 16.74368225976273,
+            "unit": "ns",
+            "range": "± 0.0656919803652114"
+          },
+          {
+            "name": "SmallSetBenchmark.HashSet_Contains(ItemCount: 64)",
+            "value": 150.38133337579924,
+            "unit": "ns",
+            "range": "± 1.4852748029002905"
+          },
+          {
+            "name": "SmallSetBenchmark.SmallSet_Contains(ItemCount: 64)",
+            "value": 913.0379703455958,
+            "unit": "ns",
+            "range": "± 9.455944879041823"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedDictionary_Enumerate(ItemCount: 1000)",
+            "value": 4621.228143819173,
+            "unit": "ns",
+            "range": "± 42.18560174379553"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_Enumerate(ItemCount: 1000)",
+            "value": 1907.4382890973773,
+            "unit": "ns",
+            "range": "± 22.24419593316882"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.Array_Enumerate(ItemCount: 1024)",
+            "value": 276.45470326741537,
+            "unit": "ns",
+            "range": "± 0.41554805653179205"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.EliasFanoSequence_Enumerate(ItemCount: 1024)",
+            "value": 1643.2850042540451,
+            "unit": "ns",
+            "range": "± 50.865053777461554"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedDictionary_Enumerate(ItemCount: 100000)",
+            "value": 1984623.051791487,
+            "unit": "ns",
+            "range": "± 12184.254851886695"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_Enumerate(ItemCount: 100000)",
+            "value": 495282.5850585938,
+            "unit": "ns",
+            "range": "± 4841.864649365739"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.Array_Enumerate(ItemCount: 1000000)",
+            "value": 317275.34206717357,
+            "unit": "ns",
+            "range": "± 8334.003072311161"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.EliasFanoSequence_Enumerate(ItemCount: 1000000)",
+            "value": 1929775.2453125,
+            "unit": "ns",
+            "range": "± 6175.184099083945"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.Bcl_GetHashCode(Shape: ShortAscii)",
+            "value": 11020.713747297015,
+            "unit": "ns",
+            "range": "± 35.27480714802503"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash13(Shape: ShortAscii)",
+            "value": 16746.806638445174,
+            "unit": "ns",
+            "range": "± 123.37060615330181"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash24(Shape: ShortAscii)",
+            "value": 26428.66931678509,
+            "unit": "ns",
+            "range": "± 218.85453765140613"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.HalfSipHash24(Shape: ShortAscii)",
+            "value": 39469.46907958984,
+            "unit": "ns",
+            "range": "± 100.76166722257754"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.HighwayHash64(Shape: ShortAscii)",
+            "value": 221376.48591308593,
+            "unit": "ns",
+            "range": "± 1020.5894507439018"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash24_Hash64(Shape: ShortAscii)",
+            "value": 26156.161805251548,
+            "unit": "ns",
+            "range": "± 35.36024612858749"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.Bcl_GetHashCode(Shape: LongAscii)",
+            "value": 79812.38295140759,
+            "unit": "ns",
+            "range": "± 281.3927638026707"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash13(Shape: LongAscii)",
+            "value": 61359.43643391927,
+            "unit": "ns",
+            "range": "± 441.94475768813925"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash24(Shape: LongAscii)",
+            "value": 110713.74569807382,
+            "unit": "ns",
+            "range": "± 304.0874026654656"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.HalfSipHash24(Shape: LongAscii)",
+            "value": 211768.56592638738,
+            "unit": "ns",
+            "range": "± 156.97356226304677"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.HighwayHash64(Shape: LongAscii)",
+            "value": 335086.0932128906,
+            "unit": "ns",
+            "range": "± 1506.0442384460484"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash24_Hash64(Shape: LongAscii)",
+            "value": 111062.36695177802,
+            "unit": "ns",
+            "range": "± 696.684301515485"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.Bcl_GetHashCode(Shape: NonAscii)",
+            "value": 17034.083560285897,
+            "unit": "ns",
+            "range": "± 27.28931254538577"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash13(Shape: NonAscii)",
+            "value": 20879.011930268385,
+            "unit": "ns",
+            "range": "± 159.95160646401146"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash24(Shape: NonAscii)",
+            "value": 35275.34200642903,
+            "unit": "ns",
+            "range": "± 247.97654373346026"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.HalfSipHash24(Shape: NonAscii)",
+            "value": 57704.30933024089,
+            "unit": "ns",
+            "range": "± 169.9362610220475"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.HighwayHash64(Shape: NonAscii)",
+            "value": 241952.4511311849,
+            "unit": "ns",
+            "range": "± 926.4029981496018"
+          },
+          {
+            "name": "StringKeyedHasherBenchmark.SipHash24_Hash64(Shape: NonAscii)",
+            "value": 34840.15507559941,
+            "unit": "ns",
+            "range": "± 235.4717071332672"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.Dictionary_Insert(ItemCount: 1000)",
+            "value": 11257.975958087487,
+            "unit": "ns",
+            "range": "± 1534.191579772843"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.PooledCelerityDictionary_Insert(ItemCount: 1000)",
+            "value": 10434.388910166423,
+            "unit": "ns",
+            "range": "± 127.58121343827344"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedDictionary_Insert(ItemCount: 1000)",
+            "value": 227024.8038119612,
+            "unit": "ns",
+            "range": "± 3840.7675875785258"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_Insert(ItemCount: 1000)",
+            "value": 241655.1355401401,
+            "unit": "ns",
+            "range": "± 4426.181528226086"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.Dictionary_Insert(ItemCount: 100000)",
+            "value": 2185339.056941106,
+            "unit": "ns",
+            "range": "± 29387.420141535447"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.PooledCelerityDictionary_Insert(ItemCount: 100000)",
+            "value": 3395540.6904296875,
+            "unit": "ns",
+            "range": "± 16631.042006242104"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedDictionary_Insert(ItemCount: 100000)",
+            "value": 80809774.96103896,
+            "unit": "ns",
+            "range": "± 2462529.293860167"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_Insert(ItemCount: 100000)",
+            "value": 42480861.00277779,
+            "unit": "ns",
+            "range": "± 975360.4282591838"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_Lazy(ItemCount: 1000)",
+            "value": 12186.016234825398,
+            "unit": "ns",
+            "range": "± 127.59180091343164"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_Lazy(ItemCount: 1000)",
+            "value": 9847.813577107021,
+            "unit": "ns",
+            "range": "± 208.56579811499776"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_Lazy(ItemCount: 100000)",
+            "value": 3165750.449283854,
+            "unit": "ns",
+            "range": "± 5776.131453182305"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_Lazy(ItemCount: 100000)",
+            "value": 2716275.2873114226,
+            "unit": "ns",
+            "range": "± 6717.802154313075"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_Lazy(ItemCount: 1000000)",
+            "value": 31454458.9375,
+            "unit": "ns",
+            "range": "± 346688.09867557976"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_Lazy(ItemCount: 1000000)",
+            "value": 27120636.805208333,
+            "unit": "ns",
+            "range": "± 91547.79995972615"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedDictionary_Lookup(ItemCount: 1000)",
+            "value": 476409.34474339976,
+            "unit": "ns",
+            "range": "± 8262.206159074647"
+          },
+          {
+            "name": "RangeMapBenchmark.List_Lookup(ItemCount: 1000)",
+            "value": 39874.33644205729,
+            "unit": "ns",
+            "range": "± 405.8272833162366"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_Lookup(ItemCount: 1000)",
+            "value": 496318.58317057294,
+            "unit": "ns",
+            "range": "± 16213.33645179277"
+          },
+          {
+            "name": "RangeMapBenchmark.RangeMap_Lookup(ItemCount: 1000)",
+            "value": 42422.06366780599,
+            "unit": "ns",
+            "range": "± 232.1854749972345"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 2049.1392424656797,
+            "unit": "ns",
+            "range": "± 10.386325544493438"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_Lookup(ItemCount: 1000)",
+            "value": 5566.8858326503205,
+            "unit": "ns",
+            "range": "± 28.28276880194651"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.PooledCelerityDictionary_Lookup(ItemCount: 1000)",
+            "value": 1695.3852200508118,
+            "unit": "ns",
+            "range": "± 56.36329482260874"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_Lookup(ItemCount: 1000)",
+            "value": 183596.36840820312,
+            "unit": "ns",
+            "range": "± 365.1200966030491"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Trie_CrossLookup(ItemCount: 1000)",
+            "value": 49945.077268403154,
+            "unit": "ns",
+            "range": "± 1428.1255057022822"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedDictionary_Lookup(ItemCount: 100000)",
+            "value": 1635491.5938476562,
+            "unit": "ns",
+            "range": "± 6488.396423683219"
+          },
+          {
+            "name": "RangeMapBenchmark.List_Lookup(ItemCount: 100000)",
+            "value": 82293.6936468309,
+            "unit": "ns",
+            "range": "± 2424.806635537137"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_Lookup(ItemCount: 100000)",
+            "value": 1155997.8065396012,
+            "unit": "ns",
+            "range": "± 33048.459514735005"
+          },
+          {
+            "name": "RangeMapBenchmark.RangeMap_Lookup(ItemCount: 100000)",
+            "value": 105845.17320935479,
+            "unit": "ns",
+            "range": "± 162.7523127818805"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1076250.4917497307,
+            "unit": "ns",
+            "range": "± 4245.282157469317"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_Lookup(ItemCount: 100000)",
+            "value": 1938852.7575520833,
+            "unit": "ns",
+            "range": "± 12095.069140543617"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.PooledCelerityDictionary_Lookup(ItemCount: 100000)",
+            "value": 607944.1783691406,
+            "unit": "ns",
+            "range": "± 4199.3995452264935"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_Lookup(ItemCount: 100000)",
+            "value": 31008052.672413792,
+            "unit": "ns",
+            "range": "± 349303.8331125216"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Trie_CrossLookup(ItemCount: 100000)",
+            "value": 6242340.000404095,
+            "unit": "ns",
+            "range": "± 68422.13378348002"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedSet_LowerBound(ItemCount: 1000)",
+            "value": 1049174.065859375,
+            "unit": "ns",
+            "range": "± 8817.421181513475"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_LowerBound(ItemCount: 1000)",
+            "value": 557838.2625651042,
+            "unit": "ns",
+            "range": "± 1440.0128734178925"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.Array_LowerBound(ItemCount: 1024)",
+            "value": 31321.8415385655,
+            "unit": "ns",
+            "range": "± 1793.3648868391688"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.EliasFanoSequence_LowerBound(ItemCount: 1024)",
+            "value": 13622.830139160156,
+            "unit": "ns",
+            "range": "± 85.29505288725481"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedSet_LowerBound(ItemCount: 100000)",
+            "value": 3229100.6970703127,
+            "unit": "ns",
+            "range": "± 7075.616995238687"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_LowerBound(ItemCount: 100000)",
+            "value": 1246823.3462239583,
+            "unit": "ns",
+            "range": "± 28704.299101666944"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.Array_LowerBound(ItemCount: 1000000)",
+            "value": 112142.99017965383,
+            "unit": "ns",
+            "range": "± 382.74379619388714"
+          },
+          {
+            "name": "EliasFanoSequenceBenchmark.EliasFanoSequence_LowerBound(ItemCount: 1000000)",
+            "value": 17207.88394165039,
+            "unit": "ns",
+            "range": "± 82.233258676645"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_Merge(ItemCount: 1000)",
+            "value": 12154.409695943197,
+            "unit": "ns",
+            "range": "± 62.94280947485662"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_Merge(ItemCount: 1000)",
+            "value": 6605.224457332066,
+            "unit": "ns",
+            "range": "± 221.22570150304358"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_Merge(ItemCount: 100000)",
+            "value": 2844120.790387835,
+            "unit": "ns",
+            "range": "± 3689.511216985293"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_Merge(ItemCount: 100000)",
+            "value": 2052037.2376077587,
+            "unit": "ns",
+            "range": "± 35861.322448412146"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_Merge(ItemCount: 1000000)",
+            "value": 28665710.179166667,
+            "unit": "ns",
+            "range": "± 62970.18713868474"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_Merge(ItemCount: 1000000)",
+            "value": 20316218.828125,
+            "unit": "ns",
+            "range": "± 127696.57291408085"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_MergeStrings(ItemCount: 1000)",
+            "value": 77397.99703776042,
+            "unit": "ns",
+            "range": "± 2563.258888914304"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_MergeStrings(ItemCount: 1000)",
+            "value": 31760.260149129233,
+            "unit": "ns",
+            "range": "± 4170.733803170943"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_MergeStrings(ItemCount: 100000)",
+            "value": 14739826.596443966,
+            "unit": "ns",
+            "range": "± 139344.51046577294"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_MergeStrings(ItemCount: 100000)",
+            "value": 8911278.350405093,
+            "unit": "ns",
+            "range": "± 7180.27308989392"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_MergeStrings(ItemCount: 1000000)",
+            "value": 254446276.96875,
+            "unit": "ns",
+            "range": "± 4366140.837929948"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_MergeStrings(ItemCount: 1000000)",
+            "value": 173447503.14583328,
+            "unit": "ns",
+            "range": "± 3590129.262078203"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_MergeWide(ItemCount: 1000)",
+            "value": 33589.31635363348,
+            "unit": "ns",
+            "range": "± 1792.253152958696"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_MergeWide(ItemCount: 1000)",
+            "value": 18610.978214170875,
+            "unit": "ns",
+            "range": "± 3708.0739936391365"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_MergeWide(ItemCount: 100000)",
+            "value": 5683522.139508928,
+            "unit": "ns",
+            "range": "± 5467.750165162356"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_MergeWide(ItemCount: 100000)",
+            "value": 4240470.776939655,
+            "unit": "ns",
+            "range": "± 198984.17237809862"
+          },
+          {
+            "name": "KWayMergeBenchmark.PriorityQueue_MergeWide(ItemCount: 1000000)",
+            "value": 61677936.28888889,
+            "unit": "ns",
+            "range": "± 1106496.2499769602"
+          },
+          {
+            "name": "KWayMergeBenchmark.KWayMerge_MergeWide(ItemCount: 1000000)",
+            "value": 47785583.848484844,
+            "unit": "ns",
+            "range": "± 841159.3506093579"
+          },
+          {
+            "name": "FenwickTreeBenchmark.Array_Mixed(ItemCount: 1000)",
+            "value": 139914.68036295573,
+            "unit": "ns",
+            "range": "± 199.3484403441943"
+          },
+          {
+            "name": "FenwickTreeBenchmark.FenwickTree_Mixed(ItemCount: 1000)",
+            "value": 7651.107946198562,
+            "unit": "ns",
+            "range": "± 78.3189861956515"
+          },
+          {
+            "name": "FenwickTreeBenchmark.Array_Mixed(ItemCount: 100000)",
+            "value": 130926366.71232875,
+            "unit": "ns",
+            "range": "± 3179843.438457069"
+          },
+          {
+            "name": "FenwickTreeBenchmark.FenwickTree_Mixed(ItemCount: 100000)",
+            "value": 442505.2049097522,
+            "unit": "ns",
+            "range": "± 4407.732104086142"
+          },
+          {
+            "name": "RangeMapBenchmark.List_Overlap(ItemCount: 1000)",
+            "value": 34023.51103263066,
+            "unit": "ns",
+            "range": "± 9356.098838580985"
+          },
+          {
+            "name": "RangeMapBenchmark.RangeMap_Overlap(ItemCount: 1000)",
+            "value": 81769.89381190708,
+            "unit": "ns",
+            "range": "± 1793.678389220866"
+          },
+          {
+            "name": "RangeMapBenchmark.List_Overlap(ItemCount: 100000)",
+            "value": 86582.79316813151,
+            "unit": "ns",
+            "range": "± 1552.9109669389454"
+          },
+          {
+            "name": "RangeMapBenchmark.RangeMap_Overlap(ItemCount: 100000)",
+            "value": 138519.70091145832,
+            "unit": "ns",
+            "range": "± 222.09618160217244"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_PrefixMatch(ItemCount: 1000)",
+            "value": 43165.7281765408,
+            "unit": "ns",
+            "range": "± 135.63771876737587"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_PrefixMatch(ItemCount: 1000)",
+            "value": 98917.52917932581,
+            "unit": "ns",
+            "range": "± 490.967607323118"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Trie_CrossPrefixMatch(ItemCount: 1000)",
+            "value": 32717.0690939767,
+            "unit": "ns",
+            "range": "± 97.67997132575887"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_PrefixMatch(ItemCount: 100000)",
+            "value": 4687440.111664871,
+            "unit": "ns",
+            "range": "± 64439.11972195105"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_PrefixMatch(ItemCount: 100000)",
+            "value": 12751053.511853449,
+            "unit": "ns",
+            "range": "± 61413.93577213327"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Trie_CrossPrefixMatch(ItemCount: 100000)",
+            "value": 8132778.574573863,
+            "unit": "ns",
+            "range": "± 401869.85126104596"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_PrefixProbe(ItemCount: 1000)",
+            "value": 49144.46709363214,
+            "unit": "ns",
+            "range": "± 205.63465871583932"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_PrefixProbe(ItemCount: 1000)",
+            "value": 3313.007278951009,
+            "unit": "ns",
+            "range": "± 18.434045024964416"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Trie_CrossPrefixProbe(ItemCount: 1000)",
+            "value": 1870.7991834640502,
+            "unit": "ns",
+            "range": "± 14.013251817268278"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_PrefixProbe(ItemCount: 100000)",
+            "value": 4817252.06721444,
+            "unit": "ns",
+            "range": "± 55040.19092603739"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_PrefixProbe(ItemCount: 100000)",
+            "value": 4813.665870798045,
+            "unit": "ns",
+            "range": "± 11.891214040429777"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Trie_CrossPrefixProbe(ItemCount: 100000)",
+            "value": 2053.918346722921,
+            "unit": "ns",
+            "range": "± 24.016887643868547"
+          },
+          {
+            "name": "FenwickTreeBenchmark.Array_RangeSum(ItemCount: 1000)",
+            "value": 130880.97685023716,
+            "unit": "ns",
+            "range": "± 80.08344974930166"
+          },
+          {
+            "name": "FenwickTreeBenchmark.FenwickTree_RangeSum(ItemCount: 1000)",
+            "value": 5472.507851212113,
+            "unit": "ns",
+            "range": "± 10.408167111275201"
+          },
+          {
+            "name": "FenwickTreeBenchmark.Array_RangeSum(ItemCount: 100000)",
+            "value": 118985437.10370372,
+            "unit": "ns",
+            "range": "± 392192.2403084812"
+          },
+          {
+            "name": "FenwickTreeBenchmark.FenwickTree_RangeSum(ItemCount: 100000)",
+            "value": 229216.1437174479,
+            "unit": "ns",
+            "range": "± 1995.1144456112993"
+          },
+          {
+            "name": "SmallSetBenchmark.HashSet_Remove(ItemCount: 8)",
+            "value": 35.287179487179486,
+            "unit": "ns",
+            "range": "± 50.54348530673515"
+          },
+          {
+            "name": "SmallSetBenchmark.SmallSet_Remove(ItemCount: 8)",
+            "value": 40.72222222222222,
+            "unit": "ns",
+            "range": "± 58.801728376054484"
+          },
+          {
+            "name": "SmallSetBenchmark.HashSet_Remove(ItemCount: 64)",
+            "value": 602.9570707070707,
+            "unit": "ns",
+            "range": "± 163.19600474576504"
+          },
+          {
+            "name": "SmallSetBenchmark.SmallSet_Remove(ItemCount: 64)",
+            "value": 1190.8410256410257,
+            "unit": "ns",
+            "range": "± 123.76345228965607"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.Dictionary_Remove(ItemCount: 1000)",
+            "value": 7420.408376963351,
+            "unit": "ns",
+            "range": "± 822.4940893935664"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.PooledCelerityDictionary_Remove(ItemCount: 1000)",
+            "value": 9908.215425531915,
+            "unit": "ns",
+            "range": "± 746.4365381482245"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.Dictionary_Remove(ItemCount: 100000)",
+            "value": 1331263.5,
+            "unit": "ns",
+            "range": "± 24083.099708487807"
+          },
+          {
+            "name": "PooledCelerityDictionaryBenchmark.PooledCelerityDictionary_Remove(ItemCount: 100000)",
+            "value": 1300611,
+            "unit": "ns",
+            "range": "± 14689.31087325183"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_SpanLookup(ItemCount: 1000)",
+            "value": 8624.267571284854,
+            "unit": "ns",
+            "range": "± 80.65521209928208"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_SpanLookup(ItemCount: 1000)",
+            "value": 170668.16825764973,
+            "unit": "ns",
+            "range": "± 560.042693054436"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.Dictionary_SpanLookup(ItemCount: 100000)",
+            "value": 2460442.5050130207,
+            "unit": "ns",
+            "range": "± 25765.74328711231"
+          },
+          {
+            "name": "SuccinctTrieBenchmark.SuccinctTrie_SpanLookup(ItemCount: 100000)",
+            "value": 31553537.620833334,
+            "unit": "ns",
+            "range": "± 1105172.8600860836"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedDictionary_Update(ItemCount: 1000)",
+            "value": 2417628.0555630387,
+            "unit": "ns",
+            "range": "± 7061.244504765695"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_Update(ItemCount: 1000)",
+            "value": 2160980.8973307293,
+            "unit": "ns",
+            "range": "± 6171.727096068594"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.ImmutableSortedDictionary_Update(ItemCount: 100000)",
+            "value": 6298601.216796875,
+            "unit": "ns",
+            "range": "± 63437.79195155859"
+          },
+          {
+            "name": "PersistentSortedMapBenchmark.PersistentSortedMap_Update(ItemCount: 100000)",
+            "value": 4267422.8734375,
+            "unit": "ns",
+            "range": "± 68202.3592334622"
           }
         ]
       }
