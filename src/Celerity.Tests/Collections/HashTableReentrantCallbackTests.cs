@@ -15,8 +15,8 @@ namespace Celerity.Tests.Collections;
 /// </para>
 ///
 /// <para>
-/// The call must now throw, lookup or mutation, and leave only what the callback did. Every table starts with 131,072
-/// slots and holds keys that all hash to the last of them, so a slot kept from before a trim is a long way outside.
+/// The call must now throw, lookup or mutation, and leave only what the callback did. Most tables here start with 131,072
+/// slots and hold keys that all hash to the last of them, so a slot kept from before a trim is a long way outside.
 /// </para>
 /// </summary>
 public class HashTableReentrantCallbackTests
@@ -150,7 +150,8 @@ public class HashTableReentrantCallbackTests
         public int Hash(long key) => Hash((int)key);
     }
 
-    // Key 1 goes to the last slot, key 2 to the one before it, and so on, so a trim or a growth moves every key.
+    // Key 1 goes to the last slot, key 2 to the one before it, and so on, so a trim or a growth moves every key. In a
+    // Swiss table, the first sixteen all go to the last group.
     private struct FromLastSlotHasher<T> : IHashProvider<T> where T : IKey<T>
     {
         public int Hash(T key)
@@ -356,6 +357,11 @@ public class HashTableReentrantCallbackTests
 
     public static TheoryData<string> Tables() => new(s_kinds);
 
+    // The hash-caching tables keep the hashes, so they never hash a stored key again.
+    private static readonly string[] s_rehashingKinds = [.. s_kinds.Where(kind => !kind.StartsWith("HashCaching"))];
+
+    public static TheoryData<string> RehashingTables() => new(s_rehashingKinds);
+
     // Applies the change, and returns the ids the table should hold after it.
     private static int[] Apply<TKey>(Table<TKey> table, Change change, Func<int, TKey> key) where TKey : notnull
     {
@@ -369,10 +375,14 @@ public class HashTableReentrantCallbackTests
         }
     }
 
-    public static TheoryData<string, Change> TablesAndChanges()
+    public static TheoryData<string, Change> TablesAndChanges() => WithChanges(s_kinds);
+
+    public static TheoryData<string, Change> RehashingTablesAndChanges() => WithChanges(s_rehashingKinds);
+
+    private static TheoryData<string, Change> WithChanges(string[] kinds)
     {
         var data = new TheoryData<string, Change>();
-        foreach (string kind in s_kinds)
+        foreach (string kind in kinds)
         {
             foreach (Change change in Enum.GetValues<Change>())
                 data.Add(kind, change);
@@ -516,12 +526,9 @@ public class HashTableReentrantCallbackTests
     }
 
     [Theory]
-    [MemberData(nameof(TablesAndChanges))]
-    public void ResizeOrRemoval_WhoseHasherChangesTheTable_Throws(string kind, Change change)
-    {
-        if (!kind.StartsWith("HashCaching")) // Keeps the hashes, so it never hashes a stored key.
-            MovingEntriesThrows(kind, () => Create<int, LastSlotIntHasher>(kind), change, id => id, key => key);
-    }
+    [MemberData(nameof(RehashingTablesAndChanges))]
+    public void ResizeOrRemoval_WhoseHasherChangesTheTable_Throws(string kind, Change change) =>
+        MovingEntriesThrows(kind, () => Create<int, LastSlotIntHasher>(kind), change, id => id, key => key);
 
     [Theory]
     [InlineData(Change.Trim)]
@@ -576,12 +583,9 @@ public class HashTableReentrantCallbackTests
     }
 
     [Theory]
-    [MemberData(nameof(Tables))]
+    [MemberData(nameof(RehashingTables))]
     public async Task Trim_WhoseHasherFillsTheTable_DoesNotSearchForAVacantSlotForever(string kind)
     {
-        if (kind.StartsWith("HashCaching"))
-            return;
-
         // On another thread, because a search that never ended would block the whole test run: it calls no key's code.
         await Task.Run(() => TrimAndGrowWhileTheHasherChangesTheTable(kind)).WaitAsync(TimeSpan.FromMinutes(1));
     }
@@ -1266,17 +1270,76 @@ public class HashTableReentrantCallbackTests
     [InlineData(nameof(SwissSet<int, LastSlotIntHasher>))]
     public void SwissResize_EndsEnumeratorsFromBeforeItAndThoseItsHasherMade(string kind)
     {
-        Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
-        IEnumerator<int> before = table.Keys().GetEnumerator();
-        IEnumerator<int>? during = null;
-        Callback.OnHash(2, () => during = table.Keys().GetEnumerator());
+        foreach (bool trim in (bool[])[true, false])
+        {
+            Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);
+            IEnumerator<int> before = table.Keys().GetEnumerator();
+            IEnumerator<int>? during = null;
+            Callback.OnHash(2, () => during = table.Keys().GetEnumerator());
 
-        table.TrimExcess();
+            if (trim)
+                table.TrimExcess();
+            else
+                table.EnsureCapacity(2 * LargeCapacity);
+
+            Assert.True(Callback.Disarm());
+            Assert.Throws<InvalidOperationException>(() => before.MoveNext());
+            Assert.Throws<InvalidOperationException>(() => during!.MoveNext());
+            AssertHolds(table, [1, 2, 3], id => id, key => key);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void MultiSet_TakesANewCountForAPresentElementAsAChange(int element)
+    {
+        var set = new CelerityMultiSet<int, LastSlotIntHasher>(LargeCapacity);
+        for (int id = 0; id <= 3; id++)
+            set.Add(id, id + 1);
+        CelerityMultiSet<int, LastSlotIntHasher>.Enumerator before = set.GetEnumerator();
+        // Element 1 has been moved by then, so its new count would be lost, though not from TotalCount.
+        Callback.OnHash(2, () => set.SetCount(element, 20));
+
+        Assert.Throws<InvalidOperationException>(set.TrimExcess);
 
         Assert.True(Callback.Disarm());
         Assert.Throws<InvalidOperationException>(() => before.MoveNext());
-        Assert.Throws<InvalidOperationException>(() => during!.MoveNext());
-        AssertHolds(table, [1, 2, 3], id => id, key => key);
+        Assert.Equal(20, set.GetCount(element));
+        Assert.Equal(set.TotalCount, set.Sum(entry => entry.Value));
+    }
+
+    // The Swiss tables count their versions in a field of its own. A change that raised only the version itself would
+    // leave the next one without an effect, unless that is a resize, which takes two versions. So each kind of change is
+    // followed here, at least once, by one that takes a single version.
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void EveryChange_EndsTheEnumeratorsMadeSinceTheChangeBeforeIt(string kind)
+    {
+        Table<int> table = Create<int, LastSlotIntHasher>(kind);
+        (string Name, Action Run)[] changes =
+        [
+            ("add a key", () => table.TryAdd(1, 1)),
+            ("add the default key", () => table.TryAdd(0, 1)),
+            ("remove a key", () => table.Remove(1)),
+            ("remove the default key", () => table.Remove(0)),
+            ("set the default key", () => (table.Set ?? ((key, value) => table.TryAdd(key, value)))(0, 1)),
+            ("add a key before the trim", () => table.TryAdd(3, 3)),
+            ("trim", table.TrimExcess),
+            ("add a key after the trim", () => table.TryAdd(4, 4)),
+            ("grow", () => table.EnsureCapacity(1000)),
+            ("clear", table.Clear),
+            ("add a key after all others", () => table.TryAdd(2, 2)),
+        ];
+
+        foreach ((string name, Action run) in changes)
+        {
+            IEnumerator<int> enumerator = table.Keys().GetEnumerator();
+            run();
+            Assert.True(Record.Exception(() => enumerator.MoveNext()) is InvalidOperationException, $"{kind}: {name}");
+        }
+
+        Assert.Equal([2], table.Keys());
     }
 
     [Theory]
@@ -1351,12 +1414,9 @@ public class HashTableReentrantCallbackTests
     }
 
     [Theory]
-    [MemberData(nameof(Tables))]
+    [MemberData(nameof(RehashingTables))]
     public void GrowingAdd_LetsNoEnumeratorCrossIt(string kind)
     {
-        if (kind.StartsWith("HashCaching")) // Keeps the hashes, so it never hashes a stored key.
-            return;
-
         foreach ((bool withSetter, bool hasherThrows) in ((bool, bool)[])[(false, false), (false, true), (true, false), (true, true)])
         {
             Table<int> table = CreateFilled<int, LastSlotIntHasher>(kind, id => id);

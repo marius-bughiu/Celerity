@@ -7,9 +7,8 @@ namespace Celerity.Tests;
 /// A one-off runtime event on the test thread (tiering or OSR work, a lazily created thread-static, coverage
 /// instrumentation) can land in any single measured window and has turned exact-zero and fixed-slack asserts
 /// red (#590, #616). A real per-call allocation shows up in every window instead. So the probe runs the block
-/// in several windows and reports the quietest one. The caller warms every path first, so nothing first-time is
-/// left to fall in window one alone, and allocates the delegate and its closure before calling, outside every
-/// window.
+/// in several windows and reports the quietest one. The caller warms every path first, or leaves what happens only
+/// the first time to window one, and allocates the delegate and its closure before calling, outside every window.
 /// </remarks>
 internal static class AllocationProbe
 {
