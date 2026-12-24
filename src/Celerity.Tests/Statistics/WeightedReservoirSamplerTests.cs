@@ -671,6 +671,203 @@ public class WeightedReservoirSamplerTests
         Assert.NotEqual(-3, sampler[0]);
     }
 
+    // A stream that takes a full sampler through both of its modes: weights so small that every item
+    // draws a key of its own, then ordinary ones it jumps over, then a few that outweigh them all.
+    // Zero weights are mixed in.
+    private static double[] MixedWeights()
+    {
+        var rand = new Random(11);
+        return Enumerable.Range(0, 240)
+            .Select(i => i % 13 == 5 ? 0d
+                : i < 60 ? 1e-305 * (1d + rand.NextDouble())
+                : i % 40 == 0 ? 200d
+                : 0.5d + rand.NextDouble())
+            .ToArray();
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    [InlineData(5, false)]
+    [InlineData(5, true)]
+    public void Add_ShouldLeaveNoTrace_WhenTheRandomSourceThrows(int capacity, bool asSpan)
+    {
+        // A healthy run: what each offer returned, the weight total after it, and where the
+        // generator stood before it.
+        double[] weights = MixedWeights();
+        int[] items = Enumerable.Range(0, weights.Length).ToArray();
+        var healthy = new FlakyRandom.State(seed: 5);
+        var expected = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(healthy));
+        var starts = new (Pcg32 Generator, int Draws)[items.Length];
+        var retained = new bool[items.Length];
+        var totals = new double[items.Length + 1];
+        foreach (int item in items)
+        {
+            starts[item] = healthy.Position;
+            retained[item] = expected.Add(item, weights[item]);
+            totals[item + 1] = expected.TotalWeight;
+        }
+
+        // Then fail each of its draws in turn. Offering the item again from the same point in the
+        // generator must give the healthy run, which it cannot if the throw left anything behind.
+        for (int failAt = 0; failAt < healthy.Draws; failAt++)
+        {
+            int failing = Array.FindLastIndex(starts, start => start.Draws <= failAt);
+            var state = new FlakyRandom.State(seed: 5) { FailAt = failAt };
+            var sampler = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+
+            if (asSpan)
+            {
+                // The items before the one it throws on have been offered.
+                using IEnumerator<int> live = sampler.GetEnumerator();
+                Assert.Throws<FlakyRandom.NoEntropyException>(() => sampler.Add(items, weights));
+                Assert.Equal(failing, sampler.TotalSeen);
+                Assert.Equal(totals[failing], sampler.TotalWeight);
+                if (failing > 0)
+                {
+                    Assert.Throws<InvalidOperationException>(() => live.MoveNext());
+                }
+
+                state.Position = starts[failing];
+                sampler.Add(items.AsSpan(failing), weights.AsSpan(failing));
+            }
+            else
+            {
+                Assert.Equal(
+                    retained.Take(failing),
+                    items.Take(failing).Select(item => sampler.Add(item, weights[item])).ToArray());
+
+                int[] before = sampler.Sample.ToArray();
+                using IEnumerator<int> live = sampler.GetEnumerator();
+                Assert.Throws<FlakyRandom.NoEntropyException>(() => sampler.Add(failing, weights[failing]));
+
+                Assert.Equal(failing, sampler.TotalSeen);
+                Assert.Equal(totals[failing], sampler.TotalWeight);
+                Assert.Equal(before, sampler.Sample.ToArray());
+                Assert.Equal(before.Length > 0, live.MoveNext());
+
+                state.Position = starts[failing];
+                Assert.Equal(
+                    retained.Skip(failing),
+                    items.Skip(failing).Select(item => sampler.Add(item, weights[item])).ToArray());
+            }
+
+            Assert.Equal(items.Length, sampler.TotalSeen);
+            Assert.Equal(expected.TotalWeight, sampler.TotalWeight);
+            Assert.Equal(expected.Sample.ToArray(), sampler.Sample.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(9)]
+    public void Merge_ShouldLeaveTheSamplerUnchanged_WhenTheRandomSourceThrows(int offered)
+    {
+        // Four places: two items on each side fill them exactly, nine overfill them.
+        (WeightedReservoirSampler<int, FlakyRandom> Sampler, FlakyRandom.State State) Shard(ulong seed)
+        {
+            var state = new FlakyRandom.State(seed);
+            var sampler = new WeightedReservoirSampler<int, FlakyRandom>(4, new FlakyRandom(state));
+            for (int i = 0; i < offered; i++)
+            {
+                sampler.Add(((int)seed * 100) + i, 1d + i);
+            }
+
+            return (sampler, state);
+        }
+
+        var other = Shard(seed: 2).Sampler;
+        var expected = Shard(seed: 1).Sampler;
+        expected.Merge(other);
+
+        var (merged, state) = Shard(seed: 1);
+        int[] before = merged.Sample.ToArray();
+        using IEnumerator<int> live = merged.GetEnumerator();
+        state.FailAt = state.Draws;
+        Assert.Throws<FlakyRandom.NoEntropyException>(() => merged.Merge(other));
+
+        Assert.Equal(before, merged.Sample.ToArray());
+        Assert.Equal(offered, merged.TotalSeen);
+        Assert.True(live.MoveNext());
+
+        // The draw that failed did not move the generator, so a retry gives the healthy merge, and
+        // the two go on alike.
+        merged.Merge(other);
+        for (int i = 0; i < 200; i++)
+        {
+            Assert.Equal(expected.Add(i, 1d), merged.Add(i, 1d));
+        }
+
+        Assert.Equal(expected.Sample.ToArray(), merged.Sample.ToArray());
+        Assert.Equal(expected.TotalWeight, merged.TotalWeight);
+        Assert.Equal(expected.TotalSeen, merged.TotalSeen);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Add_ShouldThrow_WhenTheRandomSourceChangesTheSampler(bool clear)
+    {
+        double[] weights = MixedWeights();
+        int[] items = Enumerable.Range(0, weights.Length).ToArray();
+        for (int draw = 0; draw < 20; draw++)
+        {
+            var state = new FlakyRandom.State(seed: 5);
+            var sampler = new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(state));
+            long seen = 0;
+            double total = 0d;
+            state.OnDraw = () =>
+            {
+                if (state.Draws == draw)
+                {
+                    state.OnDraw = null;
+                    if (clear)
+                    {
+                        sampler.Clear();
+                    }
+                    else
+                    {
+                        sampler.Add(-1, 1d);
+                    }
+
+                    (seen, total) = (sampler.TotalSeen, sampler.TotalWeight);
+                }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => sampler.Add(items, weights));
+
+            // What the random source did stands, nothing else happened, and sampling goes on.
+            Assert.Equal(seen, sampler.TotalSeen);
+            Assert.Equal(total, sampler.TotalWeight);
+            Assert.Equal(Math.Min(2, seen), sampler.Count);
+            Assert.Contains(true, items.Select(item => sampler.Add(item, 1d)).Skip(2));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Merge_ShouldThrow_WhenTheRandomSourceChangesEitherSampler(bool changeOther)
+    {
+        var state = new FlakyRandom.State(seed: 1);
+        var sampler = new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(state));
+        var other = new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(new FlakyRandom.State(seed: 2)));
+        sampler.Add([1, 2, 3], [1d, 1d, 1d]);
+        other.Add([4, 5, 6], [1d, 1d, 1d]);
+
+        state.OnDraw = () =>
+        {
+            state.OnDraw = null;
+            (changeOther ? other : sampler).Clear();
+        };
+
+        Assert.Throws<InvalidOperationException>(() => sampler.Merge(other));
+        Assert.Equal(changeOther ? 3 : 0, sampler.TotalSeen);
+        Assert.Equal(changeOther ? 0 : 3, other.TotalSeen);
+    }
+
     [Fact]
     public void Indexer_ShouldReturnTheRetainedItems()
     {

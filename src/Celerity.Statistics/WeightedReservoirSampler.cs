@@ -225,12 +225,20 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// <c>true</c> if the item was retained (either filling an empty slot or replacing a
     /// previously retained item); otherwise <c>false</c>.
     /// </returns>
+    /// <remarks>
+    /// If the random source throws, the exception propagates and the sampler is unchanged, as if
+    /// the item had not been offered. The generators in <c>Celerity.Primitives</c> never throw.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="weight"/> is negative, <c>NaN</c> or infinite. The sampler is unchanged.
     /// </exception>
     /// <exception cref="OverflowException">
     /// <see cref="TotalSeen"/> is already <see cref="long.MaxValue"/>, which only merges can reach.
     /// The sampler is unchanged.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The random source changed this sampler while the sampler was drawing from it. The item has
+    /// not been offered.
     /// </exception>
     public bool Add(T item, double weight)
     {
@@ -241,9 +249,8 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
             return AddZeroWeight(weight);
         }
 
-        _seen = checked(_seen + 1);
-        _version++;
-        _totalWeight += weight;
+        long seen = checked(_seen + 1);
+        bool retained;
 
         if (_filled == _items.Length)
         {
@@ -251,21 +258,25 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
             if (remaining > 0d)
             {
                 _remaining = remaining;
-                return false;
+                retained = false;
             }
-
-            // A NaN countdown is the per-item mode: the threshold is outside the jump's range.
-            if (double.IsNaN(remaining))
+            else
             {
-                return Offer(item, weight);
+                // A NaN countdown is the per-item mode: the threshold is outside the jump's range.
+                retained = double.IsNaN(remaining) ? Offer(item, weight) : Enter(item, weight);
             }
-
-            Enter(item, weight);
-            return true;
+        }
+        else
+        {
+            Fill(item, weight);
+            retained = true;
         }
 
-        Fill(item, weight);
-        return true;
+        // Counted last: when the random source throws, the item has not been offered.
+        _seen = seen;
+        _version++;
+        _totalWeight += weight;
+        return retained;
     }
 
     /// <summary>
@@ -277,7 +288,8 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// <remarks>
     /// Every weight is validated before the first item is offered, so a bad weight anywhere in
     /// the batch leaves the sampler exactly as it was. Otherwise this is the same as calling
-    /// <see cref="Add(T, double)"/> once per item. A span that overlaps the sampler's own storage,
+    /// <see cref="Add(T, double)"/> once per item, so if the random source throws, the items before
+    /// the one it threw on have been offered. A span that overlaps the sampler's own storage,
     /// such as its <see cref="Sample"/>, is copied before anything else happens, so the
     /// replacements this call makes cannot rewrite input it has yet to read; that copy is the
     /// only allocation the method makes.
@@ -289,6 +301,9 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// <exception cref="OverflowException">
     /// The batch would take <see cref="TotalSeen"/> past <see cref="long.MaxValue"/>. Nothing is
     /// offered.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The random source changed this sampler while the sampler was drawing from it.
     /// </exception>
     public void Add(ReadOnlySpan<T> items, ReadOnlySpan<double> weights)
     {
@@ -341,35 +356,35 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
         }
 
         // The reservoir is full: run the jump countdown in locals, so the loop is one subtraction,
-        // one addition and one well-predicted branch per item, with no field traffic between them.
-        _seen = seen;
-        _version++;
-
+        // one addition and one well-predicted branch per item, and no item waits for a field to load.
         double remaining = _remaining;
         double total = _totalWeight;
 
         for (; i < items.Length; i++)
         {
             double weight = weights[i];
+
+            // What the items before this one left, in case the random source throws on it. Storing
+            // it costs the loop no time; keeping it in locals would delay both running values.
+            _remaining = remaining;
+            _totalWeight = total;
             total += weight;
             remaining -= weight;
 
             // !(remaining > 0) also catches the NaN of per-item mode. A zero weight never enters.
             if (!(remaining > 0d) && weight != 0d)
             {
-                if (double.IsNaN(remaining))
-                {
-                    Offer(items[i], weight);
-                }
-                else
-                {
-                    Enter(items[i], weight);
-                }
+                _seen = seen - items.Length + i;
+                _version++;
+                Add(items[i], weight);
 
                 remaining = _remaining;
+                total = _totalWeight;
             }
         }
 
+        _seen = seen;
+        _version++;
         _remaining = remaining;
         _totalWeight = total;
     }
@@ -395,6 +410,9 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// Exactness assumes the two samplers' random sources are independent. Give each shard its own
     /// seed: two samplers seeded alike draw the same keys in the same order.
     /// </para>
+    /// <para>
+    /// If this sampler's random source throws, the exception propagates and neither sampler changes.
+    /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="other"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException">
@@ -403,6 +421,9 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// <exception cref="OverflowException">
     /// The two <see cref="TotalSeen"/> counts sum past <see cref="long.MaxValue"/>. This sampler is
     /// unchanged.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// The random source changed one of the two samplers during the merge. Nothing has been merged.
     /// </exception>
     public void Merge(WeightedReservoirSampler<T, TRng> other)
     {
@@ -425,6 +446,20 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
         // Checked before the heap changes, so an overflowing merge leaves this sampler as it was.
         long seen = checked(_seen + other._seen);
 
+        // The next jump is drawn before that too, because the random source may throw or change
+        // either sampler. The draw goes unused if the merged threshold is outside the jump's range.
+        double draw = double.NaN;
+        if ((long)_filled + other._filled >= _items.Length)
+        {
+            int version = _version;
+            int otherVersion = other._version;
+            draw = NextUnitInterval();
+            if (_version != version || other._version != otherVersion)
+            {
+                ThrowModifiedByRandomSource();
+            }
+        }
+
         for (int i = 0; i < other._filled; i++)
         {
             double key = other._keys[i];
@@ -445,7 +480,7 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
 
         if (_filled == _items.Length)
         {
-            DrawJump();
+            _remaining = InJumpRange(_keys[0]) ? Jump(_keys[0], draw) : double.NaN;
         }
     }
 
@@ -481,6 +516,9 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     private static void ThrowModified() =>
         throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
 
+    private static void ThrowModifiedByRandomSource() =>
+        throw new InvalidOperationException("The sampler was modified by its own random source.");
+
     /// <summary>
     /// The rare path of <see cref="Add(T, double)"/>: counts a zero weight, or throws for one that
     /// is negative, <c>NaN</c> or infinite.
@@ -504,12 +542,24 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// <summary>Retains an item while the reservoir still has room, drawing its key.</summary>
     private void Fill(T item, double weight)
     {
-        Push(item, LogExponential(-Math.Log(NextUnitInterval()), weight));
+        int version = _version;
+        double key = LogExponential(-Math.Log(NextUnitInterval()), weight);
 
-        if (_filled == _items.Length)
+        // The item that fills the reservoir starts the countdown. The threshold is then the larger
+        // of its key and the largest one so far.
+        double remaining = 0d;
+        if (_filled == _items.Length - 1)
         {
-            DrawJump();
+            remaining = DrawJump(_filled == 0 || key > _keys[0] ? key : _keys[0]);
         }
+
+        if (_version != version)
+        {
+            ThrowModifiedByRandomSource();
+        }
+
+        Push(item, key);
+        _remaining = remaining;
     }
 
     /// <summary>
@@ -517,8 +567,11 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// the threshold, which is what A-ExpJ's correctness rests on: the jump decided <em>that</em>
     /// this item enters, and the key decides how strongly it holds its place afterwards.
     /// </summary>
-    private void Enter(T item, double weight)
+    /// <returns><c>true</c>: the item always enters.</returns>
+    private bool Enter(T item, double weight)
     {
+        int version = _version;
+
         // The threshold as an exponential variate is E_T = e^{_keys[0]}, and the item's key E is
         // exponential with rate w, conditioned on E < E_T. That is a truncated exponential:
         // E = −ln(1 − p·V) / w for V uniform, with p = 1 − e^{−a}, a = w · E_T, the probability
@@ -544,8 +597,39 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
             key = LogExponential(-StableLogMath.Log1P(-p * NextUnitInterval()), weight);
         }
 
+        Replace(item, key, version);
+        return true;
+    }
+
+    /// <summary>
+    /// Evicts the threshold in favour of an item with a smaller key, and draws the next jump.
+    /// </summary>
+    /// <remarks>
+    /// The random source is a caller's code, so it can throw, or change this sampler. The jump is
+    /// drawn from the threshold the replacement will leave, before anything is written.
+    /// </remarks>
+    private void Replace(T item, double key, int version)
+    {
+        // What ReplaceRoot will leave at the root: the new key, or a child that is larger.
+        double threshold = key;
+        if (_filled > 1 && _keys[1] > threshold)
+        {
+            threshold = _keys[1];
+        }
+
+        if (_filled > 2 && _keys[2] > threshold)
+        {
+            threshold = _keys[2];
+        }
+
+        double remaining = DrawJump(threshold);
+        if (_version != version)
+        {
+            ThrowModifiedByRandomSource();
+        }
+
         ReplaceRoot(item, key);
-        DrawJump();
+        _remaining = remaining;
     }
 
     /// <summary>
@@ -565,10 +649,12 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// is memoryless between them.
     /// </para>
     /// </remarks>
-    private void DrawJump() =>
-        _remaining = Math.Abs(_keys[0]) <= JumpKeyLimit
-            ? -Math.Log(NextUnitInterval()) * Math.Exp(-_keys[0])
-            : double.NaN;
+    private double DrawJump(double threshold) =>
+        InJumpRange(threshold) ? Jump(threshold, NextUnitInterval()) : double.NaN;
+
+    private static bool InJumpRange(double threshold) => Math.Abs(threshold) <= JumpKeyLimit;
+
+    private static double Jump(double threshold, double draw) => -Math.Log(draw) * Math.Exp(-threshold);
 
     /// <summary>
     /// The per-item mode: A-Res itself. The item draws its own key and replaces the threshold if it
@@ -577,14 +663,19 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// </summary>
     private bool Offer(T item, double weight)
     {
+        int version = _version;
         double key = LogExponential(-Math.Log(NextUnitInterval()), weight);
+        if (_version != version)
+        {
+            ThrowModifiedByRandomSource();
+        }
+
         if (key >= _keys[0])
         {
             return false;
         }
 
-        ReplaceRoot(item, key);
-        DrawJump();
+        Replace(item, key, version);
         return true;
     }
 

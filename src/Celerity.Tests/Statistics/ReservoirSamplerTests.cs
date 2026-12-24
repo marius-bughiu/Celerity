@@ -494,6 +494,101 @@ public class ReservoirSamplerTests
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    public void Add_ShouldLeaveNoTrace_WhenTheRandomSourceThrows(int capacity, bool asSpan)
+    {
+        // A healthy run: what each offer returned, and where the generator stood before it.
+        int[] items = Enumerable.Range(0, 300).ToArray();
+        var healthy = new FlakyRandom.State(seed: 7);
+        var expected = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(healthy));
+        var starts = new (Pcg32 Generator, int Draws)[items.Length];
+        var retained = new bool[items.Length];
+        foreach (int item in items)
+        {
+            starts[item] = healthy.Position;
+            retained[item] = expected.Add(item);
+        }
+
+        // Then fail each of its draws in turn. Offering the item again from the same point in the
+        // generator must give the healthy run, which it cannot if the throw left anything behind.
+        for (int failAt = 0; failAt < healthy.Draws; failAt++)
+        {
+            int failing = Array.FindLastIndex(starts, start => start.Draws <= failAt);
+            var state = new FlakyRandom.State(seed: 7) { FailAt = failAt };
+            var sampler = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+
+            if (asSpan)
+            {
+                // The items before the one it throws on have been offered.
+                Assert.Throws<FlakyRandom.NoEntropyException>(() => sampler.Add(items));
+                Assert.Equal(failing, sampler.TotalSeen);
+
+                state.Position = starts[failing];
+                sampler.Add(items.AsSpan(failing));
+            }
+            else
+            {
+                Assert.Equal(retained.Take(failing), items.Take(failing).Select(sampler.Add).ToArray());
+
+                int[] before = sampler.Sample.ToArray();
+                using IEnumerator<int> live = sampler.GetEnumerator();
+                Assert.Throws<FlakyRandom.NoEntropyException>(() => sampler.Add(failing));
+
+                Assert.Equal(failing, sampler.TotalSeen);
+                Assert.Equal(before, sampler.Sample.ToArray());
+                Assert.Equal(before.Length > 0, live.MoveNext());
+
+                state.Position = starts[failing];
+                Assert.Equal(retained.Skip(failing), items.Skip(failing).Select(sampler.Add).ToArray());
+            }
+
+            Assert.Equal(items.Length, sampler.TotalSeen);
+            Assert.Equal(expected.Sample.ToArray(), sampler.Sample.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Add_ShouldThrow_WhenTheRandomSourceChangesTheSampler(bool clear)
+    {
+        // Two draws for the item that fills the reservoir, then three for each that replaces one.
+        for (int draw = 0; draw < 8; draw++)
+        {
+            var state = new FlakyRandom.State(seed: 3);
+            var sampler = new ReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(state));
+            long seen = 0;
+            state.OnDraw = () =>
+            {
+                if (state.Draws == draw)
+                {
+                    state.OnDraw = null;
+                    if (clear)
+                    {
+                        sampler.Clear();
+                    }
+                    else
+                    {
+                        sampler.Add(-1);
+                    }
+
+                    seen = sampler.TotalSeen;
+                }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => sampler.Add(Enumerable.Range(0, 1_000).ToArray()));
+
+            // What the random source did stands, nothing else happened, and sampling goes on.
+            Assert.Equal(seen, sampler.TotalSeen);
+            Assert.Equal(Math.Min(2, seen), sampler.Count);
+            Assert.Contains(true, Enumerable.Range(0, 1_000).Select(sampler.Add).Skip(2));
+        }
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(-3)]
     public void Constructor_ShouldThrow_WhenTheCapacityIsNotPositive(int capacity)
