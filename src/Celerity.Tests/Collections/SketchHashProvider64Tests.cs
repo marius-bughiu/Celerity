@@ -16,11 +16,11 @@ namespace Celerity.Tests.Collections;
 /// defect this interface exists to remove.
 /// </para>
 /// <para>
-/// The dispatch itself is internal and compiled away per instantiation, so it cannot be
-/// asserted directly. Instead these tests use <see cref="DisagreeingHasher"/>, whose 32-bit
-/// and 64-bit surfaces deliberately disagree: <c>Hash</c> is a constant, so a sketch still on
-/// the 32-bit path collapses every element onto one slot, while <c>Hash64</c> separates them.
-/// Any sketch that fails to take the 64-bit path shows up as a total loss of resolution.
+/// The dispatch itself is internal, so it cannot be asserted directly. Instead these tests
+/// use <see cref="DisagreeingHasher"/>, whose 32-bit and 64-bit surfaces deliberately
+/// disagree: <c>Hash</c> is a constant, so a sketch still on the 32-bit path collapses every
+/// element onto one slot, while <c>Hash64</c> separates them. Any sketch that fails to take
+/// the 64-bit path shows up as a total loss of resolution.
 /// </para>
 /// </remarks>
 public class SketchHashProvider64Tests
@@ -29,7 +29,9 @@ public class SketchHashProvider64Tests
     /// A hasher whose two surfaces disagree: <c>Hash</c> is constant, <c>Hash64</c> is a
     /// bijective mix. Only useful as a probe — it is deliberately a broken 32-bit hasher.
     /// </summary>
-    private struct DisagreeingHasher : IHashProvider<long>, IHashProvider64<long>
+    private struct DisagreeingHasher :
+        IHashProvider<long>, IHashProvider<string>, IHashProvider<(string, int)>, IHashProvider<Named>,
+        IHashProvider64<long>, IHashProvider64<string>, IHashProvider64<(string, int)>, IHashProvider64<Named>
     {
         public int Hash(long key) => 0;
 
@@ -43,7 +45,22 @@ public class SketchHashProvider64Tests
             x ^= x >> 33;
             return x;
         }
+
+        // A string hashes as the number it spells, so sketches over either see the same hashes.
+        public int Hash(string key) => 0;
+
+        public ulong Hash64(string key) => Hash64(long.Parse(key));
+
+        public int Hash((string, int) key) => 0;
+
+        public ulong Hash64((string, int) key) => Hash64(key.Item1);
+
+        public int Hash(Named key) => 0;
+
+        public ulong Hash64(Named key) => Hash64(key.Name);
     }
+
+    private readonly record struct Named(string Name);
 
     /// <summary>The same mix, published only as a 32-bit fold — the reduced-entropy path.</summary>
     private struct Fold32Hasher : IHashProvider<long>
@@ -239,6 +256,52 @@ public class SketchHashProvider64Tests
         for (long i = 0; i < N; i += 97)
             Assert.InRange(sketch.EstimateCount(i), 1L, 10L);
     }
+
+    // How a sketch asks whether the hasher has a 64-bit result depends on whether the element is a reference or a
+    // generic struct that holds one. The tests above cover numbers; the same hashes must give the same answers here.
+    [Theory]
+    [MemberData(nameof(SketchNames))]
+    public void Sketch_UsesHash64_OverElementsThatAreOrHoldAReference(string sketch)
+    {
+        double overNumbers = Answer<long, DisagreeingHasher>(sketch, i => i);
+
+        Assert.Equal(overNumbers, Answer<string, DisagreeingHasher>(sketch, i => i.ToString()));
+        Assert.Equal(overNumbers, Answer<(string, int), DisagreeingHasher>(sketch, i => (i.ToString(), 0)));
+        Assert.Equal(overNumbers, Answer<Named, DisagreeingHasher>(sketch, i => new Named(i.ToString())));
+    }
+
+    public static TheoryData<string> SketchNames => [.. Sketches<long, DisagreeingHasher>().Keys];
+
+    private static double Answer<T, THasher>(string sketch, Func<int, T> element)
+        where THasher : struct, IHashProvider<T>
+    {
+        T[] added = [.. Enumerable.Range(0, N).Select(element)];
+        T[] halfAdded = [.. Enumerable.Range(N / 2, N).Select(element)];
+        return Sketches<T, THasher>()[sketch](added, halfAdded);
+    }
+
+    // An answer from each sketch that changes when every element has the same hash.
+    private static Dictionary<string, Func<T[], T[], double>> Sketches<T, THasher>()
+        where THasher : struct, IHashProvider<T> => new()
+        {
+            ["HyperLogLog"] = (added, _) => new HyperLogLog<T, THasher>(added).EstimateCardinality(),
+            ["SlidingHyperLogLog"] = (added, _) =>
+            {
+                var sketch = new SlidingHyperLogLog<T, THasher>();
+                foreach (T item in added)
+                    sketch.Add(item, 0);
+                return sketch.EstimateCardinality();
+            },
+            ["ThetaSketch"] = (added, _) => new ThetaSketch<T, THasher>(added).EstimateCardinality(),
+            ["MinHashSketch"] = (added, halfAdded) =>
+                new MinHashSketch<T, THasher>(added).EstimateJaccard(new MinHashSketch<T, THasher>(halfAdded)),
+            ["CountMinSketch"] = (added, _) => new CountMinSketch<T, THasher>(added).EstimateCount(added[0]),
+            ["BloomFilter"] = (added, halfAdded) => halfAdded.Count(new BloomFilter<T, THasher>(added).Contains),
+            ["XorFilter"] = (added, halfAdded) => halfAdded.Count(new XorFilter<T, THasher>(added).Contains),
+            ["BinaryFuseFilter"] = (added, halfAdded) => halfAdded.Count(new BinaryFuseFilter<T, THasher>(added).Contains),
+            ["CuckooFilter"] = (added, halfAdded) => halfAdded.Count(new CuckooFilter<T, THasher>(added).Contains),
+            ["MinimalPerfectHash"] = (added, _) => new MinimalPerfectHash<T, THasher>(added).LevelCount,
+        };
 
     // ── The 32-bit path still works, and is what a 32-bit-only hasher gets ────
 

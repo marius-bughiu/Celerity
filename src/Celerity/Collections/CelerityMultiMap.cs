@@ -382,9 +382,17 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     {
         if (IsDefaultKey(key))
         {
-            if (_defaultKeyGroup is null || !_defaultKeyGroup.Remove(value))
+            if (_defaultKeyGroup is null)
                 return false;
 
+            // Finding the value runs its Equals, which can change the map.
+            int before = _version;
+            int defaultIndex = _defaultKeyGroup.IndexOf(value);
+            CallbackGuard.ThrowIfModified<TValue>(before, _version);
+            if (defaultIndex < 0)
+                return false;
+
+            _defaultKeyGroup.RemoveAt(defaultIndex);
             _valueCount--;
             if (_defaultKeyGroup.Count == 0)
             {
@@ -401,7 +409,10 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return false;
 
         List<TValue?> group = _groups[index]!;
+        int version = _version;
         int valueIndex = group.IndexOf(value);
+        // As above: the slot is stale if the value's Equals changed the map.
+        CallbackGuard.ThrowIfModified<TValue>(version, _version);
         if (valueIndex < 0)
             return false;
 
@@ -590,7 +601,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             return _defaultKeyGroup;
         }
 
-        int index = ProbeForInsert(key, out bool wasEmpty);
+        int index = ProbeForInsert(key, out int hash, out bool wasEmpty);
         if (wasEmpty)
         {
             // The group comes with room for its first value (four, as its first append would allocate), so that
@@ -598,14 +609,12 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             List<TValue?> group;
             if (_count >= _threshold)
             {
-                // Hashed and allocated before Resize, and placed without a compare, so that nothing that can throw
+                // Allocated before Resize, and placed without a hash or a compare, so that nothing that can throw
                 // runs once the entries have moved: a failed add leaves the table, and live enumerators, as they
                 // were. The common path allocates after this check instead, as a group allocated above it would
                 // stay live across the resize and be spilled on every add.
-                int hash = _hasher.Hash(key);
                 group = new List<TValue?>(FirstGroupCapacity);
-                Resize();
-                index = VacantSlot(hash);
+                index = ResizeAndFindSlot(hash);
             }
             else
             {
@@ -633,30 +642,52 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         return index < 0 ? null : _groups[index];
     }
 
+    // Both probes hash the key themselves, before they read the arrays, and write their version checks out: see
+    // CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(TKey key, out bool wasEmpty)
+    private int ProbeForInsert(TKey key, out int hash, out bool wasEmpty)
     {
+        var comparer = EqualityComparer<TKey>.Default;
+        hash = _hasher.Hash(key);
         TKey?[] keys = _keys;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        var comparer = EqualityComparer<TKey>.Default;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) { wasEmpty = true; return index; }
-            if (comparer.Equals(slot, key)) { wasEmpty = false; return index; }
+            if (EmptySlot.Is(slot))
+            {
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = true;
+                return index;
+            }
+            if (comparer.Equals(slot, key))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = false;
+                return index;
+            }
+
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
 
-    // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
-    // since none can match. A growing add finds its slot with this after the resize, so the vacancy test reads
-    // the slot's bits: for a value-type key, EmptySlot.Is would call the key's Equals.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int VacantSlot(int hash)
+    // Doubles the table and returns the slot for a key that is not in it: the first vacant one on the probe path of
+    // the key's hash. Nothing that can throw runs once the entries have moved: no key is compared, since none can
+    // match, and the vacancy test reads the slot's bits, where EmptySlot.Is would call a value-type key's Equals.
+    // Only an add that grows the table gets here, so this stays a call: inlined, it would take from the JIT's budget
+    // for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int hash)
     {
+        Resize(FastUtils.DoubleCapacity(_keys.Length));
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
@@ -669,29 +700,46 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key)
     {
+        var comparer = EqualityComparer<TKey>.Default;
+        int hash = _hasher.Hash(key);
         TKey?[] keys = _keys;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        var comparer = EqualityComparer<TKey>.Default;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) return -1;
-            if (comparer.Equals(slot, key)) return index;
+            if (EmptySlot.Is(slot))
+            {
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                return -1;
+            }
+            if (comparer.Equals(slot, key))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+                return index;
+            }
+
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
-
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_keys.Length));
 
     // Rehashes every live key (and its value-group reference) into a freshly allocated key table of
     // the given power-of-two size. Shared by the doubling growth path and the EnsureCapacity /
     // TrimExcess re-sizers, which pass an explicit target. The caller guarantees newSize is a power
     // of two strictly greater than the in-table distinct-key count (so the probe loop terminates).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         TKey?[] oldKeys = _keys;
         List<TValue?>?[] oldGroups = _groups;
@@ -707,12 +755,16 @@ public class CelerityMultiMap<TKey, TValue, THasher>
 
         for (int i = 0; i < oldKeys.Length; i++)
         {
-            TKey? key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
-            if (EmptySlot.Is(key))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref TKey? key = ref Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref key))
                 continue;
 
             int index = _hasher.Hash(key!) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
 
             Unsafe.Add(ref newKeysRef, (nint)(uint)index) = key;
@@ -732,6 +784,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         TKey?[] keys = _keys;
         List<TValue?>?[] groups = _groups;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -747,6 +800,8 @@ public class CelerityMultiMap<TKey, TValue, THasher>
                 break;
 
             int k = _hasher.Hash(candidateKey!) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             bool bypassesGap = (i <= j)
                 ? (i < k && k <= j)
@@ -764,6 +819,10 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             (groups[i], groups[j]) = (groups[j], groups[i]);
             i = j;
         }
+
+        // For a value type, the last thing called was a stored key's Equals, on the vacant slot that ended the loop.
+        if (typeof(TKey).IsValueType)
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
 
         Unsafe.Add(ref keysRef, (nint)(uint)i) = default;
         groups[i] = null;
@@ -1021,10 +1080,10 @@ public class CelerityMultiMap<TKey, TValue, THasher>
                 ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
                 while (++_index < length)
                 {
-                    TKey? key = Unsafe.Add(ref keysRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(key))
+                    // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)_index)))
                     {
-                        _current = new Grouping(_map, key!, groups[_index]);
+                        _current = new Grouping(_map, Unsafe.Add(ref keysRef, (nint)(uint)_index)!, groups[_index]);
                         return true;
                     }
                 }

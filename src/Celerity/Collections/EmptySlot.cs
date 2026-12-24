@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace Celerity.Collections;
 
@@ -51,6 +50,36 @@ internal static class EmptySlot
     }
 
     /// <summary>
+    /// <see cref="Is{T}"/> for a pooled table, which has a single vacant slot left once it is disposed.
+    /// </summary>
+    /// <remarks>
+    /// A hasher can dispose the table in the middle of a call, and the search that follows must stop at that slot. A
+    /// value type's own <c>Equals</c> is therefore not asked about it: it might say that the slot is not vacant, and
+    /// the search would take it for an element's.
+    /// </remarks>
+    /// <typeparam name="T">The stored element or key type.</typeparam>
+    /// <param name="slot">The slot contents to test.</param>
+    /// <param name="disposed">Whether the table has been disposed.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsOrDisposed<T>(T? slot, bool disposed)
+    {
+        // In two methods because the JIT counts all of an inlined method against its budget for the caller's loop, the
+        // part that a reference type never runs included.
+        return typeof(T).IsValueType ? IsValueOrDisposed(slot, disposed) : slot is null;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsValueOrDisposed<T>(T? slot, bool disposed)
+    {
+        // These compare as the runtime does, so they are spared the test. The types are written out because the answer
+        // of CallbackGuard.MayCallBack comes too late for the JIT to compile the comparison into a plain branch.
+        if (typeof(T).IsPrimitive || typeof(T) == typeof(Guid))
+            return Is(slot);
+
+        return disposed || Is(slot);
+    }
+
+    /// <summary>
     /// Returns <c>true</c> when <paramref name="slot"/> holds <c>default(T)</c> bit for bit. Unlike
     /// <see cref="Is{T}"/>, it runs none of the element type's code.
     /// </summary>
@@ -58,11 +87,13 @@ internal static class EmptySlot
     /// <para>
     /// For a value type, <see cref="Is{T}"/> asks the type's own <c>Equals</c>, which can throw. A growing add
     /// looks for its slot in the grown table with this instead: by then the table has published its new arrays,
-    /// and nothing that can throw may run.
+    /// and nothing that can throw may run. It can also call back into the table (see <see cref="CallbackGuard"/>), so
+    /// the rebuilds, the Robin Hood insert and shift, the enumerators, and <c>ContainsValue</c> test slots with this
+    /// too.
     /// </para>
     /// <para>
-    /// There the two agree. The grown arrays start zeroed, freshly allocated or cleared when rented, and the
-    /// rebuild writes only the slots it fills, so every vacant slot is all zero bits. A filled slot holds an
+    /// There the two agree. The arrays start zeroed, freshly allocated or cleared when rented, and a slot is written
+    /// only to fill it, or to clear it to <c>default(T)</c>, so every vacant slot is all zero bits. A filled slot holds an
     /// element the table found not equal to <c>default(T)</c>, which it keeps out of band, so its bits are not
     /// all zero: an element whose bits are all zero is <c>default(T)</c> itself, which <see cref="Is{T}"/>
     /// already needs the element's <c>Equals</c> to find equal to itself.
@@ -73,15 +104,50 @@ internal static class EmptySlot
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsZeroed<T>(ref T? slot)
     {
-        if (!typeof(T).IsValueType)
-            return slot is null;
+        // In two methods for the reason given in IsOrDisposed.
+        return typeof(T).IsValueType ? IsValueZeroed(ref slot) : slot is null;
+    }
 
-        // The JIT folds the size, so an element of four or eight bytes is tested with one load and one compare.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsValueZeroed<T>(ref T? slot)
+    {
+        // The JIT knows the size, so it compiles only the one test that fits.
         ref byte bits = ref Unsafe.As<T?, byte>(ref slot);
         if (Unsafe.SizeOf<T>() == sizeof(uint))
-            return Unsafe.ReadUnaligned<uint>(ref bits) == 0;
+            return ReadAt<uint>(ref bits, 0) == 0;
         if (Unsafe.SizeOf<T>() == sizeof(ulong))
-            return Unsafe.ReadUnaligned<ulong>(ref bits) == 0;
-        return !MemoryMarshal.CreateReadOnlySpan(ref bits, Unsafe.SizeOf<T>()).ContainsAnyExcept((byte)0);
+            return ReadAt<ulong>(ref bits, 0) == 0;
+
+        return AreZeroed(ref bits, Unsafe.SizeOf<T>());
     }
+
+    // IsValueZeroed for the other sizes. Where the size is no multiple of a word's, the last word read overlaps the one
+    // before it.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool AreZeroed(ref byte bits, int size)
+    {
+        if (size == sizeof(byte))
+            return bits == 0;
+        if (size == sizeof(ushort))
+            return ReadAt<ushort>(ref bits, 0) == 0;
+        if (size < sizeof(uint))
+            return (ReadAt<ushort>(ref bits, 0) | ReadAt<ushort>(ref bits, size - sizeof(ushort))) == 0;
+        if (size < sizeof(ulong))
+            return (ReadAt<uint>(ref bits, 0) | ReadAt<uint>(ref bits, size - sizeof(uint))) == 0;
+        if (size <= 2 * sizeof(ulong))
+            return (ReadAt<ulong>(ref bits, 0) | ReadAt<ulong>(ref bits, size - sizeof(ulong))) == 0;
+
+        // Nearly every filled slot shows in its first word.
+        if (ReadAt<ulong>(ref bits, 0) != 0)
+            return false;
+
+        ulong rest = ReadAt<ulong>(ref bits, size - sizeof(ulong));
+        for (int offset = sizeof(ulong); offset < size - sizeof(ulong); offset += sizeof(ulong))
+            rest |= ReadAt<ulong>(ref bits, offset);
+        return rest == 0;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static TWord ReadAt<TWord>(ref byte bits, int offset) where TWord : unmanaged =>
+        Unsafe.ReadUnaligned<TWord>(ref Unsafe.Add(ref bits, offset));
 }

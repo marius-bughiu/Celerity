@@ -62,6 +62,12 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     /// </summary>
     protected const float DefaultLoadFactor = 0.75f;
 
+    // What a disposed dictionary has for keys: one vacant slot, never written. A hasher can dispose the dictionary in
+    // the middle of a call. The search that follows then ends at this slot (see EmptySlot.IsOrDisposed) and throws, so
+    // the probes need no test for disposal between the hash and the loop. One there would keep the JIT from moving the
+    // constants of a Guid's hash out of a caller's loop.
+    private static readonly TKey?[] DisposedKeys = new TKey?[1];
+
     private int _count = 0;
     private TKey?[] _keys;
     private TValue?[] _values;
@@ -264,14 +270,12 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
             // existing key never resizes: only a new entry can push Count over
             // the threshold. On a new-key-at-threshold insert we resize and
             // place the key in the doubled table.
-            int index = ProbeForInsert(key, out bool isNewEntry);
+            int index = ProbeForInsert(key, out int hash, out bool isNewEntry);
             if (isNewEntry && _count >= _threshold)
             {
-                // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+                // Placed by the hash from above and without a compare, so that nothing that can throw runs once
                 // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
-                int hash = _hasher.Hash(key);
-                Resize();
-                index = VacantSlot(hash);
+                index = ResizeAndFindSlot(hash);
             }
 
             TKey?[] keys = _keys;
@@ -323,10 +327,16 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     public bool ContainsValue(TValue? value)
     {
         ThrowIfDisposed();
+        int version = _version;
         var valueComparer = EqualityComparer<TValue?>.Default;
 
-        if (_hasDefaultKey && valueComparer.Equals(_defaultKeyValue, value))
-            return true;
+        if (_hasDefaultKey)
+        {
+            bool isDefaultValue = valueComparer.Equals(_defaultKeyValue, value);
+            CallbackGuard.ThrowIfModified<TValue>(version, _version);
+            if (isDefaultValue)
+                return true;
+        }
 
         TKey?[] keys = _keys;
         TValue?[] values = _values;
@@ -337,11 +347,15 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         int length = _size;
         for (int i = 0; i < length; i++)
         {
-            if (!EmptySlot.Is(Unsafe.Add(ref keysRef, (nint)(uint)i)) &&
-                valueComparer.Equals(Unsafe.Add(ref valuesRef, (nint)(uint)i), value))
-            {
+            // Vacancy is read from the slot's bits, which calls no Equals. Comparing a value does, and one that resizes
+            // or disposes the dictionary returns these arrays to the pool, so stop there.
+            if (EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)i)))
+                continue;
+
+            bool found = valueComparer.Equals(Unsafe.Add(ref valuesRef, (nint)(uint)i), value);
+            CallbackGuard.ThrowIfModified<TValue>(version, _version);
+            if (found)
                 return true;
-            }
         }
 
         return false;
@@ -485,17 +499,15 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         // Probe the current table first: if the key already exists, return
         // without touching anything — no Resize, no _version bump, no array
         // swap. The threshold check is deferred to after the duplicate check.
-        int index = ProbeForInsert(key, out bool wasEmpty);
+        int index = ProbeForInsert(key, out int hash, out bool wasEmpty);
         if (!wasEmpty)
             return false;
 
         if (_count >= _threshold)
         {
-            // Hashed before Resize, and placed without a compare, so that nothing that can throw runs once
+            // Placed by the hash from above and without a compare, so that nothing that can throw runs once
             // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
-            int hash = _hasher.Hash(key);
-            Resize();
-            index = VacantSlot(hash);
+            index = ResizeAndFindSlot(hash);
         }
 
         TKey?[] keys = _keys;
@@ -612,7 +624,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         // Drop references to the now-returned arrays so a use-after-dispose bug
         // cannot read or corrupt a buffer the pool may have handed to someone
         // else, and so the GC can reclaim anything still pinned.
-        _keys = Array.Empty<TKey?>();
+        _keys = DisposedKeys;
         _values = Array.Empty<TValue?>();
         _size = 0;
         _mask = 0;
@@ -620,6 +632,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         _hasDefaultKey = false;
         _defaultKeyValue = default;
         _disposed = true;
+        _version++;
         GC.SuppressFinalize(this);
     }
 
@@ -741,9 +754,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         /// </exception>
         public bool MoveNext()
         {
-            // Dispose() empties the table without bumping _version, so check it
-            // first: otherwise a live enumerator would just see an empty dictionary
-            // and stop early instead of failing.
+            // Dispose() bumps _version too, so check it first, to say what happened.
             _dict.ThrowIfDisposed();
             if (_version != _dict._version)
                 throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
@@ -768,10 +779,12 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
                 ref TValue? valuesRef = ref MemoryMarshal.GetArrayDataReference(values);
                 while (++_index < length)
                 {
-                    TKey? key = Unsafe.Add(ref keysRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(key))
+                    // Read from the slot's bits: a value-type key's Equals could return these arrays to the pool.
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref keysRef, (nint)(uint)_index)))
                     {
-                        _current = new KeyValuePair<TKey, TValue?>(key!, Unsafe.Add(ref valuesRef, (nint)(uint)_index));
+                        _current = new KeyValuePair<TKey, TValue?>(
+                            Unsafe.Add(ref keysRef, (nint)(uint)_index)!,
+                            Unsafe.Add(ref valuesRef, (nint)(uint)_index));
                         return true;
                     }
                 }
@@ -793,9 +806,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         /// </exception>
         public void Reset()
         {
-            // Dispose() empties the table without bumping _version, so check it
-            // first: otherwise a live enumerator would just see an empty dictionary
-            // and stop early instead of failing.
+            // Dispose() bumps _version too, so check it first, to say what happened.
             _dict.ThrowIfDisposed();
             if (_version != _dict._version)
                 throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
@@ -1071,15 +1082,31 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         return Remove(item.Key);
     }
 
-    private static bool IsDefaultKey(TKey key) =>
-        EmptySlot.Is(key);
+    private bool IsDefaultKey(TKey key)
+    {
+        if (!typeof(TKey).IsValueType)
+            return key is null;
+
+        // A value type's own Equals runs here, and it may dispose the dictionary.
+        if (!EmptySlot.Is(key))
+        {
+            if (CallbackGuard.MayCallBack<TKey>())
+                ThrowIfDisposed();
+            return false;
+        }
+
+        ThrowIfDisposed();
+        return true;
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ThrowIfDisposed()
     {
         if (_disposed)
-            throw new ObjectDisposedException(nameof(PooledCelerityDictionary<TKey, TValue, THasher>));
+            ThrowDisposed();
     }
+
+    private static void ThrowDisposed() => throw new ObjectDisposedException(nameof(PooledCelerityDictionary<TKey, TValue, THasher>));
 
     private static TKey?[] RentKeys(int size)
     {
@@ -1101,30 +1128,57 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     // tells the caller whether the slot was previously empty (true → new entry)
     // or already held the same key (false → overwrite). Probes against the logical
     // mask (_mask), not keys.Length - 1, because the rented array may be larger.
+    //
+    // Both probes check the version after each key they compare: a key's Equals that resizes or disposes the
+    // dictionary returns the array being probed to the pool, and a new owner could then fill it, leaving no
+    // empty slot to stop at. They hash the key themselves and write the checks out for speed: see CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(TKey key, out bool wasEmpty)
+    private int ProbeForInsert(TKey key, out int hash, out bool wasEmpty)
     {
+        var comparer = EqualityComparer<TKey>.Default;
+        hash = _hasher.Hash(key);
         TKey?[] keys = _keys;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = _mask;
-        var comparer = EqualityComparer<TKey>.Default;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) { wasEmpty = true; return index; }
-            if (comparer.Equals(slot, key)) { wasEmpty = false; return index; }
+            if (EmptySlot.IsOrDisposed(slot, _disposed))
+            {
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                // The hasher may have disposed the dictionary: see DisposedKeys.
+                if (_disposed)
+                    ThrowDisposed();
+                wasEmpty = true;
+                return index;
+            }
+            if (comparer.Equals(slot, key))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = false;
+                return index;
+            }
+
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
 
-    // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
-    // since none can match. A growing add finds its slot with this after the resize, so the vacancy test reads
-    // the slot's bits: for a value-type key, EmptySlot.Is would call the key's Equals.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int VacantSlot(int hash)
+    // Doubles the table and returns the slot for a key that is not in it: the first vacant one on the probe path of
+    // the key's hash. Nothing that can throw runs once the entries have moved: no key is compared, since none can
+    // match, and the vacancy test reads the slot's bits, where EmptySlot.Is would call a value-type key's Equals.
+    // Only an add that grows the table gets here, so this stays a call: inlined, it would take from the JIT's budget
+    // for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int hash)
     {
+        Resize(FastUtils.DoubleCapacity(_size));
         TKey?[] keys = _keys;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = _mask;
@@ -1137,30 +1191,50 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(TKey key)
     {
+        var comparer = EqualityComparer<TKey>.Default;
+        int hash = _hasher.Hash(key);
         TKey?[] keys = _keys;
+        int version = _version;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = _mask;
-        var comparer = EqualityComparer<TKey>.Default;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             TKey? slot = Unsafe.Add(ref keysRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) return -1;
-            if (comparer.Equals(slot, key)) return index;
+            if (EmptySlot.IsOrDisposed(slot, _disposed))
+            {
+                if (typeof(TKey).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                // The hasher may have disposed the dictionary: see DisposedKeys.
+                if (_disposed)
+                    ThrowDisposed();
+                return -1;
+            }
+            if (comparer.Equals(slot, key))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+                return index;
+            }
+
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
     }
-
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_size));
 
     // Rehashes every live entry into freshly rented arrays of the given power-of-two size, then
     // returns the old buffers to the pool. Shared by the doubling growth path and the
     // EnsureCapacity / TrimExcess re-sizers, which pass an explicit target. The caller guarantees
     // newSize is a power of two strictly greater than the in-table live count (so the probe loop
     // always finds a vacant slot).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         int oldSize = _size;
         TKey?[] oldKeys = _keys;
@@ -1178,12 +1252,21 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
 
         for (int i = 0; i < oldSize; i++)
         {
-            TKey? key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
-            if (EmptySlot.Is(key))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref TKey? key = ref Unsafe.Add(ref oldKeysRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref key))
                 continue;
 
             int index = _hasher.Hash(key!) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
+            if (version != _version)
+            {
+                // The new rentals are still this call's own. The old ones may have gone back already.
+                ArrayPool<TKey?>.Shared.Return(newKeys, ClearKeysOnReturn);
+                ArrayPool<TValue?>.Shared.Return(newValues, ClearValuesOnReturn);
+                CallbackGuard.ThrowModified();
+            }
+
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newKeysRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
 
             Unsafe.Add(ref newKeysRef, (nint)(uint)index) = key;
@@ -1203,7 +1286,8 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
     // Backward-shift deletion (Knuth TAOCP Vol 3, §6.4 Algorithm R). The caller
     // has captured the value at startIndex but has NOT cleared the slot; this
     // helper writes the final empty entry itself once the gap settles. Probes the
-    // logical mask (_mask), not keys.Length - 1.
+    // logical mask (_mask), not keys.Length - 1. A hasher or a key's Equals that changes the
+    // dictionary makes this throw before it writes to arrays the pool may have handed out again.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
@@ -1211,6 +1295,7 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
         TValue?[] values = _values;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         ref TValue? valuesRef = ref MemoryMarshal.GetArrayDataReference(values);
+        int version = _version;
         int mask = _mask;
         int i = startIndex;
         int j = i;
@@ -1223,6 +1308,8 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
                 break;
 
             int k = _hasher.Hash(candidateKey!) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift keys[j] into the gap at i iff the probe chain from its natural
             // slot k to its current slot j passes through i (so leaving i empty
@@ -1247,6 +1334,10 @@ public class PooledCelerityDictionary<TKey, TValue, THasher>
             candidateValue = removedValue;
             i = j;
         }
+
+        // For a value type, the last thing called was a key's Equals, on the vacant slot that ended the loop.
+        if (typeof(TKey).IsValueType)
+            CallbackGuard.ThrowIfModified<TKey>(version, _version);
 
         Unsafe.Add(ref keysRef, (nint)(uint)i) = default;
         Unsafe.Add(ref valuesRef, (nint)(uint)i) = default;

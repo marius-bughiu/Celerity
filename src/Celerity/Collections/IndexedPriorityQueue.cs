@@ -324,8 +324,8 @@ public sealed class IndexedPriorityQueue<TElement, TPriority, THasher>
     /// <returns><c>true</c> if the element is present; otherwise <c>false</c>.</returns>
     public bool Contains(TElement element)
     {
-        // TryFind without the entry, which nobody needs here. ContainsKey does not check that the index stayed the same,
-        // and a removal that the hasher breaks off moves entries without changing the queue's version. Hence the stamp.
+        // TryFind without the entry, which nobody needs here. ContainsKey does not notice a change that the hasher
+        // made, and a removal that the hasher breaks off moves entries without changing the queue's version. Hence the stamp.
         long stamp = Stamp();
         bool found = _index.ContainsKey(element);
         if (stamp != Stamp())
