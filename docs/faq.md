@@ -77,7 +77,7 @@ Yes — implement `IHashProvider<T>` as a `struct` and pass it as the hasher typ
 ```csharp
 struct MyHasher : IHashProvider<int> {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int Hash(int key) => unchecked(key * (int)2654435761);   // Knuth multiplicative
+    public int Hash(int key) => unchecked((int)((uint)key * 0x9E3779B97F4A7C15UL >> 32));   // Knuth multiplicative, high half
 }
 ```
 

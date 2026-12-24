@@ -29,7 +29,10 @@ public struct MyInt32Hasher : IHashProvider<int>
         // Your hash logic here. Must return an int.
         // The dictionary masks the result to fit the table size,
         // so negative values are fine.
-        return unchecked(key * (int)2654435761); // Knuth multiplicative hash
+        //
+        // Knuth multiplicative hash. The mask keeps the low bits, so return the
+        // high half of the product, which depends on every bit of the key.
+        return unchecked((int)((uint)key * 0x9E3779B97F4A7C15UL >> 32));
     }
 }
 ```
