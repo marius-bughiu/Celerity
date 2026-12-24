@@ -157,6 +157,43 @@ public class ReservoirSamplerTests
         Assert.NotEqual(Run(2026UL), Run(2027UL));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(100)]
+    public void Add_ShouldKeepTheDrawOrder_ThatSeededSamplesDependOn(int capacity)
+    {
+        // Algorithm L written out on a second generator with the same seed: weight, then skip, once the
+        // reservoir is full; slot, weight, skip for each replacement. Any other order is just as random
+        // but gives every existing seed a different sample.
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            var sampler = new ReservoirSampler<int>(capacity, seed);
+            var rng = new Pcg32(seed);
+
+            double NextUnitInterval() => ((rng.NextUInt64() >> 12) + 0.5d) / (1UL << 52);
+            double NextSkip(double logWeight) => Math.Floor(Math.Log(NextUnitInterval()) / Math.Log(1d - Math.Exp(logWeight)));
+
+            int[] expected = [.. Enumerable.Range(0, capacity)];
+            double logWeight = Math.Log(NextUnitInterval()) / capacity;
+            double next = capacity + NextSkip(logWeight);
+
+            for (int i = 0; i < 20_000; i++)
+            {
+                Assert.Equal(i < capacity || i == next, sampler.Add(i));
+
+                if (i >= capacity && i == next)
+                {
+                    expected[rng.NextInt(capacity)] = i;
+                    logWeight += Math.Log(NextUnitInterval()) / capacity;
+                    next = i + 1 + NextSkip(logWeight);
+                }
+            }
+
+            Assert.Equal(expected, sampler.Sample.ToArray());
+        }
+    }
+
     [Fact]
     public void Add_ShouldAcceptASpan_AndSampleItInOrder()
     {

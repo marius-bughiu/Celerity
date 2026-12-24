@@ -358,6 +358,62 @@ public class WeightedReservoirSamplerTests
         Assert.Equal(first.Sample.ToArray(), second.Sample.ToArray());
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(100)]
+    public void Add_ShouldKeepTheDrawOrder_ThatSeededSamplesDependOn(int capacity)
+    {
+        // A-ExpJ written out on a second generator with the same seed: one key per item while the reservoir
+        // fills, then the jump; key, then jump, for each item that enters. Any other order is just as random
+        // but gives every existing seed a different sample.
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            var sampler = new WeightedReservoirSampler<int>(capacity, seed);
+            var rng = new Pcg32(seed);
+
+            double NextUnitInterval() => ((rng.NextUInt64() >> 12) + 0.5d) / (1UL << 52);
+
+            var retained = new PriorityQueue<int, double>();
+            double threshold = 0d; // the largest retained key, which leaves the queue first
+            double remaining = 0d;
+
+            for (int i = 0; i < 5_000; i++)
+            {
+                double weight = (i % 13) + 0.25d;
+                bool enters = i < capacity || (remaining -= weight) <= 0d;
+                Assert.Equal(enters, sampler.Add(i, weight));
+                if (!enters)
+                {
+                    continue;
+                }
+
+                if (i < capacity)
+                {
+                    double key = -Math.Log(NextUnitInterval()) / weight;
+                    retained.Enqueue(i, -key);
+                }
+                else
+                {
+                    double below = 1d - Math.Exp(-weight * threshold);
+                    double key = -Math.Log(1d - (below * NextUnitInterval())) / weight;
+                    retained.DequeueEnqueue(i, -key);
+                }
+
+                if (i >= capacity - 1)
+                {
+                    retained.TryPeek(out _, out double largest);
+                    threshold = -largest;
+                    remaining = -Math.Log(NextUnitInterval()) / threshold;
+                }
+            }
+
+            Assert.Equal(
+                retained.UnorderedItems.Select(entry => entry.Element).Order(),
+                sampler.Sample.ToArray().Order());
+        }
+    }
+
     [Fact]
     public void AddSpan_ShouldMatchPerItemAdds_ForTheSameSeed()
     {
