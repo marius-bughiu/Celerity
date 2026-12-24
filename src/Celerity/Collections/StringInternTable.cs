@@ -333,15 +333,19 @@ public class StringInternTable<THasher> : IReadOnlyCollection<string>
     // vacant slot always exists because the load factor is < 1. Returning the string itself spares
     // a hit from reading its slot back.
     //
-    // The probe walks _slots via Unsafe.Add against a base reference taken at the top, so
+    // The probe walks _slots via Unsafe.Add against a base reference taken before it, so
     // per-iteration bounds checks disappear; the bound is structural (mask = length - 1).
+    //
+    // The key is hashed before _slots is read, because the hasher can change the table. Nothing
+    // after that calls code from outside, so there is no change to look for.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private string? Probe(ReadOnlySpan<char> key, out int index)
     {
+        int hash = _hasher.Hash(key);
         string?[] slots = _slots;
         ref string? slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int i = _hasher.Hash(key) & mask;
+        int i = hash & mask;
 
         while (true)
         {
@@ -365,7 +369,8 @@ public class StringInternTable<THasher> : IReadOnlyCollection<string>
     // An insert that crosses the load factor. Growing moves every entry, so the value's slot is found again in
     // the new table. The value is hashed before Resize and, being absent, never compared, so nothing that can
     // throw runs after the entries have moved: a hasher that throws, here or inside Resize (which fills the new
-    // array before it swaps it in), leaves the table as it was, and live enumerators with it.
+    // array before it swaps it in), leaves the table as it was, and live enumerators with it. A hasher that
+    // changes the table here may have added the value itself, so the call throws. See CallbackGuard.
     //
     // Kept out of line so that a hit inlines exactly one Probe. The JIT inlines Probe into GetOrAdd, with as
     // much of the hasher as its inlining budget allows, and can inline GetOrAdd into a caller's loop. This
@@ -374,7 +379,10 @@ public class StringInternTable<THasher> : IReadOnlyCollection<string>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private string GrowAndStore(string value)
     {
+        int version = _version;
         int hash = _hasher.Hash(value.AsSpan());
+        if (version != _version)
+            CallbackGuard.ThrowModified();
         Resize();
         string?[] slots = _slots;
         int mask = slots.Length - 1;
@@ -397,11 +405,13 @@ public class StringInternTable<THasher> : IReadOnlyCollection<string>
     }
 
     // Rehashes every interned string into a table of twice the size. Entries are known to be
-    // distinct, so the reinsert loop only has to find the first vacant slot.
+    // distinct, so the reinsert loop only has to find the first vacant slot. If the hasher changes
+    // the table, the new array no longer matches it and is dropped.
     private void Resize()
     {
         int newSize = FastUtils.DoubleCapacity(_slots.Length);
         int mask = newSize - 1;
+        int version = _version;
         string?[] oldSlots = _slots;
         string?[] newSlots = new string?[newSize];
 
@@ -411,7 +421,10 @@ public class StringInternTable<THasher> : IReadOnlyCollection<string>
             if (slot is null)
                 continue;
 
-            int index = _hasher.Hash(slot) & mask;
+            int hash = _hasher.Hash(slot);
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+            int index = hash & mask;
             while (newSlots[index] is not null)
                 index = (index + 1) & mask;
 

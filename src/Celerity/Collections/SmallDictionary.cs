@@ -436,6 +436,10 @@ public class SmallDictionary<TKey, TValue>
     // Linear scan over the dense [0, _count) prefix. The scan walks _keys via
     // Unsafe.Add against a single base reference grabbed at the top, so the
     // per-iteration bounds check disappears; i < _count keeps the index in range.
+    //
+    // A key's Equals can change the dictionary, and the index would then be one into arrays it no longer uses,
+    // or that hold other entries. The scan ends whatever an Equals does, so it only looks for a change at its
+    // end. See CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int IndexOfKey(TKey key)
     {
@@ -443,12 +447,19 @@ public class SmallDictionary<TKey, TValue>
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         var comparer = EqualityComparer<TKey>.Default;
         int count = _count;
+        int version = _version;
         for (int i = 0; i < count; i++)
         {
             if (comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)i), key))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return i;
+            }
         }
 
+        if (version != _version)
+            CallbackGuard.ThrowModified();
         return -1;
     }
 

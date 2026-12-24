@@ -267,18 +267,29 @@ public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>
     /// </returns>
     public bool Remove(T item)
     {
+        // The same search as Find, which also keeps the entry before this one in the chain.
         int hash = HashOf(item);
         Entry[] entries = _entries;
+        int version = _version;
         int prev = Nil;
         int index = _buckets[hash & _mask] - 1;
         while (index != Nil)
         {
             ref Entry entry = ref entries[index];
-            if (Matches(ref entry, item, hash))
+            if (typeof(T).IsValueType || entry.Hash == hash)
             {
-                RemoveEntry(index, prev);
-                return true;
+                if (EqualityComparer<T>.Default.Equals(entry.Item, item))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    RemoveEntry(index, prev);
+                    return true;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
             }
+
             prev = index;
             index = entry.ChainNext;
         }
@@ -684,26 +695,37 @@ public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>
         return default(THasher).Hash(item);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool Matches(ref Entry entry, T item, int hash) =>
-        // For a value-type element the comparer is a JIT intrinsic, as cheap as the stored-hash test,
-        // so the hash test only pays for itself on reference elements, whose Equals may be expensive.
-        // typeof(T).IsValueType is a JIT-time constant, so each instantiation keeps one form.
-        typeof(T).IsValueType
-            ? EqualityComparer<T>.Default.Equals(entry.Item, item)
-            : entry.Hash == hash && EqualityComparer<T>.Default.Equals(entry.Item, item);
-
     // Returns the entry holding `item`, or Nil when it is absent.
+    //
+    // For a value-type element the comparer is a JIT intrinsic, as cheap as the stored-hash test, so the
+    // hash test only pays for itself on reference elements, whose Equals may be expensive.
+    // typeof(T).IsValueType is a JIT-time constant, so each instantiation keeps one form.
+    //
+    // An Equals can change the set. The entry found may then hold another element or none, and Clear makes
+    // the links lead from the first entry back to it, so the search throws as soon as one has. See
+    // CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(T item, int hash)
     {
         Entry[] entries = _entries;
+        int version = _version;
         int index = _buckets[hash & _mask] - 1;
         while (index != Nil)
         {
             ref Entry entry = ref entries[index];
-            if (Matches(ref entry, item, hash))
-                return index;
+            if (typeof(T).IsValueType || entry.Hash == hash)
+            {
+                if (EqualityComparer<T>.Default.Equals(entry.Item, item))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    return index;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+            }
+
             index = entry.ChainNext;
         }
         return Nil;

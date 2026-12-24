@@ -406,6 +406,10 @@ public class SmallSet<T> : ISet<T>, IReadOnlySet<T>
     // Linear scan over the dense [0, _count) prefix. The scan walks _items via
     // Unsafe.Add against a single base reference grabbed at the top, so the
     // per-iteration bounds check disappears; i < _count keeps the index in range.
+    //
+    // An element's Equals can change the set, and the index would then be one into an array it no longer uses,
+    // or that holds other elements. The scan ends whatever an Equals does, so it only looks for a change at its
+    // end. See CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int IndexOf(T item)
     {
@@ -413,12 +417,19 @@ public class SmallSet<T> : ISet<T>, IReadOnlySet<T>
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
         var comparer = EqualityComparer<T>.Default;
         int count = _count;
+        int version = _version;
         for (int i = 0; i < count; i++)
         {
             if (comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)i), item))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return i;
+            }
         }
 
+        if (version != _version)
+            CallbackGuard.ThrowModified();
         return -1;
     }
 
