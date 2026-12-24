@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+
 namespace Celerity.Statistics;
 
 /// <summary>
@@ -69,6 +72,9 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
     // The slot the next value is written to. While the window fills, that is simply Count, so this stays
     // at 0; once the window is full it is the oldest slot, which the next value evicts and reuses.
     private int _head;
+
+    // Bumped by every Add and Clear, so an Add can tell that a value's CompareTo changed the window under it.
+    private int _version;
 
     /// <summary>
     /// Initializes an empty rolling quantile over a window of <paramref name="windowSize"/> values.
@@ -164,58 +170,119 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
     /// Appends a value to the window, evicting the oldest value first when the window is full.
     /// </summary>
     /// <param name="value">The value to add.</param>
+    /// <remarks>
+    /// If a value's <see cref="IComparable{T}.CompareTo"/> throws, <paramref name="value"/> is not added and
+    /// the window stays as it was.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// A value's <see cref="IComparable{T}.CompareTo"/> changed this window during the call. The window keeps
+    /// that change, and <paramref name="value"/> is not added.
+    /// </exception>
     public void Add(T value)
     {
         int count = _lowerCount + _upperCount;
         if (count == _entries.Length)
         {
-            Replace(value);
+            // The new value takes the oldest value's slot, and the place it leaves in its heap. Both heaps keep their
+            // sizes, so the quantile's rank does not move.
+            int slot = _head;
+            Put(value, slot, _where[slot]);
+            _head = slot + 1 == _entries.Length ? 0 : slot + 1;
             return;
         }
 
         // While filling, the value takes slot `count`. The low side must hold rank ⌊q · count⌋ of the
         // grown window at its root, so its target size is that rank plus one. The rank rises by at most one
         // per value, and the clamp keeps it to that even where rounding of q · count could suggest otherwise,
-        // so exactly one side grows by exactly one.
-        int slot = count;
+        // so exactly one side grows by exactly one: that side has a new leaf free.
         int target = Math.Clamp((int)(_quantile * count) + 1, _lowerCount, _lowerCount + 1);
         if (target > _lowerCount)
         {
-            if (_upperCount == 0 || Compare(value, UpperRoot.Value) <= 0)
-            {
-                PushLower(value, slot);
-            }
-            else
-            {
-                // The value belongs on the high side, but the low side is the one to grow: it takes the high
-                // side's minimum, and the value takes that minimum's place.
-                Entry moved = UpperRoot;
-                UpperRoot = new Entry(value, slot);
-                SiftDownUpper(0);
-                PushLower(moved.Value, moved.Slot);
-            }
-        }
-        else if (Compare(value, _entries[0].Value) >= 0)
-        {
-            PushUpper(value, slot);
+            Put(value, count, _lowerCount);
+            _lowerCount++;
         }
         else
         {
-            // The mirror case: the value belongs on the low side, which hands its maximum across.
-            Entry moved = _entries[0];
-            _entries[0] = new Entry(value, slot);
-            SiftDownLower(0);
-            PushUpper(moved.Value, moved.Slot);
+            Put(value, count, ~_upperCount);
+            _upperCount++;
         }
+    }
+
+    // Puts a value into the window, given its slot and the place that is free for it in one of the heaps, encoded as
+    // in _where. When the value belongs in the other heap, that heap's root goes to the free place and the value takes
+    // the root's.
+    private void Put(T value, int slot, int place)
+    {
+        int version = _version;
+        if (place >= 0)
+        {
+            if (_upperCount == 0 || Compare(value, UpperRoot.Value) <= 0)
+            {
+                int rest = RiseLower(place, value);
+                if (rest == place)
+                {
+                    rest = SinkLower(place, value);
+                }
+
+                ThrowIfModified(version);
+                PlaceLower(place, rest, new Entry(value, slot));
+            }
+            else
+            {
+                // The high side's minimum is at least every low value, so it can only rise from here.
+                Entry moved = UpperRoot;
+                int rest = SinkUpper(0, value);
+                int movedRest = RiseLower(place, moved.Value);
+                ThrowIfModified(version);
+                PlaceUpper(0, rest, new Entry(value, slot));
+                PlaceLower(place, movedRest, moved);
+            }
+        }
+        else
+        {
+            place = ~place;
+            if (Compare(value, _entries[0].Value) >= 0)
+            {
+                int rest = RiseUpper(place, value);
+                if (rest == place)
+                {
+                    rest = SinkUpper(place, value);
+                }
+
+                ThrowIfModified(version);
+                PlaceUpper(place, rest, new Entry(value, slot));
+            }
+            else
+            {
+                // The low side's maximum is at most every high value, so it can only rise from here.
+                Entry moved = _entries[0];
+                int rest = SinkLower(0, value);
+                int movedRest = RiseUpper(place, moved.Value);
+                ThrowIfModified(version);
+                PlaceLower(0, rest, new Entry(value, slot));
+                PlaceUpper(place, movedRest, moved);
+            }
+        }
+
+        _version = version + 1;
     }
 
     /// <summary>Appends every value in a span to the window, in order.</summary>
     /// <param name="values">The values to add.</param>
     /// <remarks>
+    /// <para>
+    /// This is the same as calling <see cref="Add(T)"/> once per value, so if a comparison throws, the values
+    /// before the one being added stay in the window.
+    /// </para>
+    /// <para>
     /// There is no <see cref="IEnumerable{T}"/> overload: an overload set holding both a span and a sequence
     /// makes an array argument ambiguous under C# 12, and a sequence is a one-line <c>foreach</c> over
     /// <see cref="Add(T)"/>.
+    /// </para>
     /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// A value's <see cref="IComparable{T}.CompareTo"/> changed this window during the call.
+    /// </exception>
     public void Add(ReadOnlySpan<T> values)
     {
         foreach (T value in values)
@@ -233,52 +300,7 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
         _lowerCount = 0;
         _upperCount = 0;
         _head = 0;
-    }
-
-    // The window is full: the new value reuses the oldest value's slot, taking its position in whichever
-    // heap held it when the value belongs on that side, or trading places with the other side's root when
-    // it does not. Both heaps keep their sizes, so the quantile's rank does not move.
-    private void Replace(T value)
-    {
-        int slot = _head;
-        int position = _where[slot];
-        if (position >= 0)
-        {
-            if (_upperCount == 0 || Compare(value, UpperRoot.Value) <= 0)
-            {
-                _entries[position] = new Entry(value, slot);
-                FixLower(position);
-            }
-            else
-            {
-                // The high side's minimum is at least every low value, so it can only rise from here.
-                Entry moved = UpperRoot;
-                UpperRoot = new Entry(value, slot);
-                SiftDownUpper(0);
-                _entries[position] = moved;
-                SiftUpLower(position);
-            }
-        }
-        else
-        {
-            position = ~position;
-            if (Compare(value, _entries[0].Value) >= 0)
-            {
-                Upper(position) = new Entry(value, slot);
-                FixUpper(position);
-            }
-            else
-            {
-                // The low side's maximum is at most every high value, so it can only rise from here.
-                Entry moved = _entries[0];
-                _entries[0] = new Entry(value, slot);
-                SiftDownLower(0);
-                Upper(position) = moved;
-                SiftUpUpper(position);
-            }
-        }
-
-        _head = slot + 1 == _entries.Length ? 0 : slot + 1;
+        _version++;
     }
 
     private static int Compare(T x, T y) => Comparer<T>.Default.Compare(x, y);
@@ -287,70 +309,33 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
 
     private ref Entry Upper(int index) => ref _entries[_entries.Length - 1 - index];
 
-    private void PushLower(T value, int slot)
+    // The next four find where a value comes to rest when it is put at index: up while it orders beyond its parent, or
+    // down while a child orders beyond it. They move the entries they pass only if no comparison can throw.
+    private int RiseLower(int index, T value)
     {
-        int index = _lowerCount++;
-        _entries[index] = new Entry(value, slot);
-        SiftUpLower(index);
-    }
-
-    private void PushUpper(T value, int slot)
-    {
-        int index = _upperCount++;
-        Upper(index) = new Entry(value, slot);
-        SiftUpUpper(index);
-    }
-
-    private void FixLower(int index)
-    {
-        if (index > 0 && Compare(_entries[index].Value, _entries[(index - 1) >> 1].Value) > 0)
-        {
-            SiftUpLower(index);
-        }
-        else
-        {
-            SiftDownLower(index);
-        }
-    }
-
-    private void FixUpper(int index)
-    {
-        if (index > 0 && Compare(Upper(index).Value, Upper((index - 1) >> 1).Value) < 0)
-        {
-            SiftUpUpper(index);
-        }
-        else
-        {
-            SiftDownUpper(index);
-        }
-    }
-
-    // Each sift carries one entry along its path and records the final position of every entry it moves, so
-    // _where stays exact for the eviction that will eventually come for each slot.
-    private void SiftUpLower(int index)
-    {
-        Entry entry = _entries[index];
         while (index > 0)
         {
             int parent = (index - 1) >> 1;
             Entry above = _entries[parent];
-            if (Compare(entry.Value, above.Value) <= 0)
+            if (Compare(value, above.Value) <= 0)
             {
                 break;
             }
 
-            _entries[index] = above;
-            _where[above.Slot] = index;
+            if (CompareCannotThrow)
+            {
+                _entries[index] = above;
+                _where[above.Slot] = index;
+            }
+
             index = parent;
         }
 
-        _entries[index] = entry;
-        _where[entry.Slot] = index;
+        return index;
     }
 
-    private void SiftDownLower(int index)
+    private int SinkLower(int index, T value)
     {
-        Entry entry = _entries[index];
         int count = _lowerCount;
 
         // `index < count / 2` is "has a left child", tested before 2 · index + 1 is formed, so a window past
@@ -364,48 +349,51 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
             }
 
             Entry below = _entries[child];
-            if (Compare(below.Value, entry.Value) <= 0)
+            if (Compare(below.Value, value) <= 0)
             {
                 break;
             }
 
-            _entries[index] = below;
-            _where[below.Slot] = index;
+            if (CompareCannotThrow)
+            {
+                _entries[index] = below;
+                _where[below.Slot] = index;
+            }
+
             index = child;
         }
 
-        _entries[index] = entry;
-        _where[entry.Slot] = index;
+        return index;
     }
 
-    private void SiftUpUpper(int index)
+    private int RiseUpper(int index, T value)
     {
-        Entry entry = Upper(index);
         while (index > 0)
         {
             int parent = (index - 1) >> 1;
             Entry above = Upper(parent);
-            if (Compare(entry.Value, above.Value) >= 0)
+            if (Compare(value, above.Value) >= 0)
             {
                 break;
             }
 
-            Upper(index) = above;
-            _where[above.Slot] = ~index;
+            if (CompareCannotThrow)
+            {
+                Upper(index) = above;
+                _where[above.Slot] = ~index;
+            }
+
             index = parent;
         }
 
-        Upper(index) = entry;
-        _where[entry.Slot] = ~index;
+        return index;
     }
 
-    private void SiftDownUpper(int index)
+    private int SinkUpper(int index, T value)
     {
-        Entry entry = Upper(index);
         int count = _upperCount;
 
-        // `index < count / 2` is "has a left child", tested before 2 · index + 1 is formed, so a window past
-        // 2^30 entries cannot overflow the child index.
+        // As in SinkLower, the test cannot overflow.
         while (index < count / 2)
         {
             int child = (2 * index) + 1;
@@ -415,18 +403,103 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
             }
 
             Entry below = Upper(child);
-            if (Compare(below.Value, entry.Value) >= 0)
+            if (Compare(below.Value, value) >= 0)
             {
                 break;
             }
 
-            Upper(index) = below;
-            _where[below.Slot] = ~index;
+            if (CompareCannotThrow)
+            {
+                Upper(index) = below;
+                _where[below.Slot] = ~index;
+            }
+
             index = child;
         }
 
-        Upper(index) = entry;
-        _where[entry.Slot] = ~index;
+        return index;
+    }
+
+    // Puts an entry at rest, an ancestor or a descendant of index, and moves each entry on the way one level towards
+    // index, whose own entry is overwritten, unless the search already did. Records the final position of every entry
+    // it moves, so _where stays exact for the eviction that will eventually come for each slot. Nothing here can fail.
+    private void PlaceLower(int index, int rest, Entry entry)
+    {
+        if (!CompareCannotThrow)
+        {
+            while (index > rest)
+            {
+                int parent = (index - 1) >> 1;
+                Entry above = _entries[parent];
+                _entries[index] = above;
+                _where[above.Slot] = index;
+                index = parent;
+            }
+
+            // Downwards from the far end: the entry takes the place at rest, the one it displaces takes its parent's,
+            // and so on up to index.
+            while (rest > index)
+            {
+                Entry displaced = _entries[rest];
+                _entries[rest] = entry;
+                _where[entry.Slot] = rest;
+                entry = displaced;
+                rest = (rest - 1) >> 1;
+            }
+        }
+
+        _entries[rest] = entry;
+        _where[entry.Slot] = rest;
+    }
+
+    private void PlaceUpper(int index, int rest, Entry entry)
+    {
+        if (!CompareCannotThrow)
+        {
+            while (index > rest)
+            {
+                int parent = (index - 1) >> 1;
+                Entry above = Upper(parent);
+                Upper(index) = above;
+                _where[above.Slot] = ~index;
+                index = parent;
+            }
+
+            while (rest > index)
+            {
+                Entry displaced = Upper(rest);
+                Upper(rest) = entry;
+                _where[entry.Slot] = ~rest;
+                entry = displaced;
+                rest = (rest - 1) >> 1;
+            }
+        }
+
+        Upper(rest) = entry;
+        _where[entry.Slot] = ~rest;
+    }
+
+    // Whether comparing two values only runs framework code that cannot throw or reach this window, so that the
+    // entries can move while their resting places are still being looked for. Vector128 supports exactly the primitive
+    // integers, float and double. Every runtime folds these tests to a constant.
+    private static bool CompareCannotThrow
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => Vector128<T>.IsSupported
+            || typeof(T) == typeof(char) || typeof(T) == typeof(bool)
+            || typeof(T) == typeof(decimal) || typeof(T) == typeof(Half)
+            || typeof(T) == typeof(Int128) || typeof(T) == typeof(UInt128)
+            || typeof(T) == typeof(TimeSpan) || typeof(T) == typeof(DateTime)
+            || typeof(T) == typeof(DateTimeOffset) || typeof(T) == typeof(DateOnly)
+            || typeof(T) == typeof(TimeOnly);
+    }
+
+    private void ThrowIfModified(int version)
+    {
+        if (version != _version)
+        {
+            throw new InvalidOperationException("The window was modified by the CompareTo of one of its values.");
+        }
     }
 
     // A window value and the slot it arrived in. The value is stored inline so a sift compares without a
