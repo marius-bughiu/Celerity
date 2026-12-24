@@ -138,7 +138,7 @@ Compare two candidate hashers on the same key sample and pick the one with the b
 
 ### Measure probe length, not just `Hash()` speed
 
-`HashQualityEvaluator` scores the *distribution* of the codes; `ProbeStatisticsEvaluator` goes one step further and reports what a lookup actually pays inside Celerity's **open-addressed, linearly-probed** tables (all but the Swiss and the chained ones) — the **average and worst-case probe length** — by replaying the real placement (`index = hash & mask`, then linear probe on a collision):
+`HashQualityEvaluator` scores the *distribution* of the codes; `ProbeStatisticsEvaluator` goes one step further and reports what a lookup actually pays inside Celerity's **open-addressed, linearly-probed** tables ([which ones](api/hashing.md#end-to-end-probe-analysis)) — the **average and worst-case probe length** — by replaying the real placement (`index = hash & mask`, then linear probe on a collision):
 
 ```csharp
 using Celerity.Hashing;
@@ -171,7 +171,7 @@ The probe table is deterministic (it does not depend on timing or CI hardware), 
 The story the numbers tell:
 
 - On **uniform** keys every hasher behaves the same (~1.78 avg) — the input already carries entropy, so mixing changes nothing. Pick the cheapest.
-- On **sequential** keys `Int32IdentityHasher` and `Int32WangNaiveHasher` are *perfect* (1.00 avg, 1 max — contiguous keys map to contiguous slots), while the strong finalizers **scatter** them and *add* collisions. Here mixing actively hurts: drop to identity/naive.
+- On **sequential** keys `Int32IdentityHasher` and `Int32WangNaiveHasher` are *perfect* (1.00 avg, 1 max — contiguous keys map to contiguous slots), while the strong finalizers **scatter** them and *add* collisions. Here mixing actively hurts: drop to identity/naive. The Swiss tables are the exception: they [need a hasher that mixes](api/hashing.md#end-to-end-probe-analysis) for sequential keys too.
 - On **clustered** keys the cheap hashers fall apart (the naive fold to a 103-avg / 374-max chain, identity to a catastrophic 4891-avg) while `Int32WangHasher` / `Int32Murmur3Hasher` stay near 1.75 — this is where escalating earns its cost.
 - On **adversarial** keys the naive fold collapses completely (5000 avg, the whole table walked) and only the full finalizers survive.
 

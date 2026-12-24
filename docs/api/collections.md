@@ -385,14 +385,15 @@ public class SwissDictionary<TKey, TValue, THasher>
 
 ### What SIMD group probing does
 
-The table keeps a parallel array of one-byte **control** tags — one per slot — separate from the key/value arrays. Each control byte is either `Empty`, `Deleted` (a tombstone), or, for an occupied slot, the low 7 bits of the key's hash (its *h2* fragment). Slots are grouped into aligned blocks of 16, so a single `Vector128<sbyte>` compare tests all 16 control bytes in a group at once: a lookup loads the 16 tags, compares them against the broadcast h2, and turns the result into a 16-bit candidate mask via `Vector128.ExtractMostSignificantBits`. Only the (usually one) candidate slots then pay a full key comparison; a group with any `Empty` slot ends the probe. Two consequences matter to callers:
+The table keeps a parallel array of one-byte **control** tags — one per slot — separate from the key/value arrays. Each control byte is either `Empty`, `Deleted` (a tombstone), or, for an occupied slot, the low 7 bits of the key's hash (its *h2* fragment). Slots are grouped into aligned blocks of 16, so a single `Vector128<sbyte>` compare tests all 16 control bytes in a group at once: a lookup loads the 16 tags, compares them against the broadcast h2, and turns the result into a 16-bit candidate mask via `Vector128.ExtractMostSignificantBits`. Only the (usually one) candidate slots then pay a full key comparison; a group with any `Empty` slot ends the probe. Three consequences matter to callers:
 
-- **One compare per group, not per slot.** The group compare amortizes the per-slot tag test across 16 slots, and the h2 tag filters out non-matching residents before any (potentially expensive) key comparison — so negative lookups and lookups on clustered keys stay cheap. The portable `Vector128` API JITs to SSE2 / AVX2 on x86, AdvSimd on Arm, and a scalar software fallback elsewhere, so the type is correct everywhere and fast where hardware SIMD is available.
+- **One compare per group, not per slot.** The group compare amortizes the per-slot tag test across 16 slots, and the h2 tag filters out non-matching residents before any (potentially expensive) key comparison — so negative lookups stay cheap. The portable `Vector128` API JITs to SSE2 / AVX2 on x86, AdvSimd on Arm, and a scalar software fallback elsewhere, so the type is correct everywhere and fast where hardware SIMD is available.
 - **A small, predictable overhead.** Each slot carries a one-byte control tag (so the dictionary allocates a little more than `CelerityDictionary`), and deletion uses tombstones that are reclaimed by a rehash once they accumulate, so a churn of insert/delete cycles cannot grow the table without bound.
+- **It needs a hasher that mixes.** The hash bits above the h2 tag choose the group, so each block of 128 consecutive hash codes starts at the same one. With `Int32IdentityHasher` or `Int32WangNaiveHasher`, sequential ids pile up there, and a lookup may scan a large part of the table. Use a hasher such as `Int32Murmur3Hasher`.
 
 ### When to choose it over `CelerityDictionary`
 
-Reach for `SwissDictionary` for **lookup-heavy** workloads where the group compare and h2 filtering pay off — large tables, many negative lookups, or clustered keys — and where one extra control byte per slot is an acceptable cost. For small tables or write-dominated workloads with a good hasher, `CelerityDictionary` has the smaller footprint and is competitive. Both are single-threaded and make no iteration-order guarantee.
+Reach for `SwissDictionary` for **lookup-heavy** workloads where the group compare and h2 filtering pay off — large tables or many negative lookups — and where one extra control byte per slot is an acceptable cost. For small tables or write-dominated workloads with a good hasher, `CelerityDictionary` has the smaller footprint and is competitive. Both are single-threaded and make no iteration-order guarantee.
 
 ### Constructors
 
@@ -420,7 +421,7 @@ using Celerity.Collections;
 using Celerity.Hashing;
 
 // Lookup-heavy table: each probe tests a whole 16-slot group with one SIMD compare.
-var dict = new SwissDictionary<int, string, Int32WangNaiveHasher>();
+var dict = new SwissDictionary<int, string, Int32Murmur3Hasher>();
 dict[42] = "hello";
 dict[0]  = "zero is fine";
 
@@ -1012,14 +1013,15 @@ public class SwissSet<T, THasher> : ISet<T>, IReadOnlySet<T>
 
 ### What SIMD group probing does
 
-The set keeps a parallel array of one-byte **control** tags — one per slot — separate from the element array. Each control byte is either `Empty`, `Deleted` (a tombstone), or, for an occupied slot, the low 7 bits of the element's hash (its *h2* fragment). Slots are grouped into aligned blocks of 16, so a single `Vector128<sbyte>` compare tests all 16 control bytes in a group at once: a membership test loads the 16 tags, compares them against the broadcast h2, and turns the result into a 16-bit candidate mask via `Vector128.ExtractMostSignificantBits`. Only the (usually one) candidate slots then pay a full element comparison; a group with any `Empty` slot ends the probe. Two consequences matter to callers:
+The set keeps a parallel array of one-byte **control** tags — one per slot — separate from the element array. Each control byte is either `Empty`, `Deleted` (a tombstone), or, for an occupied slot, the low 7 bits of the element's hash (its *h2* fragment). Slots are grouped into aligned blocks of 16, so a single `Vector128<sbyte>` compare tests all 16 control bytes in a group at once: a membership test loads the 16 tags, compares them against the broadcast h2, and turns the result into a 16-bit candidate mask via `Vector128.ExtractMostSignificantBits`. Only the (usually one) candidate slots then pay a full element comparison; a group with any `Empty` slot ends the probe. Three consequences matter to callers:
 
-- **One compare per group, not per slot.** The group compare amortizes the per-slot tag test across 16 slots, and the h2 tag filters out non-matching residents before any (potentially expensive) element comparison — so negative `Contains` lookups and lookups on clustered elements stay cheap. The portable `Vector128` API JITs to SSE2 / AVX2 on x86, AdvSimd on Arm, and a scalar software fallback elsewhere, so the type is correct everywhere and fast where hardware SIMD is available.
+- **One compare per group, not per slot.** The group compare amortizes the per-slot tag test across 16 slots, and the h2 tag filters out non-matching residents before any (potentially expensive) element comparison — so negative `Contains` lookups stay cheap. The portable `Vector128` API JITs to SSE2 / AVX2 on x86, AdvSimd on Arm, and a scalar software fallback elsewhere, so the type is correct everywhere and fast where hardware SIMD is available.
 - **A small, predictable overhead.** Each slot carries a one-byte control tag (so the set allocates a little more than `CeleritySet`), and deletion uses tombstones that are reclaimed by a rehash once they accumulate, so a churn of add/remove cycles cannot grow the table without bound.
+- **It needs a hasher that mixes.** The hash bits above the h2 tag choose the group, so each block of 128 consecutive hash codes starts at the same one. With `Int32IdentityHasher` or `Int32WangNaiveHasher`, sequential ids pile up there, and a lookup may scan a large part of the table. Use a hasher such as `Int32Murmur3Hasher`.
 
 ### When to choose it over `CeleritySet`
 
-Reach for `SwissSet` for **membership-heavy** workloads where the group compare and h2 filtering pay off — large sets, many negative `Contains` lookups ("have I seen this?" dedup guards), or clustered elements — and where one extra control byte per slot is an acceptable cost. Membership is a set's primary operation, so the negative-lookup win is exactly the common case. For small sets or write-dominated workloads with a good hasher, `CeleritySet` has the smaller footprint and is competitive. Both are single-threaded and make no iteration-order guarantee.
+Reach for `SwissSet` for **membership-heavy** workloads where the group compare and h2 filtering pay off — large sets or many negative `Contains` lookups ("have I seen this?" dedup guards) — and where one extra control byte per slot is an acceptable cost. Membership is a set's primary operation, so the negative-lookup win is exactly the common case. For small sets or write-dominated workloads with a good hasher, `CeleritySet` has the smaller footprint and is competitive. Both are single-threaded and make no iteration-order guarantee.
 
 ### Constructors
 
@@ -1064,7 +1066,7 @@ using Celerity.Collections;
 using Celerity.Hashing;
 
 // Membership-heavy set: each Contains tests a whole 16-slot group with one SIMD compare.
-var seen = new SwissSet<int, Int32WangNaiveHasher>();
+var seen = new SwissSet<int, Int32Murmur3Hasher>();
 seen.Add(42);
 seen.Add(0); // default-element slot
 

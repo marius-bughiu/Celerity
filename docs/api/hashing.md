@@ -841,7 +841,7 @@ public static class HashQualityEvaluator
 
 A diagnostic tool for comparing how well candidate hashers distribute a representative sample of keys *before* you commit one to a collection. It hashes every key with `THasher` (instantiated via `default` — the built-in hashers are stateless structs) and reports both the hasher's intrinsic collision behaviour and how the codes spread across power-of-two buckets.
 
-This is **not** a hot-path API: it allocates working buffers and walks an `IEnumerable<T>`, so call it offline — in a test, a benchmark, or a one-off analysis — not on a request path. Codes are masked into buckets with `code & (bucketCount - 1)`, exactly as the Celerity collections index their backing arrays, so the bucket metrics reflect the clustering a real table of that size would experience.
+This is **not** a hot-path API: it allocates working buffers and walks an `IEnumerable<T>`, so call it offline — in a test, a benchmark, or a one-off analysis — not on a request path. Codes are masked into buckets with `code & (bucketCount - 1)`, as [most Celerity tables](#end-to-end-probe-analysis) index their backing arrays, so the bucket metrics reflect the clustering a real table of that size would experience.
 
 `bucketCount` is rounded up to the next power of two (matching the collections' array sizing). `Evaluate` throws `ArgumentNullException` for a null `keys` sequence and `ArgumentOutOfRangeException` when `bucketCount < 1`.
 
@@ -899,7 +899,14 @@ if (naive.DistributionScore <= wang.DistributionScore * 1.1)
 
 `HashQualityEvaluator` models a **separate-chaining** table: it counts how many keys land in each bucket, so its `MaxBucketLoad` tells you how many keys *share* a slot. That is the right model for the chained tables (`LinkedDictionary`, `LinkedSet`, `BiDictionary` and the caches), but most Celerity hash tables do not chain — they **linearly probe**. On a collision they walk to the next slot, which makes neighbouring clusters *merge* (primary clustering), so the cost a lookup actually pays is its **probe length**: the number of slots it reads, starting at the key's natural slot, before it finds the key. Two hashers with the same bucket-load profile can have very different probe lengths once you account for that merging.
 
-`ProbeStatisticsEvaluator` answers the question users actually feel — *how many slots does a lookup read on average and in the worst case?* — by replaying the **exact** open-addressed, power-of-two, linear-probing placement those tables use (`index = hash & (TableSize - 1)`, then `(index + 1) & mask` on a collision). It does not model `SwissDictionary` or `SwissSet`: they probe groups of 16 slots, and 128 consecutive hash codes start at the same group, so a hasher can score well here and still cluster there.
+`ProbeStatisticsEvaluator` answers the question users actually feel — *how many slots does a lookup read on average and in the worst case?* — by replaying the **exact** open-addressed, power-of-two, linear-probing placement those tables use (`index = hash & (TableSize - 1)`, then `(index + 1) & mask` on a collision).
+
+`CelerityDictionary`, `CeleritySet`, their `Pooled` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, and the `Int` and `Long` dictionaries and sets place keys this way. The other tables differ:
+
+- `RobinHoodDictionary` and `RobinHoodSet` read as many slots on average, but fewer in the worst case, because an insert evens out the probe lengths.
+- `FrozenCelerityDictionary` and `FrozenCeleritySet` mix the hash code again before they mask it, so close hash codes do not end up in neighbouring slots.
+- `SwissDictionary` and `SwissSet` probe groups of 16 slots, and each block of 128 consecutive hash codes starts at the same group. A hasher can score well here and still cluster there, as `Int32IdentityHasher` and `Int32WangNaiveHasher` do on sequential ids. Give these two tables a hasher that mixes, such as `Int32Murmur3Hasher`.
+- The chained tables do not probe.
 
 ### ProbeStatisticsEvaluator
 

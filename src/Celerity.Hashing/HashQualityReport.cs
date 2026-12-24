@@ -10,9 +10,9 @@ namespace Celerity.Hashing;
 /// hasher's <em>intrinsic</em> behaviour — how often it produces the same 32-bit
 /// code for two different keys, independent of any table size. The remaining
 /// fields describe how the codes spread across <see cref="BucketCount"/> power-of-two
-/// buckets (masked with <c>code &amp; (BucketCount - 1)</c>, exactly as the Celerity
-/// collections index their backing arrays), which is what actually drives probe-chain
-/// length in a real table.
+/// buckets (masked with <c>code &amp; (BucketCount - 1)</c>, as most Celerity tables
+/// index their backing arrays), which is what actually drives probe-chain length in a
+/// real table.
 /// </remarks>
 public readonly struct HashQualityReport
 {

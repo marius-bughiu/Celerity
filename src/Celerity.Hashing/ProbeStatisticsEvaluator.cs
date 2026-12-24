@@ -2,7 +2,7 @@ namespace Celerity.Hashing;
 
 /// <summary>
 /// Measures how an <see cref="IHashProvider{T}"/> behaves when its keys are placed into an
-/// open-addressed, power-of-two, linearly-probed table — the layout most Celerity collections
+/// open-addressed, power-of-two, linearly-probed table — the layout most Celerity hash tables
 /// use — returning a <see cref="ProbeStatistics"/> of probe-length and collision metrics.
 /// </summary>
 /// <remarks>
@@ -20,8 +20,10 @@ namespace Celerity.Hashing;
 /// analysis) to compare candidate hashers for a given key shape. The placement uses
 /// <c>index = hash &amp; (TableSize - 1)</c> and linear <c>(index + 1) &amp; mask</c> probing, byte-for-byte
 /// the scheme in <c>Celerity.Collections.IntDictionary&lt;TValue&gt;</c> and friends, so the reported numbers
-/// are the probe lengths a real table of that size would exhibit. It does not model
-/// <c>SwissDictionary</c> or <c>SwissSet</c>, which probe groups of 16 slots, or the chained tables.
+/// are the probe lengths a real table of that size would exhibit. The <c>RobinHood</c> types have the same
+/// average but a lower maximum. The <c>Frozen</c> types mix the hash code again before they mask it, the
+/// <c>Swiss</c> types probe groups of 16 slots, and the chained types do not probe, so the numbers do not
+/// describe them.
 /// </para>
 /// </remarks>
 public static class ProbeStatisticsEvaluator

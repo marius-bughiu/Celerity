@@ -2,8 +2,8 @@ namespace Celerity.Hashing;
 
 /// <summary>
 /// An immutable summary of how a hash function behaves <em>inside an open-addressed,
-/// power-of-two, linearly-probed table</em> — the layout most Celerity dictionaries and
-/// sets use — produced by <see cref="ProbeStatisticsEvaluator"/>.
+/// power-of-two, linearly-probed table</em> — the layout most Celerity hash tables
+/// use — produced by <see cref="ProbeStatisticsEvaluator"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -21,6 +21,7 @@ namespace Celerity.Hashing;
 /// collision) those tables use, so <see cref="AverageProbeLength"/> /
 /// <see cref="MaxProbeLength"/> are the number of probes a successful lookup performs on
 /// that key set at that table size — the metric users feel as insert/lookup throughput.
+/// <see cref="ProbeStatisticsEvaluator"/> says which tables place keys differently.
 /// </para>
 /// </remarks>
 public readonly struct ProbeStatistics
