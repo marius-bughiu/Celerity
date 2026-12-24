@@ -1186,9 +1186,9 @@ public class CelerityDictionary<TKey, TValue, THasher>
     // than the in-table live count (so the probe loop always finds a vacant slot).
     //
     // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
-    // Optimized from its first call on: otherwise a program that starts by filling many small tables would spend
-    // most of that time in the unoptimized version of this loop.
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
+    // Not AggressiveOptimization, although a program that starts by filling many small tables would gain from it: the
+    // JIT would then never have a profile of this method, and without one it inlines only small or marked hashers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int version = _version;

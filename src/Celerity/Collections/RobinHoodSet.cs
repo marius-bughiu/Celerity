@@ -698,9 +698,7 @@ public class RobinHoodSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher :
     // of two strictly greater than the in-table live count (so every InsertAbsent terminates).
     //
     // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
-    // Optimized from its first call on: otherwise a program that starts by filling many small tables would spend
-    // most of that time in the unoptimized version of this loop.
-    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int version = _version;
