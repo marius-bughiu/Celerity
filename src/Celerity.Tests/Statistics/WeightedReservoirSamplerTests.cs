@@ -771,48 +771,52 @@ public class WeightedReservoirSamplerTests
         for (int failAt = 0; failAt < healthy.Draws; failAt++)
         {
             int failing = Array.FindLastIndex(starts, start => start.Draws <= failAt);
-            var state = new FlakyRandom.State(seed: 5) { FailAt = failAt };
-            var sampler = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
 
-            if (asSpan)
+            // The failing call starts at the first item, one item early, or at the very item it fails on.
+            foreach (int first in new[] { 0, Math.Max(0, failing - 1), failing })
             {
-                // The items before the one it throws on have been offered.
+                var state = new FlakyRandom.State(seed: 5) { FailAt = failAt };
+                var sampler = new WeightedReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+
+                void Offer(int from, int to, bool asSpan)
+                {
+                    if (asSpan)
+                    {
+                        sampler.Add(items.AsSpan(from, to - from), weights.AsSpan(from, to - from));
+                        return;
+                    }
+
+                    for (int item = from; item < to; item++)
+                    {
+                        Assert.Equal(retained[item], sampler.Add(item, weights[item]));
+                    }
+                }
+
+                Offer(0, first, asSpan: false);
+                int[] before = sampler.Sample.ToArray();
                 using IEnumerator<int> live = sampler.GetEnumerator();
-                Assert.Throws<FlakyRandom.NoEntropyException>(() => sampler.Add(items, weights));
+                Assert.Throws<FlakyRandom.NoEntropyException>(() => Offer(first, items.Length, asSpan));
+
+                // The items before the one it threw on have been offered. Without any, nothing has changed.
                 Assert.Equal(failing, sampler.TotalSeen);
                 Assert.Equal(totals[failing], sampler.TotalWeight);
-                if (failing > 0)
+                if (first < failing)
                 {
                     Assert.Throws<InvalidOperationException>(() => live.MoveNext());
                 }
+                else
+                {
+                    Assert.Equal(before, sampler.Sample.ToArray());
+                    Assert.Equal(before.Length > 0, live.MoveNext());
+                }
 
                 state.Position = starts[failing];
-                sampler.Add(items.AsSpan(failing), weights.AsSpan(failing));
+                Offer(failing, items.Length, asSpan);
+
+                Assert.Equal(items.Length, sampler.TotalSeen);
+                Assert.Equal(expected.TotalWeight, sampler.TotalWeight);
+                Assert.Equal(expected.Sample.ToArray(), sampler.Sample.ToArray());
             }
-            else
-            {
-                Assert.Equal(
-                    retained.Take(failing),
-                    items.Take(failing).Select(item => sampler.Add(item, weights[item])).ToArray());
-
-                int[] before = sampler.Sample.ToArray();
-                using IEnumerator<int> live = sampler.GetEnumerator();
-                Assert.Throws<FlakyRandom.NoEntropyException>(() => sampler.Add(failing, weights[failing]));
-
-                Assert.Equal(failing, sampler.TotalSeen);
-                Assert.Equal(totals[failing], sampler.TotalWeight);
-                Assert.Equal(before, sampler.Sample.ToArray());
-                Assert.Equal(before.Length > 0, live.MoveNext());
-
-                state.Position = starts[failing];
-                Assert.Equal(
-                    retained.Skip(failing),
-                    items.Skip(failing).Select(item => sampler.Add(item, weights[item])).ToArray());
-            }
-
-            Assert.Equal(items.Length, sampler.TotalSeen);
-            Assert.Equal(expected.TotalWeight, sampler.TotalWeight);
-            Assert.Equal(expected.Sample.ToArray(), sampler.Sample.ToArray());
         }
     }
 
@@ -868,7 +872,10 @@ public class WeightedReservoirSamplerTests
     {
         double[] weights = MixedWeights();
         int[] items = Enumerable.Range(0, weights.Length).ToArray();
-        for (int draw = 0; draw < 20; draw++)
+        var healthy = new FlakyRandom.State(seed: 5);
+        new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(healthy)).Add(items, weights);
+
+        for (int draw = 0; draw < healthy.Draws; draw++)
         {
             var state = new FlakyRandom.State(seed: 5);
             var sampler = new WeightedReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(state));

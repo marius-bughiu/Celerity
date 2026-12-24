@@ -374,8 +374,15 @@ public class WeightedReservoirSampler<T, TRng> : IReadOnlyList<T>
             // !(remaining > 0) also catches the NaN of per-item mode. A zero weight never enters.
             if (!(remaining > 0d) && weight != 0d)
             {
-                _seen = seen - items.Length + i;
-                _version++;
+                // Counts the items passed over. With none, nothing has changed so far, and a throw from the
+                // draw must leave the enumerators valid too.
+                long before = seen - items.Length + i;
+                if (_seen != before)
+                {
+                    _seen = before;
+                    _version++;
+                }
+
                 Add(items[i], weight);
 
                 remaining = _remaining;
