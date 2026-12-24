@@ -67,8 +67,7 @@ internal static class HyperLogLogCore
             // so what the registers actually measure is the number of distinct *hashes*,
             // which saturates as the cardinality approaches 2^32: n distinct elements
             // produce only 2^32 · (1 − e^(−n/2^32)) distinct hashes. Inverting that
-            // recovers n. Callers pass a JIT-time constant, so an estimator built on an
-            // IHashProvider64<T> hasher compiles this branch away entirely.
+            // recovers n.
             double saturatedFraction = estimate / TwoPow32;
 
             // At or past full saturation the inverse has no finite value — every hash has
@@ -125,10 +124,10 @@ internal static class HyperLogLogHash<T, THasher> where THasher : struct, IHashP
     //
     // A null reference is mapped to a fixed hash so the hasher (which may throw on null,
     // e.g. the string hashers) is never invoked with null; value-type defaults (0,
-    // Guid.Empty) are valid inputs and go through the hasher normally. Both the
-    // typeof(T).IsValueType guard and the IsNative64 test are JIT-time constants, so each
-    // instantiation compiles down to a single straight-line path (and no per-call boxing: the
-    // 64-bit arm reuses a single interface reference boxed once per instantiation).
+    // Guid.Empty) are valid inputs and go through the hasher normally. Over an element type
+    // like int or Guid the typeof(T).IsValueType guard and the IsNative64 test are JIT-time
+    // constants, so a single straight-line path is left; over string they are two null
+    // checks (see Hash64Source).
     //
     // The 32-bit arm hashes through default(THasher), which is what every sketch's own
     // `_hasher = default` field held; Hash64Source documents why that equivalence is pinned.

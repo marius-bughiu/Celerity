@@ -29,6 +29,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Shared with the core suite, which tests it. -->
+    <Compile Include="..\Celerity.Tests\AllocationProbe.cs" Link="AllocationProbe.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Celerity.Cardinality" />
     <Using Include="Celerity.Hashing" />

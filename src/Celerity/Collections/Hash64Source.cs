@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Celerity.Hashing;
 
@@ -22,13 +21,22 @@ namespace Celerity.Collections;
 /// floor disappears.
 /// </para>
 /// <para>
-/// <see cref="IsNative64"/> is a pure type test, so the JIT folds it to a constant for every
-/// concrete <typeparamref name="THasher"/> and compiles exactly one of the two arms into the
-/// caller. On the 64-bit arm the interface reference is boxed <strong>once</strong>, in the
-/// static initializer for the closed generic type, and reused for every subsequent call — so
-/// hashing itself allocates nothing, at the cost of a single upfront box. A 32-bit-only
-/// <typeparamref name="THasher"/> boxes nothing at all: the initializer is guarded by the same
-/// folded type test, so its boxing arm is never compiled into that instantiation.
+/// The sketches ask <see cref="IsNative64"/> for every element, so asking must not allocate. Over
+/// most value types, such as <see cref="int"/>, it is a type test that the JIT folds to a constant,
+/// and exactly one of the two arms is compiled into the caller. Reference types share one compiled
+/// body, though, and so do the instantiations of a generic struct over them, such as
+/// <c>(string, int)</c>. There the type test does not fold and can box the hasher each time it
+/// runs, so the answer is whether <c>Native</c> is set instead: the static initializer of the
+/// closed generic type boxes the hasher <strong>once</strong>, and every 64-bit hash goes through
+/// that one box.
+/// </para>
+/// <para>
+/// Two kinds of shared code are not noticed and can still box on every call: an element type that
+/// is generic over a reference type but holds no reference, such as an <c>Id&lt;Customer&gt;</c>
+/// around an <see cref="int"/>, and a 32-bit hasher that is generic over a reference type, used
+/// with an element type like <see cref="int"/>. Noticing them would slow down <see cref="int"/>
+/// itself: Mono does not fold <c>typeof(T).IsGenericType</c>, and reading <c>Native</c> for every
+/// <typeparamref name="T"/> costs a static access per element under Native AOT.
 /// </para>
 /// <para>
 /// <strong>Precondition:</strong> the shared instance is <c>default(THasher)</c>, so a caller
@@ -47,43 +55,32 @@ namespace Celerity.Collections;
 /// <typeparam name="THasher">The sketch's hasher type.</typeparam>
 internal static class Hash64Source<T, THasher> where THasher : struct, IHashProvider<T>
 {
-    private static readonly IHashProvider64<T>? Native = CreateNative();
-
-    // Guarded by the same folded type test the callers use, so a 32-bit-only THasher compiles
-    // to a plain `null` here and never boxes: writing this as an unconditional
-    // `(object)default(THasher) as IHashProvider64<T>` would leave the boxing to the JIT's
-    // box-then-isinst pattern match to elide, which is an optimization to rely on rather than
-    // a guarantee. The cast on the taken arm cannot fail — IsNative64 is exactly the test for
-    // it — and on the other arm it is not compiled at all.
-    //
-    // The `: null` arm is unobservable and so carries no test. `Native` is read only by Hash64,
-    // and every caller guards that on IsNative64 being true, so this class is never initialized
-    // for a 32-bit-only THasher — the false arm is only ever evaluated if the runtime chooses to
-    // run the beforefieldinit initializer eagerly, which is its option and not a contract. The
-    // arm stays because the field must be null for such a THasher on any path that does reach it.
-    [ExcludeFromCodeCoverage(Justification = "The false arm is unobservable: Native is read only " +
-        "by Hash64, which callers invoke only when IsNative64 is true, so a 32-bit-only THasher " +
-        "never triggers this initializer.")]
-    private static IHashProvider64<T>? CreateNative() =>
-        IsNative64 ? (IHashProvider64<T>)(object)default(THasher) : null;
+    // The boxed default(THasher), or null when it has no 64-bit result.
+    private static readonly IHashProvider64<T>? Native = default(THasher) as IHashProvider64<T>;
 
     /// <summary>
     /// <c>true</c> when <typeparamref name="THasher"/> also implements
-    /// <see cref="IHashProvider64{T}"/>. A JIT-time constant.
+    /// <see cref="IHashProvider64{T}"/>. A JIT-time constant over element types like
+    /// <see cref="int"/>, a field read over <see cref="string"/>.
     /// </summary>
     internal static bool IsNative64
     {
-        // `default(THasher) is IFoo` is the canonical JIT-folded generic-specialization test: for a
-        // concrete THasher the type check is decidable at compile time, so the JIT (and ILC under
-        // Native AOT) folds it to a constant and removes the box. Written this way rather than with
-        // Type.IsAssignableFrom so no reflection API is involved on a trimmed or AOT-published path.
+        // The condition picks out reference types and generic structs that hold a reference. CoreCLR and
+        // Native AOT fold all of it, so one arm is compiled. Mono calls IsGenericType, which is why it
+        // comes last: only a struct that holds a reference gets that far.
+        //
+        // The type test is written with `is` rather than Type.IsAssignableFrom so that no interface is
+        // looked up through reflection on a trimmed or AOT-published path.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => default(THasher) is IHashProvider64<T>;
+        get => !typeof(T).IsValueType
+            || (RuntimeHelpers.IsReferenceOrContainsReferences<T>() && typeof(T).IsGenericType)
+            ? Native is not null
+            : default(THasher) is IHashProvider64<T>;
     }
 
     /// <summary>
     /// Returns the hasher's native 64-bit code. Only valid when <see cref="IsNative64"/> is
-    /// <c>true</c>; callers guard on it, and the guard is folded away.
+    /// <c>true</c>; callers guard on it.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static ulong Hash64(T item)
