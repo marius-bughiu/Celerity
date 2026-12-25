@@ -233,12 +233,16 @@ public class TtlCache<TKey, TValue, THasher>
         int slot = _index.Find(key);
         if (slot >= 0)
         {
-            // Read the whole entry before the clock, which may be the caller's and may change the cache.
+            // Read the whole entry before the clock, which may be the caller's and may change the cache. Not
+            // into `value` yet: the clock can reach the caller's variable too.
             ref Entry entry = ref _entries[slot];
             long expiry = entry.Expiry;
-            value = entry.Value;
+            TValue? found = entry.Value;
             if (Now() < expiry)
+            {
+                value = found;
                 return true;
+            }
         }
         value = default;
         return false;

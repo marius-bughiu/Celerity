@@ -47,7 +47,18 @@ internal static class ReentrantCallbackHarness
     /// Whether an <c>Equals</c> always belongs to a search, so a change made there must throw. A struct key's also tests
     /// a key for the default one, before anything is read.
     /// </param>
-    internal static int Run(Func<Subject> create, bool equalsOnlyComparesKeys)
+    /// <param name="hashesBeforeReading">
+    /// Whether every operation hashes before it reads the collection, so a change made by the hasher must not throw.
+    /// </param>
+    internal static int Run(Func<Subject> create, bool equalsOnlyComparesKeys, bool hashesBeforeReading = false)
+    {
+        // The call limit cannot stop a loop that makes no calls.
+        Task<int> run = Task.Run(() => RunAll(create, equalsOnlyComparesKeys, hashesBeforeReading));
+        Check(((IAsyncResult)run).AsyncWaitHandle.WaitOne(TimeSpan.FromMinutes(2)), "The calls do not end.");
+        return run.GetAwaiter().GetResult();
+    }
+
+    private static int RunAll(Func<Subject> create, bool equalsOnlyComparesKeys, bool hashesBeforeReading)
     {
         int threw = 0;
         Subject names = create();
@@ -79,6 +90,8 @@ internal static class ReentrantCallbackHarness
                             Check(!stopped, $"{where}: threw, although nothing had changed.");
                         else if (onEquals && equalsOnlyComparesKeys)
                             Check(stopped, $"{where}: did not throw.");
+                        else if (!onEquals && hashesBeforeReading)
+                            Check(!stopped, $"{where}: threw, although nothing had been read yet.");
 
                         twin.Callbacks[c].Run();
                         if (!stopped)

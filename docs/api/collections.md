@@ -705,7 +705,7 @@ Re-pointing a key at a new value, through the indexer or a `ForceSet` that remov
 <a id="bidictionary-callbacks"></a>
 ### Callbacks must not change the dictionary
 
-Neither hasher, nor the `Equals` of a key or a value, may change the dictionary that is calling it. If one does so once the call has begun to search, the call throws `InvalidOperationException`, lookups included, and the dictionary keeps what the callback did. A change made earlier, while the key or value passed in is first hashed, is usually harmless: the call then runs on the changed dictionary. `Add` and `TryAdd` hash the value only after they have searched for the key, so a change made then does make them throw. The rule is that of the [other hash tables](#callbacks-must-not-change-the-table), except that re-pointing a key counts as a change here, because values are looked up too.
+Neither hasher, nor the `Equals` of a key or a value, may change the dictionary that is calling it. If one does so once the call has begun to search, the call throws `InvalidOperationException`, lookups included, and the dictionary keeps what the callback did. A change made earlier, while the key or value passed in is first hashed, is usually harmless: the call then runs on the changed dictionary. `Add`, `TryAdd` and the removal of a pair (`ICollection<KeyValuePair<TKey, TValue>>.Remove`) hash the value only after they have searched for the key, so a change made then does make them throw. The rule is that of the [other hash tables](#callbacks-must-not-change-the-table), except that re-pointing a key counts as a change here, because values are looked up too.
 
 ### Default-key and default-value handling
 
@@ -6297,7 +6297,8 @@ index the bounded caches use, threaded through the monitors themselves, and the 
 `THasher` is used. `Add` hashes its element once, before it changes anything, so a hasher that
 throws leaves the sketch as it was; the heap moves monitor numbers, not elements, and never
 hashes again. An element's `Equals` that clears the sketch it is called from, or adds an element
-that is not monitored yet, makes the call throw `InvalidOperationException`. Both a repeat observation and an eviction cost `O(log Capacity)`; `GetTopK` sorts
+that is not monitored yet, while elements are being compared makes the call throw
+`InvalidOperationException`. Both a repeat observation and an eviction cost `O(log Capacity)`; `GetTopK` sorts
 the monitors, an `O(k log k)` query-time cost off the add hot path.
 
 ### Constructors
@@ -7211,8 +7212,8 @@ records where it sits, so an overwrite moves its entry in place and nothing is l
 
 Time comes from a `TimeProvider`, `TimeProvider.System` by default. The cache reads the system clock
 through `Stopwatch.GetTimestamp()` directly, skipping the virtual call. Pass your own provider to
-drive expiry from a test clock. A read looks its entry up before it reads the clock, so if the clock
-changes the cache, the read still answers from before the change. An entry is live while the clock reads strictly before its expiry
+drive expiry from a test clock. A lookup reads its entry before the clock, so if the clock changes
+the cache, the lookup still answers from before the change. An enumeration throws instead. An entry is live while the clock reads strictly before its expiry
 time. A time-to-live is rounded up to a whole clock tick, so a positive one always lasts at least
 one. `Timeout.InfiniteTimeSpan` means the entry never expires, and so does a time-to-live too long for
 the clock to represent.

@@ -30,16 +30,16 @@ public class CacheReentrantCallbackTests
     [MemberData(nameof(Caches))]
     public void CallbackThatChangesTheCache_ClassKeys(string cache, int capacity)
     {
-        Assert.True(Run(() => Create<ClassKey, OneChainHasher<ClassKey>>(cache, capacity), true) > 0);
-        Assert.True(Run(() => Create<ClassKey, SpreadHasher<ClassKey>>(cache, capacity), true) > 0);
+        Assert.True(Run(() => Create<ClassKey, OneChainHasher<ClassKey>>(cache, capacity), true, hashesBeforeReading: true) > 0);
+        Assert.True(Run(() => Create<ClassKey, SpreadHasher<ClassKey>>(cache, capacity), true, hashesBeforeReading: true) > 0);
     }
 
     [Theory]
     [MemberData(nameof(Caches))]
     public void CallbackThatChangesTheCache_StructKeys(string cache, int capacity)
     {
-        Assert.True(Run(() => Create<StructKey, OneChainHasher<StructKey>>(cache, capacity), false) > 0);
-        Assert.True(Run(() => Create<StructKey, SpreadHasher<StructKey>>(cache, capacity), false) > 0);
+        Assert.True(Run(() => Create<StructKey, OneChainHasher<StructKey>>(cache, capacity), false, hashesBeforeReading: true) > 0);
+        Assert.True(Run(() => Create<StructKey, SpreadHasher<StructKey>>(cache, capacity), false, hashesBeforeReading: true) > 0);
     }
 
     // The clock runs after the search. The answer must still be about the key that was asked for.
@@ -78,6 +78,22 @@ public class CacheReentrantCallbackTests
         clock.Advance = TimeSpan.FromSeconds(6);
         Assert.False(cache.TryGet(1, out value));
         Assert.Equal(0, value);
+    }
+
+    // The clock may write to the very variable the caller passed as `out`.
+    [Fact]
+    public void TtlCache_ClockThatUsesTheCallersOutVariable_DoesNotReplaceTheAnswer()
+    {
+        var clock = new ChangingClock();
+        var cache = new TtlCache<int, int, Int32Murmur3Hasher>(4, TimeSpan.FromSeconds(10), clock);
+        cache.Add(1, 10);
+        cache.Add(99, 990);
+
+        int shared = 0;
+        clock.OnRead = () => cache.TryGet(99, out shared);
+
+        Assert.True(cache.TryGet(1, out shared));
+        Assert.Equal(10, shared);
     }
 
     private sealed class ChangingClock : TimeProvider

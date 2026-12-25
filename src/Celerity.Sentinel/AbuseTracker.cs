@@ -349,8 +349,9 @@ public class AbuseTracker<TKey, THasher>
     /// honest afterwards; <see cref="Snapshot"/> restores the upper bound from the exactly merged rate sketch.
     /// <para>
     /// A merge does not call the hasher, but it does compare keys. If a key's own equality throws, the exception
-    /// propagates unchanged and this tracker may hold only part of <paramref name="other"/>; clear it before using it
-    /// again.
+    /// propagates unchanged, and if it changes this tracker, the merge throws an
+    /// <see cref="InvalidOperationException"/>. Either way this tracker may hold only part of
+    /// <paramref name="other"/>; clear it before using it again.
     /// </para>
     /// </remarks>
     public void Merge(AbuseTracker<TKey, THasher> other)
