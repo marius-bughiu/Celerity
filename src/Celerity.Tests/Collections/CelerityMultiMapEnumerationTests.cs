@@ -683,6 +683,186 @@ public class CelerityMultiMapEnumerationTests
         Assert.Equal(0, map.ValueCount);
     }
 
+    public static TheoryData<string, int, bool> SourcesThatChangeTheMap
+    {
+        get
+        {
+            var cases = new TheoryData<string, int, bool>();
+            foreach (string change in new[] { "RemoveAll", "Remove", "Clear", "RemoveAndAddAgain", "Rename", "AddOthers", "TrimExcess" })
+            {
+                foreach (int key in new[] { 0, 1 }) // 0 is the default key, which is stored apart
+                {
+                    cases.Add(change, key, false);
+                    cases.Add(change, key, true);
+                }
+            }
+
+            return cases;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(SourcesThatChangeTheMap))]
+    public void AddRange_WhenTheSourceChangesTheMap_ShouldMatchOneAddPerValue(string change, int key, bool inCurrent)
+    {
+        // AddRange looked the key's group up once. A source that removed the key while being read left it
+        // appending to a group outside the map: the values were lost, and ValueCount still counted them.
+        // The change is made before each of the four values in turn.
+        for (int at = 0; at < 4; at++)
+        {
+            CelerityMultiMap<int, int, Int32WangNaiveHasher> NewMap()
+            {
+                var map = new CelerityMultiMap<int, int, Int32WangNaiveHasher>(64);
+                map.Add(key, 10);
+                map.Add(7, 70);
+                return map;
+            }
+
+            void Change(CelerityMultiMap<int, int, Int32WangNaiveHasher> map)
+            {
+                switch (change)
+                {
+                    case "RemoveAll": map.RemoveAll(key); break;
+                    case "Remove": while (map.TryGetValues(key, out var group)) map.Remove(key, group.First()); break;
+                    case "Clear": map.Clear(); break;
+                    case "RemoveAndAddAgain": map.RemoveAll(key); map.Add(key, 99); break;
+                    case "Rename": // Count and ValueCount stay the same
+                        foreach (int value in map[key].ToArray()) map.Add(200, value);
+                        map.RemoveAll(key);
+                        break;
+                    case "AddOthers": for (int other = 100; other < 300; other++) map.Add(other, other); break;
+                    default: map.TrimExcess(); break;
+                }
+            }
+
+            var expected = NewMap();
+            foreach (int value in new ChangingSource(4, at, inCurrent, () => Change(expected)))
+                expected.Add(key, value);
+
+            var actual = NewMap();
+            actual.AddRange(key, new ChangingSource(4, at, inCurrent, () => Change(actual)));
+
+            Assert.Equal(expected[key].ToArray(), actual[key].ToArray());
+            Assert.Equal(expected.Count, actual.Count);
+            Assert.Equal(expected.ValueCount, actual.ValueCount);
+            Assert.Equal(actual.ValueCount, actual.Sum(group => group.Count()));
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AddRange_WhenTheSourceRemovesTheKeyBeforeEveryValue_ShouldKeepOnlyTheLastValue(int key)
+    {
+        var map = new CelerityMultiMap<int, int, Int32WangNaiveHasher>();
+        map.AddRange(key, Values());
+
+        Assert.Equal([3], map[key].ToArray());
+        Assert.Equal(1, map.Count);
+        Assert.Equal(1, map.ValueCount);
+
+        IEnumerable<int> Values()
+        {
+            for (int value = 0; value < 4; value++)
+            {
+                map.RemoveAll(key);
+                yield return value;
+            }
+        }
+    }
+
+    [Fact]
+    public void AddRange_WhenTheSourceReachesTheKeysOwnGroupAfterOtherValues_ShouldThrow()
+    {
+        var map = new CelerityMultiMap<int, int, Int32WangNaiveHasher>();
+        map.Add(1, 10);
+
+        // The group is read from after the first append, so a later one has to stop it. Take ends the test if none does.
+        Assert.Throws<InvalidOperationException>(() => map.AddRange(1, new[] { 5 }.Concat(map[1]).Take(100)));
+
+        Assert.Equal([10, 5, 10], map[1].ToArray());
+        Assert.Equal(3, map.ValueCount);
+    }
+
+    [Fact]
+    public void AddRange_WhenLookingTheKeyUpAgainThrows_ShouldKeepTheCountsInStep()
+    {
+        var key = new FlakyKey();
+        var other = new FlakyKey();
+        var map = new CelerityMultiMap<FlakyKey, int, DefaultHasher<FlakyKey>>();
+        map.Add(key, 10);
+        map.Add(other, 20);
+
+        var source = new ChangingSource(2, at: 1, inCurrent: false, () =>
+        {
+            map.RemoveAll(other);
+            key.Throws = true;
+        });
+        Assert.Throws<NotSupportedException>(() => map.AddRange(key, source));
+
+        key.Throws = false;
+        Assert.Equal([10, 0], map[key].ToArray());
+        Assert.Equal(1, map.Count);
+        Assert.Equal(2, map.ValueCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddRange_ShouldDisposeTheSourceOnce(bool throws)
+    {
+        var map = new CelerityMultiMap<int, int, Int32WangNaiveHasher>();
+        var source = new ChangingSource(3, at: 1, inCurrent: false, () =>
+        {
+            if (throws)
+                throw new NotSupportedException();
+        });
+
+        Assert.Equal(throws, Record.Exception(() => map.AddRange(1, source)) is NotSupportedException);
+        Assert.Equal(throws ? 1 : 3, map.ValueCount);
+        Assert.Equal(1, source.Disposed);
+    }
+
+    private sealed class FlakyKey
+    {
+        public bool Throws;
+
+        public override int GetHashCode() => Throws ? throw new NotSupportedException() : base.GetHashCode();
+    }
+
+    // Yields 0, 1, 2 …, and runs a callback once, from MoveNext or from Current, before one of them.
+    private sealed class ChangingSource(int count, int at, bool inCurrent, Action change) : IEnumerable<int>, IEnumerator<int>
+    {
+        private int _index = -1;
+
+        public int Disposed { get; private set; }
+
+        public int Current
+        {
+            get
+            {
+                if (inCurrent && _index == at)
+                    change();
+                return _index;
+            }
+        }
+
+        object IEnumerator.Current => Current;
+
+        public bool MoveNext()
+        {
+            _index++;
+            if (!inCurrent && _index == at)
+                change();
+            return _index < count;
+        }
+
+        public void Reset() { }
+        public void Dispose() => Disposed++;
+        public IEnumerator<int> GetEnumerator() => this;
+        IEnumerator IEnumerable.GetEnumerator() => this;
+    }
+
     // One element whose Current getter throws, after MoveNext has returned true.
     private sealed class ThrowingCurrentSource : IEnumerable<int>, IEnumerator<int>
     {
