@@ -184,6 +184,28 @@ public class CelerityDictionaryTests
         Assert.Equal(500, map[5]);
     }
 
+    // On .NET 8 and 9 the tables compare a Guid with Guid.Empty themselves, to tell the default key and the vacant slots
+    // from the other keys. One set bit, wherever it is, has to be enough to make a key an ordinary one.
+    [Fact]
+    public void Indexer_ShouldTellGuidEmptyFromAGuidWithOneBitSet()
+    {
+        var keys = new Guid[128];
+        var map = new CelerityDictionary<Guid, int, GuidIdentityHasher>();
+        for (int bit = 0; bit < keys.Length; bit++)
+        {
+            var bytes = new byte[16];
+            bytes[bit / 8] = (byte)(1 << (bit % 8));
+            keys[bit] = new Guid(bytes);
+            map[keys[bit]] = bit;
+            Assert.False(map.ContainsKey(Guid.Empty));
+        }
+
+        map[Guid.Empty] = -1;
+        Assert.Equal(129, map.Count);
+        Assert.All(keys, (key, bit) => Assert.Equal(bit, map[key]));
+        Assert.Equal(-1, map[Guid.Empty]);
+    }
+
     // Regression: #3 generalized — default(Guid) / Guid.Empty should round-trip.
     [Fact]
     public void Indexer_ShouldHandleGuidEmptyKey()

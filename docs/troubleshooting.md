@@ -94,6 +94,12 @@ foreach (var kvp in dict)
 foreach (var k in toRemove) dict.Remove(k);
 ```
 
+### `InvalidOperationException: The collection was modified by its own hasher, or by the Equals of a key or value`
+
+**Cause:** The hasher, or the `Equals` of a key or value, added, removed, cleared or resized the very table that was calling it.
+
+**Fix:** Keep `Equals` and the hasher free of side effects on the table. If a comparison has to update it, do that after the call returns. See [Callbacks must not change the table](api/collections.md#callbacks-must-not-change-the-table) for what each call does.
+
 ### `ArgumentOutOfRangeException` from a constructor
 
 **Cause:** `capacity < 0`, or a `loadFactor` outside the open interval `(0, 1)` — `NaN` included. The valid load-factor range is strictly `0 < loadFactor < 1`.

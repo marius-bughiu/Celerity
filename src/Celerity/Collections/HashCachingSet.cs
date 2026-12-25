@@ -225,15 +225,13 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
         // duplicate-at-threshold guarantee the rest of the family makes (#92). The
         // fingerprint carries the hash, so the probe and the insert share a single
         // Hash() call.
-        int fingerprint = Fingerprint(item);
-        int index = ProbeForInsert(fingerprint, item, out bool wasEmpty);
+        int index = ProbeForInsert(item, out int fingerprint, out bool wasEmpty);
         if (!wasEmpty)
             return false;
 
         if (_count >= _threshold)
         {
-            Resize();
-            index = ProbeForInsert(fingerprint, item, out _);
+            index = ResizeAndFindSlot(fingerprint);
         }
 
         WriteSlot(index, fingerprint, item);
@@ -621,62 +619,104 @@ public class HashCachingSet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher
     // the cached fingerprint matches, so cache-cold misses and expensive-equality
     // elements short-circuit on a single integer compare. The bound is structural:
     // `mask = length - 1` and `index = ... & mask` keep `index ∈ [0, length)`.
+    //
+    // Both probes hash the element themselves, before they read the arrays, and write their version checks out: see
+    // CallbackGuard. Only the compare can run a callback, so a vacant slot needs no check.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(int fingerprint, T item, out bool wasEmpty)
+    private int ProbeForInsert(T item, out int fingerprint, out bool wasEmpty)
     {
+        var comparer = EqualityComparer<T>.Default;
+        fingerprint = Fingerprint(item);
         int[] fingerprints = _fingerprints;
         T?[] items = _items;
+        int version = _version;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
         int mask = fingerprints.Length - 1;
-        var comparer = EqualityComparer<T>.Default;
         int index = fingerprint & mask;
 
         while (true)
         {
             int slotFp = Unsafe.Add(ref fpRef, (nint)(uint)index);
             if (slotFp == 0) { wasEmpty = true; return index; }
-            if (slotFp == fingerprint &&
-                comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)index), item))
+            if (slotFp == fingerprint)
             {
-                wasEmpty = false;
-                return index;
+                if (comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)index), item))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    wasEmpty = false;
+                    return index;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
             }
+
             index = (index + 1) & mask;
         }
+    }
+
+    // Doubles the table and returns the slot for an element that is not in it: the first vacant one on the probe path
+    // of the element's fingerprint. No element is compared, since none can match, so nothing that can throw runs once
+    // the entries have moved. Only an add that grows the table gets here, so this stays a call: inlined, it would
+    // take from the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int fingerprint)
+    {
+        Resize(FastUtils.DoubleCapacity(_items.Length));
+        int[] fingerprints = _fingerprints;
+        ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
+        int mask = fingerprints.Length - 1;
+        int index = fingerprint & mask;
+        while (Unsafe.Add(ref fpRef, (nint)(uint)index) != 0)
+            index = (index + 1) & mask;
+        return index;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForItem(T item)
     {
+        var comparer = EqualityComparer<T>.Default;
+        int fingerprint = Fingerprint(item);
         int[] fingerprints = _fingerprints;
         T?[] items = _items;
+        int version = _version;
         ref int fpRef = ref MemoryMarshal.GetArrayDataReference(fingerprints);
         ref T? itemsRef = ref MemoryMarshal.GetArrayDataReference(items);
         int mask = fingerprints.Length - 1;
-        var comparer = EqualityComparer<T>.Default;
-        int fingerprint = Fingerprint(item);
         int index = fingerprint & mask;
 
         while (true)
         {
             int slotFp = Unsafe.Add(ref fpRef, (nint)(uint)index);
             if (slotFp == 0) return -1;
-            if (slotFp == fingerprint &&
-                comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)index), item))
+            if (slotFp == fingerprint)
             {
-                return index;
+                if (comparer.Equals(Unsafe.Add(ref itemsRef, (nint)(uint)index), item))
+                {
+                    if (version == _version)
+                        return index;
+                    break;
+                }
+
+                if (version != _version)
+                    break;
             }
+
             index = (index + 1) & mask;
         }
-    }
 
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_items.Length));
+        throw CallbackGuard.Modified();
+    }
 
     // Rehashes every live element into freshly allocated tables of the given power-of-two size.
     // Shared by the doubling growth path and the EnsureCapacity / TrimExcess re-sizers, which pass
     // an explicit target. The caller guarantees newSize is a power of two strictly greater than the
     // in-table live count (so the probe loop always finds a vacant slot).
+    //
+    // Never inlined, like Resize in the other tables, because few calls get here.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
         int mask = newSize - 1;

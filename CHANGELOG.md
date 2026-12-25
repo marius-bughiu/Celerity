@@ -4,6 +4,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- Hash tables no longer read or write outside their arrays when a key's `Equals`, or the hasher, changes the table that is calling it, for example by trimming it. Lookups could return unrelated memory, adds and removals could corrupt the heap and crash the process, and a trim could hang. Such a call now throws, normally `InvalidOperationException`, lookups included. The pooled types also no longer use or return a buffer that they have already given back to `ArrayPool`. Affects `CelerityDictionary`, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, and the `Int` and `Long` tables. Lookups on number and `Guid` keys are as fast as before, on string keys a few percent slower. Closes #743.
+
 ## [3.6.0] - 2026-11-13
 
 ### Added
