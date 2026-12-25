@@ -215,7 +215,7 @@ The **zero-work floor** of the `int` family: a pass-through that returns the key
 
 **Algorithm:** `key` (identity)
 
-**Decision rule:** uniform / trusted keys (dense sequential IDs, contiguous indices) → *skip* mixing with this hasher; clustered or adversarial keys → *mix* with `Int32WangHasher` (full Thomas-Wang finalizer) or `Int32Murmur3Hasher`. Celerity's open-addressed, power-of-two-masked tables are **more** sensitive to a weak integer hash than the prime-bucketed BCL `Dictionary<,>` — because the table masks off the low bits, keys whose low bits collide (e.g. all multiples of the capacity) cluster into long probe chains. Identity is the right call only when the *low bits* of the keys are themselves well distributed (which they are for `0, 1, 2, …`).
+**Decision rule:** uniform / trusted keys (dense sequential IDs, contiguous indices) → *skip* mixing with this hasher; clustered or adversarial keys → *mix* with `Int32WangHasher` (full Thomas-Wang finalizer) or `Int32Murmur3Hasher`. Celerity's open-addressed, power-of-two-masked tables are **more** sensitive to a weak integer hash than the prime-bucketed BCL `Dictionary<,>` — because the table masks off the low bits, keys whose low bits collide (e.g. all multiples of the capacity) cluster into long probe chains. Identity is the right call only when the *low bits* of the keys are themselves well distributed (which they are for `0, 1, 2, …`). It is never the right call for `SwissDictionary` or `SwissSet`, which [need a hasher that mixes](#end-to-end-probe-analysis).
 
 **Not a HashDoS defence:** a fixed identity (or any fixed-seed) hasher lets an attacker who can choose keys force collisions. For untrusted integer keys, prefer a strong mixer.
 
@@ -229,7 +229,7 @@ The **zero-work floor** of the `long` family and the 64-bit counterpart to `Int3
 
 **Algorithm:** `(int)key` — keeps only the low 32 bits.
 
-Because it keeps only the low half, two keys that differ **only** in their upper 32 bits collide — unlike `Int64WangNaiveHasher`, which folds the high half back in. That makes it the right call only when the discriminating entropy lives in the low 32 bits (dense sequential `long` IDs), and the wrong call when the upper bits carry the distinguishing information (type / shard tags, a timestamp in the high word). For those, escalate to `Int64WangNaiveHasher` (cheap XOR-fold that keeps high-half entropy), `Int64WangHasher` (full Thomas-Wang finalizer), or `Int64Murmur3Hasher`. The same open-addressed-table sensitivity and the same "not a HashDoS defence" caveat as `Int32IdentityHasher` apply.
+Because it keeps only the low half, two keys that differ **only** in their upper 32 bits collide — unlike `Int64WangNaiveHasher`, which folds the high half back in. That makes it the right call only when the discriminating entropy lives in the low 32 bits (dense sequential `long` IDs), and the wrong call when the upper bits carry the distinguishing information (type / shard tags, a timestamp in the high word). For those, escalate to `Int64WangNaiveHasher` (cheap XOR-fold that keeps high-half entropy), `Int64WangHasher` (full Thomas-Wang finalizer), or `Int64Murmur3Hasher`. The same open-addressed-table sensitivity, the same exception for the Swiss tables and the same "not a HashDoS defence" caveat as `Int32IdentityHasher` apply.
 
 ### Int32WangNaiveHasher
 
@@ -654,7 +654,7 @@ The **zero-work floor** of the `uint` family and the unsigned counterpart to `In
 
 **Why the cast at the call site is not a substitute.** The collections and sketches take the hasher as a *type parameter* and invoke it internally (`where THasher : struct, IHashProvider<TKey>`), so a `uint`-keyed collection needs an `IHashProvider<uint>` — `Int32IdentityHasher` does not satisfy that constraint, and there is no call site to insert a cast into.
 
-**Decision rule:** uniform / trusted keys (dense sequential IDs, contiguous indices) → *skip* mixing with this hasher; clustered or adversarial keys → *mix* with `UInt32WangHasher` (full Thomas-Wang finalizer) or `UInt32Murmur3Hasher`. The same open-addressed-table sensitivity and the same "not a HashDoS defence" caveat as `Int32IdentityHasher` apply.
+**Decision rule:** uniform / trusted keys (dense sequential IDs, contiguous indices) → *skip* mixing with this hasher; clustered or adversarial keys → *mix* with `UInt32WangHasher` (full Thomas-Wang finalizer) or `UInt32Murmur3Hasher`. The same open-addressed-table sensitivity, the same exception for the Swiss tables and the same "not a HashDoS defence" caveat as `Int32IdentityHasher` apply.
 
 ### UInt32WangNaiveHasher
 
@@ -706,7 +706,7 @@ The **zero-work floor** of the `ulong` family and the unsigned counterpart to `I
 
 **Algorithm:** `(int)key` — keeps only the low 32 bits.
 
-Because it keeps only the low half, two keys that differ **only** in their upper 32 bits collide — unlike `UInt64WangNaiveHasher`, which folds the high half back in. That makes it the right call only when the discriminating entropy lives in the low 32 bits (dense sequential `ulong` IDs), and the wrong call when the upper bits carry the distinguishing information (type / shard tags, a timestamp in the high word). For those, escalate to `UInt64WangNaiveHasher` (cheap XOR-fold that keeps high-half entropy), `UInt64WangHasher` (full Thomas-Wang finalizer), or `UInt64Murmur3Hasher`. As with `UInt32IdentityHasher`, a cast at the call site is not a substitute — the collections invoke the hasher through the `IHashProvider<ulong>` constraint themselves.
+Because it keeps only the low half, two keys that differ **only** in their upper 32 bits collide — unlike `UInt64WangNaiveHasher`, which folds the high half back in. That makes it the right call only when the discriminating entropy lives in the low 32 bits (dense sequential `ulong` IDs), and the wrong call when the upper bits carry the distinguishing information (type / shard tags, a timestamp in the high word). For those, escalate to `UInt64WangNaiveHasher` (cheap XOR-fold that keeps high-half entropy), `UInt64WangHasher` (full Thomas-Wang finalizer), or `UInt64Murmur3Hasher`. As with `UInt32IdentityHasher`, a cast at the call site is not a substitute — the collections invoke the hasher through the `IHashProvider<ulong>` constraint themselves — and the Swiss tables [need a hasher that mixes](#end-to-end-probe-analysis).
 
 **Note:** it deliberately does **not** implement [`IHashProvider64<ulong>`](#ihashprovider64t). A truncating pass-through has no 64-bit code to publish, so a sketch parameterized on it correctly keeps the 32-bit path — which for `HyperLogLog` means the classical large-range correction stays engaged rather than being skipped on a false claim of 64-bit entropy.
 
@@ -810,6 +810,8 @@ The decision reduces to a **speed-vs-quality curve**, the same tradeoff F14 / ah
 - **Clustered keys** (low-entropy, structured, or shared-prefix): a weak hash leaves the clustering in place, so probe chains lengthen and lookups pay it on every read. Escalate to a strong-avalanche mixer (Wang finalizer → Murmur3 / xxHash). This is the case where a hasher that "loses" the speed microbench *wins* end-to-end — see [end-to-end probe analysis](#end-to-end-probe-analysis).
 - **Untrusted / adversarial input**: see the HashDoS caveat below.
 
+`SwissDictionary` and `SwissSet` are outside this curve: they [need a hasher that mixes](#end-to-end-probe-analysis) even for sequential IDs.
+
 > **Fixed-seed hashers are not a HashDoS defence.** A hardcoded-seed Murmur3 / FNV / xxHash is *not* more flood-resistant than `string.GetHashCode()` — usually **less**, because an attacker who knows the (fixed, public) algorithm and seed can precompute colliding keys offline, whereas the BCL's Marvin32 re-seeds per process so the collision set is not knowable ahead of time. What actually stops hash-flooding is a **keyed** PRF with a *secret, per-process-random* key. The keyed hashers here (`StringSipHash13Hasher`, `StringSipHash24Hasher`, `StringHalfSipHash24Hasher`, `StringHighwayHash64Hasher`) give you a strong PRF, but only resist flooding if you seed them with a secret the attacker can't observe; with their default fixed seed they are deterministic-but-not-secret, i.e. good for reproducibility, not for DoS resistance. When in doubt for untrusted string keys, the BCL `string.GetHashCode()` (`DefaultHasher<string>`) is the safe default.
 
 | Key type | Default | Alternative |
@@ -893,6 +895,8 @@ if (naive.DistributionScore <= wang.DistributionScore * 1.1)
 }
 ```
 
+The score is no guide for `SwissDictionary` and `SwissSet`, which place keys differently: they [need a hasher that mixes](#end-to-end-probe-analysis), however well a weaker one scores.
+
 ---
 
 ## End-to-end probe analysis
@@ -901,9 +905,9 @@ if (naive.DistributionScore <= wang.DistributionScore * 1.1)
 
 `ProbeStatisticsEvaluator` answers the question users actually feel — *how many slots does a lookup read on average and in the worst case?* — by replaying the **exact** open-addressed, power-of-two, linear-probing placement those tables use (`index = hash & (TableSize - 1)`, then `(index + 1) & mask` on a collision).
 
-`CelerityDictionary`, `CeleritySet`, their `Pooled` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, and the `Int` and `Long` dictionaries and sets place keys this way. The other tables differ:
+`CelerityDictionary`, `CeleritySet`, their `Pooled` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, `StringInternTable`, and the `Int` and `Long` dictionaries and sets place keys this way. The other tables differ:
 
-- `RobinHoodDictionary` and `RobinHoodSet` read as many slots on average, but fewer in the worst case, because an insert evens out the probe lengths.
+- `RobinHoodDictionary` and `RobinHoodSet` read as many slots on average and usually fewer in the worst case, never more, because an insert evens out the probe lengths.
 - `FrozenCelerityDictionary` and `FrozenCeleritySet` mix the hash code again before they mask it, so close hash codes do not end up in neighbouring slots.
 - `SwissDictionary` and `SwissSet` probe groups of 16 slots, and each block of 128 consecutive hash codes starts at the same group. A hasher can score well here and still cluster there, as `Int32IdentityHasher` and `Int32WangNaiveHasher` do on sequential ids. Give these two tables a hasher that mixes, such as `Int32Murmur3Hasher`.
 - The chained tables do not probe.

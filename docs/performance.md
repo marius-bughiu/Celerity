@@ -134,7 +134,7 @@ Console.WriteLine(report.MaxBucketLoad);       // worst-case probe length driver
 Console.WriteLine(report.DistributionScore);   // 1.0 == ideal uniform
 ```
 
-Compare two candidate hashers on the same key sample and pick the one with the better distribution score *and* acceptable throughput — a fast hasher that clusters is not a win. See [hash quality evaluation](api/hashing.md#hash-quality-evaluation).
+Compare two candidate hashers on the same key sample and pick the one with the better distribution score *and* acceptable throughput — a fast hasher that clusters is not a win. For `SwissDictionary` and `SwissSet` the score is no guide: they [need a hasher that mixes](api/hashing.md#end-to-end-probe-analysis). See [hash quality evaluation](api/hashing.md#hash-quality-evaluation).
 
 ### Measure probe length, not just `Hash()` speed
 

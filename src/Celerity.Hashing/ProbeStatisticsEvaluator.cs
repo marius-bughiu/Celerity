@@ -21,9 +21,9 @@ namespace Celerity.Hashing;
 /// <c>index = hash &amp; (TableSize - 1)</c> and linear <c>(index + 1) &amp; mask</c> probing, byte-for-byte
 /// the scheme in <c>Celerity.Collections.IntDictionary&lt;TValue&gt;</c> and friends, so the reported numbers
 /// are the probe lengths a real table of that size would exhibit. The <c>RobinHood</c> types have the same
-/// average but a lower maximum. The <c>Frozen</c> types mix the hash code again before they mask it, the
-/// <c>Swiss</c> types probe groups of 16 slots, and the chained types do not probe, so the numbers do not
-/// describe them.
+/// average and a maximum that is usually lower, never higher. The <c>Frozen</c> types mix the hash code again
+/// before they mask it, the <c>Swiss</c> types probe groups of 16 slots, and the chained types do not probe, so
+/// the numbers do not describe them.
 /// </para>
 /// </remarks>
 public static class ProbeStatisticsEvaluator
