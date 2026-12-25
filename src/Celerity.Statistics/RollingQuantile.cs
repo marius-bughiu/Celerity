@@ -228,12 +228,11 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
             }
             else
             {
-                // The high side's minimum is at least every low value, so it can only rise from here.
+                // The high side's minimum is at least every low value, so its place is the low side's root.
                 Entry moved = UpperRoot;
                 int rest = SinkUpper(0, value, version);
-                int movedRest = RiseLower(place, moved.Value, version);
                 PlaceUpper(0, rest, new Entry(value, slot));
-                PlaceLower(place, movedRest, moved);
+                PlaceLowerRoot(place, moved);
             }
         }
         else
@@ -251,12 +250,11 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
             }
             else
             {
-                // The low side's maximum is at most every high value, so it can only rise from here.
+                // The low side's maximum is at most every high value, so its place is the high side's root.
                 Entry moved = _entries[0];
                 int rest = SinkLower(0, value, version);
-                int movedRest = RiseUpper(place, moved.Value, version);
                 PlaceLower(0, rest, new Entry(value, slot));
-                PlaceUpper(place, movedRest, moved);
+                PlaceUpperRoot(place, moved);
             }
         }
 
@@ -498,6 +496,38 @@ public sealed class RollingQuantile<T> where T : IComparable<T>
 
         Upper(rest) = entry;
         _where[entry.Slot] = ~rest;
+    }
+
+    // Puts an entry at the root, and moves each entry between it and index, whose own entry is overwritten, one level
+    // down. Only for an entry that belongs at the root whatever else the heap holds, so nothing has to be compared.
+    private void PlaceLowerRoot(int index, Entry entry)
+    {
+        while (index > 0)
+        {
+            int parent = (index - 1) >> 1;
+            Entry above = _entries[parent];
+            _entries[index] = above;
+            _where[above.Slot] = index;
+            index = parent;
+        }
+
+        _entries[0] = entry;
+        _where[entry.Slot] = 0;
+    }
+
+    private void PlaceUpperRoot(int index, Entry entry)
+    {
+        while (index > 0)
+        {
+            int parent = (index - 1) >> 1;
+            Entry above = Upper(parent);
+            Upper(index) = above;
+            _where[above.Slot] = ~index;
+            index = parent;
+        }
+
+        UpperRoot = entry;
+        _where[entry.Slot] = ~0;
     }
 
     // Whether comparing two values only runs framework code that cannot throw or reach this window, so that the
