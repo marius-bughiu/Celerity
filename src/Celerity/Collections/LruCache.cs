@@ -49,7 +49,8 @@ public class LruCache<TKey, TValue, THasher>
 
     // Key -> node slot index, chained through the node slots themselves. Because a node slot index
     // is stable across recency reordering, a cache hit (which only relinks the list) never mutates it.
-    private readonly CacheKeyIndex<TKey, THasher> _index;
+    // Not readonly: the index counts its own changes.
+    private CacheKeyIndex<TKey, THasher> _index;
 
     // Fixed-size node storage (length == capacity). Occupied nodes form the MRU..LRU recency chain
     // via _prev/_next; free nodes form a singly-linked stack via _next (rooted at _freeHead). The key

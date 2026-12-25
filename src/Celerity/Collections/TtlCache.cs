@@ -79,7 +79,8 @@ public class TtlCache<TKey, TValue, THasher>
 
     // Key -> slot index, chained through the slots themselves. A slot never moves while its entry is
     // resident, so heap reordering never touches the index.
-    private readonly CacheKeyIndex<TKey, THasher> _index;
+    // Not readonly: the index counts its own changes.
+    private CacheKeyIndex<TKey, THasher> _index;
 
     // Sentinels: "no slot" in a link, and the HeapPosition of a slot in the list or free.
     private const int Nil = -1;
@@ -232,10 +233,14 @@ public class TtlCache<TKey, TValue, THasher>
         int slot = _index.Find(key);
         if (slot >= 0)
         {
+            // Read the whole entry before the clock, which may be the caller's and may change the cache. Not
+            // into `value` yet: the clock can reach the caller's variable too.
             ref Entry entry = ref _entries[slot];
-            if (Now() < entry.Expiry)
+            long expiry = entry.Expiry;
+            TValue? found = entry.Value;
+            if (Now() < expiry)
             {
-                value = entry.Value;
+                value = found;
                 return true;
             }
         }
@@ -251,7 +256,7 @@ public class TtlCache<TKey, TValue, THasher>
     public bool ContainsKey(TKey key)
     {
         int slot = _index.Find(key);
-        return slot >= 0 && Now() < _entries[slot].Expiry;
+        return slot >= 0 && _entries[slot].Expiry > Now();
     }
 
     /// <summary>

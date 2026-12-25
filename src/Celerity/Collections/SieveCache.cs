@@ -60,7 +60,8 @@ public class SieveCache<TKey, TValue, THasher>
     // Key -> node slot index, chained through the node slots themselves. A node slot never moves
     // while its entry is resident, and a hit does not touch the queue at all, so only inserts,
     // evictions and removals mutate it. It owns each slot's key (_index.Keys, aliased as _keys).
-    private readonly CacheKeyIndex<TKey, THasher> _index;
+    // Not readonly: the index counts its own changes.
+    private CacheKeyIndex<TKey, THasher> _index;
     private readonly TKey[] _keys;
 
     // Fixed-size node storage (length == capacity), keys aside. One array of structs, so a hit's value

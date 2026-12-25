@@ -46,6 +46,8 @@ It applies to this type, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood` and
 - An enumerator that the hasher makes while a removal moves entries stays usable after that removal, but can then skip or repeat an entry.
 - A *value's* `Equals` is checked in `CelerityMultiMap.Remove(key, value)` and in the pooled dictionary's `ContainsValue`, but not elsewhere.
 
+`BiDictionary`, the bounded caches and `TopKSketch` follow the same rule. What counts as a change differs a little: see [`BiDictionary`](#bidictionary-callbacks) and [the caches' key index](#cache-callbacks).
+
 ### Constructors
 
 ```csharp
@@ -699,6 +701,11 @@ All of these are `O(1)` hash lookups. `GetKey` throws `KeyNotFoundException` for
 Enumeration, `Keys`, `Values`, `Inverse`, and every `CopyTo` follow the entry array. That is insertion order until the first removal. A removal moves the last live entry in the array into the removed entry's place, so that entry is enumerated there from then on. After earlier removals, that entry is not necessarily the newest insertion: with keys 1–4 inserted, removing 1 moves 4 into its slot, and then removing 2 moves 3. If the order must survive removals, use `LinkedDictionary`.
 
 Re-pointing a key at a new value, through the indexer or a `ForceSet` that removes nothing, is not a structural change, so active enumerators stay valid, as with BCL `Dictionary`. Every add, removal, `Clear`, and rebuild invalidates them.
+
+<a id="bidictionary-callbacks"></a>
+### Callbacks must not change the dictionary
+
+Neither hasher, nor the `Equals` of a key or a value, may change the dictionary that is calling it. If one does so once the call has begun to search, the call throws `InvalidOperationException`, lookups included, and the dictionary keeps what the callback did. A change made earlier, while the key or value passed in is first hashed, is usually harmless: the call then runs on the changed dictionary. `Add`, `TryAdd` and the removal of a pair (`ICollection<KeyValuePair<TKey, TValue>>.Remove`) hash the value only after they have searched for the key, so a change made then does make them throw. The rule is that of the [other hash tables](#callbacks-must-not-change-the-table), except that re-pointing a key counts as a change here, because values are looked up too.
 
 ### Default-key and default-value handling
 
@@ -6289,7 +6296,9 @@ minimum) sits at the root. An element→monitor index finds an element's monitor
 index the bounded caches use, threaded through the monitors themselves, and the one place
 `THasher` is used. `Add` hashes its element once, before it changes anything, so a hasher that
 throws leaves the sketch as it was; the heap moves monitor numbers, not elements, and never
-hashes again. Both a repeat observation and an eviction cost `O(log Capacity)`; `GetTopK` sorts
+hashes again. An element's `Equals` that clears the sketch it is called from, or adds an element
+that is not monitored yet, while elements are being compared makes the call throw
+`InvalidOperationException`. Both a repeat observation and an eviction cost `O(log Capacity)`; `GetTopK` sorts
 the monitors, an `O(k log k)` query-time cost off the add hot path.
 
 ### Constructors
@@ -6483,6 +6492,14 @@ There are at least twice as many buckets as slots, so a full cache leaves most b
 miss usually stops at the first read. An insert pushes the slot onto its bucket's chain, and a removal
 or eviction unlinks it using the stored hash. Nothing is rehashed or moved, and nothing allocates
 after construction.
+
+<a id="cache-callbacks"></a>
+A key's `Equals` must not change the cache that is calling it, by adding, removing, evicting or
+clearing. If it does so while the call compares keys, the call throws `InvalidOperationException`,
+lookups included, and the cache keeps what the callback did. Looking up a key or overwriting its value
+is no change, even where it reorders the entries. In a `TtlCache`, though, a write or `Remove` first
+drops expired entries, and that is one. The hasher runs before the index is read, so a change it makes
+is harmless: the call runs on the changed cache.
 
 Until [#544](https://github.com/marius-bughiu/Celerity/issues/544) the index was a `CelerityDictionary<TKey, int, THasher>`. Its linear probing suited a
 growing map but not a cache. A miss walked a cluster whose length the branch predictor cannot learn
@@ -7195,7 +7212,8 @@ records where it sits, so an overwrite moves its entry in place and nothing is l
 
 Time comes from a `TimeProvider`, `TimeProvider.System` by default. The cache reads the system clock
 through `Stopwatch.GetTimestamp()` directly, skipping the virtual call. Pass your own provider to
-drive expiry from a test clock. An entry is live while the clock reads strictly before its expiry
+drive expiry from a test clock. A lookup reads its entry before the clock, so if the clock changes
+the cache, the lookup still answers from before the change. An enumeration throws instead. An entry is live while the clock reads strictly before its expiry
 time. A time-to-live is rounded up to a whole clock tick, so a positive one always lasts at least
 one. `Timeout.InfiniteTimeSpan` means the entry never expires, and so does a time-to-live too long for
 the clock to represent.

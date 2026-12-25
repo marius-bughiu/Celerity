@@ -108,7 +108,8 @@ public class LfuCache<TKey, TValue, THasher>
     // Key -> node slot index, chained through the node slots themselves. Because a node slot index is
     // stable across bucket movement, a cache hit (which only relinks the entry and bucket chains) never
     // mutates it.
-    private readonly CacheKeyIndex<TKey, THasher> _index;
+    // Not readonly: the index counts its own changes.
+    private CacheKeyIndex<TKey, THasher> _index;
 
     // Fixed-size entry storage (length == capacity). Occupied nodes belong to exactly one frequency
     // bucket and form that bucket's most-recently-used..least-recently-used chain via _prev/_next;

@@ -66,6 +66,9 @@ public class AbuseTracker<TKey, THasher>
 
     private long _totalObservations;
 
+    // Incremented by Clear, so that a merge notices one made by a key's own equality.
+    private int _clears;
+
     // 2^-54: the largest RateConfidence for which the Count-Min delta, 1 - RateConfidence, rounds to exactly 1.
     private const double MinRateConfidence = 5.5511151231257827E-17;
 
@@ -349,8 +352,9 @@ public class AbuseTracker<TKey, THasher>
     /// honest afterwards; <see cref="Snapshot"/> restores the upper bound from the exactly merged rate sketch.
     /// <para>
     /// A merge does not call the hasher, but it does compare keys. If a key's own equality throws, the exception
-    /// propagates unchanged and this tracker may hold only part of <paramref name="other"/>; clear it before using it
-    /// again.
+    /// propagates unchanged, and if it changes this tracker, the merge can throw an
+    /// <see cref="InvalidOperationException"/>; it always does if the change is a <see cref="Clear"/>. Either way this tracker may hold only part of
+    /// <paramref name="other"/>; clear it before using it again.
     /// </para>
     /// </remarks>
     public void Merge(AbuseTracker<TKey, THasher> other)
@@ -386,8 +390,17 @@ public class AbuseTracker<TKey, THasher>
         // overestimate as fact, and Snapshot's [count - error, count] range would then exclude the truth. A monitored
         // key occurred at least once, so the floor of 1 is still a lower bound — and it is needed, because a count
         // saturated at long.MaxValue can hand its evictee Count == Error, which would otherwise be a rejected 0.
+        //
+        // Adding compares keys. The offender sketch throws if that changes it during its search, but not while it tests
+        // a struct key for the default one before that. A nested Observe does no harm there, but a Clear would erase the
+        // sketches merged above.
+        int clears = _clears;
         foreach (TopKEntry<HashedKey<TKey>> entry in other._offenders.GetTopK())
+        {
             _offenders.Add(entry.Element, Math.Max(1, entry.Count - entry.Error));
+            if (clears != _clears)
+                throw new InvalidOperationException("The tracker was cleared by a key's own equality during the merge.");
+        }
 
         // Saturate rather than wrap, as the rate and offender sketches do: a negative total would turn the
         // documented epsilon × TotalObservations overestimate bound negative. Both totals are non-negative, so a
@@ -405,6 +418,7 @@ public class AbuseTracker<TKey, THasher>
         _distinct32?.Clear();
         _firstSeen?.Clear();
         _totalObservations = 0;
+        _clears++;
     }
 }
 

@@ -85,7 +85,8 @@ public class TopKSketch<T, THasher> where THasher : struct, IHashProvider<T>
 
     // Element -> monitor number, chained through the monitors themselves. It owns each monitor's element
     // (_index.Keys) and stores its hash, so a removal never calls the hasher.
-    private readonly CacheKeyIndex<T, THasher> _index;
+    // Not readonly: the index counts its own changes.
+    private CacheKeyIndex<T, THasher> _index;
 
     private readonly int[] _heap;      // heap order: the monitor at each position
     private readonly long[] _counts;   // heap order: its count, the heap key (min at position 0)

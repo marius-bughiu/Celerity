@@ -39,13 +39,19 @@ namespace Celerity.Collections;
 /// with, as it did when it was backed by the dictionary.
 /// </para>
 /// <para>
-/// The type is a <see langword="readonly"/> struct of array references, so a cache holds it in a
-/// <see langword="readonly"/> field with no defensive copies and no extra indirection.
+/// Comparing keys runs the key type's <c>Equals</c>, which can call back into the owner and change the index. A
+/// slot found before that may then be free or hold another key. So the index counts its changes, and a search
+/// throws if one was made while it compared keys (see <see cref="CallbackGuard"/>). The owners' own versions will
+/// not do for this: a hit that only reorders entries raises some of them, although every slot keeps its key.
+/// </para>
+/// <para>
+/// The type is a struct, so an owner reaches the arrays with no extra indirection. An owner must not hold it in a
+/// <see langword="readonly"/> field: each call would then count the change on a copy.
 /// </para>
 /// </remarks>
 /// <typeparam name="TKey">The type of the keys.</typeparam>
 /// <typeparam name="THasher">The struct hasher used to compute key hashes.</typeparam>
-internal readonly struct CacheKeyIndex<TKey, THasher>
+internal struct CacheKeyIndex<TKey, THasher>
     where THasher : struct, IHashProvider<TKey>
 {
     // Sentinel for "no slot" in a chain. Buckets store slot + 1 instead, so a freshly allocated
@@ -60,6 +66,9 @@ internal readonly struct CacheKeyIndex<TKey, THasher>
     private readonly int[] _hashes;
 
     private readonly int _mask;
+
+    // Incremented whenever a key enters or leaves a slot.
+    private int _changes;
 
     /// <summary>
     /// The key resident in each node slot. Owned here because the chain walk compares against it; the
@@ -89,16 +98,18 @@ internal readonly struct CacheKeyIndex<TKey, THasher>
     /// Returns the node slot holding <paramref name="key"/>, or <c>-1</c> when it is not resident.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal int Find(TKey key) => Find(key, HashOf(key));
+    internal readonly int Find(TKey key) => Find(key, HashOf(key));
 
     /// <summary>
     /// Returns the node slot holding <paramref name="key"/>, or <c>-1</c> when it is not resident, given
     /// the key's <paramref name="hash"/> as <see cref="HashOf(TKey)"/> computes it. For a caller that
     /// needs the hash for something else too, so the key is hashed once.
     /// </summary>
+    /// <exception cref="InvalidOperationException">A key's <c>Equals</c> changed the index.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal int Find(TKey key, int hash)
+    internal readonly int Find(TKey key, int hash)
     {
+        int changes = _changes;
         int[] chainNext = _chainNext;
         int[] hashes = _hashes;
         TKey[] keys = Keys;
@@ -113,7 +124,15 @@ internal readonly struct CacheKeyIndex<TKey, THasher>
             if (typeof(TKey).IsValueType
                     ? comparer.Equals(keys[node], key)
                     : hashes[node] == hash && comparer.Equals(keys[node], key))
+            {
+                if (changes != _changes)
+                    CallbackGuard.ThrowModified();
                 return node;
+            }
+
+            // Also here, not just at the end: a change can re-link the chain so that it never ends.
+            if (changes != _changes)
+                CallbackGuard.ThrowModified();
             node = chainNext[node];
         }
         return Nil;
@@ -137,6 +156,7 @@ internal readonly struct CacheKeyIndex<TKey, THasher>
         _hashes[node] = hash;
         _chainNext[node] = bucket - 1;
         bucket = node + 1;
+        _changes++;
     }
 
     /// <summary>
@@ -162,6 +182,7 @@ internal readonly struct CacheKeyIndex<TKey, THasher>
             _chainNext[prev] = next;
         }
         Keys[node] = default!;
+        _changes++;
     }
 
     /// <summary>
@@ -171,13 +192,14 @@ internal readonly struct CacheKeyIndex<TKey, THasher>
     {
         Array.Clear(_buckets);
         Array.Clear(Keys);
+        _changes++;
     }
 
     /// <summary>
     /// The full hash recorded for the resident slot <paramref name="node"/>.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal int HashAt(int node) => _hashes[node];
+    internal readonly int HashAt(int node) => _hashes[node];
 
     /// <summary>
     /// The hash the index files <paramref name="key"/> under: the hasher's, except that the default key
