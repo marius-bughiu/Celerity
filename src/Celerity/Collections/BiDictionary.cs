@@ -1300,6 +1300,10 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         if (index != last)
         {
             movedKeyHash = KeyHashOf(entries[last].Key);
+
+            // Before the value is read as well: a Clear would have left a default one, whose Equals may throw.
+            if (changes != _changes)
+                CallbackGuard.ThrowModified();
             movedValueHash = ValueHashOf(entries[last].Value);
             if (changes != _changes)
                 CallbackGuard.ThrowModified();

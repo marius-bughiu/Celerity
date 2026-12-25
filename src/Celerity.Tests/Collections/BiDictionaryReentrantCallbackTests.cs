@@ -30,6 +30,62 @@ public class BiDictionaryReentrantCallbackTests
         Assert.True(Run(() => Create<StructKey, SpreadHasher<StructKey>>(full), false) > 0);
     }
 
+    // The entry that fills a removal's hole is hashed key first. If that clears the dictionary, its value is a default
+    // one, which must not be compared: this type's Equals cannot take it.
+    [Fact]
+    public void Remove_HasherOfTheMovedKeyClears_DoesNotCompareAClearedValue()
+    {
+        var d = new BiDictionary<ClassKey, Wrapper, ArmedHasher, WrapperHasher>();
+        d.Add(new ClassKey(1), new Wrapper("a"));
+        d.Add(new ClassKey(2), new Wrapper("b"));
+
+        ArmedHasher.OnHash = (2, d.Clear);
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => d.Remove(new ClassKey(1)));
+        }
+        finally
+        {
+            ArmedHasher.OnHash = default;
+        }
+
+        Assert.Empty(d);
+        Assert.False(d.ContainsKey(new ClassKey(2)));
+    }
+
+    private readonly struct Wrapper(string text) : IEquatable<Wrapper>
+    {
+        private readonly string _text = text;
+
+        public bool Equals(Wrapper other) => _text.Equals(other._text);
+
+        public override bool Equals(object? obj) => obj is Wrapper other && Equals(other);
+
+        public override int GetHashCode() => _text.Length;
+    }
+
+    private struct WrapperHasher : IHashProvider<Wrapper>
+    {
+        public int Hash(Wrapper value) => value.GetHashCode();
+    }
+
+    // Runs an action when it hashes the key with a given id.
+    private struct ArmedHasher : IHashProvider<ClassKey>
+    {
+        [ThreadStatic]
+        public static (int Id, Action Run) OnHash;
+
+        public int Hash(ClassKey key)
+        {
+            if (OnHash.Run is { } run && OnHash.Id == key.Id)
+            {
+                OnHash = default;
+                run();
+            }
+            return key.Id;
+        }
+    }
+
     private static Subject Create<T, THasher>(bool full)
         where T : IKey<T>
         where THasher : struct, IHashProvider<T>
