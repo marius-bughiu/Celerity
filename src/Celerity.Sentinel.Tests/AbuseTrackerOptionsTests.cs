@@ -290,58 +290,74 @@ public class AbuseTrackerOptionsTests
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    public void Snapshot_ShouldStillSurfaceAKeyAboveTheRaisedThreshold_WhenTrackersWereMerged(int levels)
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    public void Snapshot_ShouldStillSurfaceAKeyAboveTheRaisedLimit_WhenTrackersWereMerged(int levels, bool sameCapacity)
     {
-        // A merge takes over only what the other tracker still monitors, so each level of merging can lose as much
-        // of a key as one tracker can: TotalObservations / OffenderCapacity.
-        int aboveTheThreshold = 0;
+        // One tracker can leave out a key of up to TotalObservations / OffenderCapacity. A merge takes over only what
+        // the other tracker still monitors, so it can lose as much of a key as the other could have left out. With one
+        // capacity for all, that adds up to the same limit once more for every level of merging.
+        int aboveTheLimit = 0;
         for (int seed = 0; seed < 300; seed++)
         {
             var random = new Random(seed);
-            var options = new AbuseTrackerOptions
-            {
-                OffenderCapacity = random.Next(levels + 2, 9),
-                RateEpsilon = 0.01,
-                DistinctPrecision = 4,
-                TrackFirstSeen = false,
-            };
+            int capacity = random.Next(levels + 2, 12);
             var truth = new Dictionary<string, long>();
+            double lostInMerges = 0;
 
-            StringAbuseTracker Build(int level)
+            (StringAbuseTracker Tracker, int Capacity) Build(int level)
             {
-                var tracker = new StringAbuseTracker(options);
-                if (level > 0)
+                int own = sameCapacity ? capacity : random.Next(1, 40);
+                var tracker = new StringAbuseTracker(new AbuseTrackerOptions
+                {
+                    OffenderCapacity = own,
+                    RateEpsilon = 0.01,
+                    DistinctPrecision = 4,
+                    TrackFirstSeen = false,
+                });
+
+                if (level == 0)
+                {
+                    for (int i = random.Next(1, 60); i > 0; i--)
+                    {
+                        string key = random.Next(2) == 0 ? "hot" : $"cold-{random.Next(1_000)}";
+                        truth[key] = truth.GetValueOrDefault(key) + 1;
+                        tracker.Observe(key);
+                    }
+                }
+                else
                 {
                     for (int lane = random.Next(2, 5); lane > 0; lane--)
-                        tracker.Merge(Build(level - 1));
-                    return tracker;
+                    {
+                        (StringAbuseTracker other, int otherCapacity) = Build(level - 1);
+                        lostInMerges += other.TotalObservations / (double)otherCapacity;
+                        tracker.Merge(other);
+                    }
                 }
 
-                for (int i = random.Next(1, 60); i > 0; i--)
-                {
-                    string key = random.Next(2) == 0 ? "hot" : $"cold-{random.Next(1_000)}";
-                    truth[key] = truth.GetValueOrDefault(key) + 1;
-                    tracker.Observe(key);
-                }
-
-                return tracker;
+                return (tracker, own);
             }
 
-            StringAbuseTracker merged = Build(levels);
-            HashSet<string> reported = merged.Snapshot(options.OffenderCapacity).Offenders.Select(o => o.Key).ToHashSet();
+            (StringAbuseTracker merged, int mergedCapacity) = Build(levels);
+            double limit = merged.TotalObservations / (double)mergedCapacity;
+            if (sameCapacity)
+                Assert.Equal(levels * limit, lostInMerges, tolerance: 1e-6);
+            limit += lostInMerges;
+
+            HashSet<string> reported = merged.Snapshot(mergedCapacity).Offenders.Select(o => o.Key).ToHashSet();
             foreach ((string key, long count) in truth)
             {
-                if (count * options.OffenderCapacity <= merged.TotalObservations * (levels + 1))
+                if (count <= limit + 1e-6)
                     continue;
 
-                aboveTheThreshold++;
+                aboveTheLimit++;
                 Assert.Contains(key, reported);
             }
         }
 
-        Assert.True(aboveTheThreshold > 100, $"only {aboveTheThreshold} keys were above the threshold");
+        Assert.True(aboveTheLimit > 100, $"only {aboveTheLimit} keys were above the limit");
     }
 
     [Fact]

@@ -43,13 +43,14 @@ public sealed class AbuseTrackerOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Every level of merging raises that limit by as much again, because a merge takes over only the offenders the
-    /// other tracker still monitors. So the report of a <see cref="StripedAbuseTracker{TKey, THasher}"/> never misses
-    /// a key above twice the limit.
+    /// Merging raises that limit, because a merge takes over only the offenders the other tracker still monitors: a
+    /// key can lose up to the other tracker's own <c>TotalObservations / OffenderCapacity</c>. So the limit doubles
+    /// when trackers of the same capacity that were not merged before are combined, such as the lanes of a
+    /// <see cref="StripedAbuseTracker{TKey, THasher}"/>.
     /// </para>
     /// <para>
-    /// If you raise the capacity, lower <see cref="RateEpsilon"/> too, for the reason given there. Both limits are for
-    /// a report of all <c>OffenderCapacity</c> offenders; a shorter one holds those with the highest estimates.
+    /// If you raise the capacity, lower <see cref="RateEpsilon"/> too, for the reason given there. The limits are for a
+    /// report of all <c>OffenderCapacity</c> offenders; a shorter one holds those with the highest estimates.
     /// </para>
     /// </remarks>
     public int OffenderCapacity { get; init; } = 128;
