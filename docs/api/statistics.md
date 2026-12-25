@@ -473,8 +473,9 @@ each block's means and co-moments with a **corrected two-pass** over data that i
 - A block whose sum is not finite falls back to per-pair adds. That happens when the block holds a
   `NaN` or an infinity, or finite values large enough to overflow a sum. So validation stops at the
   first bad pair, with the pairs before it accumulated, just as it does for per-pair adds. A block
-  also falls back when its squared deviations leave the `double` range — a spread near `1e154`
-  overflows them and one near `1e-162` underflows them — which the per-pair recurrence survives.
+  also falls back when its squared deviations leave the `double` range: a spread near `1e154`
+  overflows them and one near `1e-162` underflows them. Per-pair adds hold out a little longer, but
+  past that the variances overflow or underflow there too.
 - Each block mean is a single `double`. When the spread is down at the resolution of the values
   themselves (`1e16` and `1e16 + 2`, whose mean is not representable), that rounding drops variance
   *between* blocks that per-pair adds keep. Subtract a reference value — any one sample — from each
