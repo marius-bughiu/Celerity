@@ -1621,4 +1621,42 @@ public class HashTableReentrantCallbackTests
             }
         }
     }
+
+    // Seven bytes of padding behind B.
+    private record struct Padded(long A, byte B);
+
+    // Clearing a slot has to clear the padding of its key too. If junk stayed there, the slot would not count as vacant,
+    // and the removed key would come back as default.
+    [Theory]
+    [MemberData(nameof(Tables))]
+    public void RemovedKeysWithJunkInTheirPadding_LeaveVacantSlots(string kind)
+    {
+        Table<Padded> table = Create<Padded, DefaultHasher<Padded>>(kind);
+        table.TrimExcess();
+        for (int id = 1; id <= 100; id++)
+            Assert.True(table.TryAdd(Key(id), id));
+        for (int id = 1; id <= 100; id += 2)
+            Assert.True(table.Remove(Key(id)));
+
+        AssertHoldsTheEvenIds();
+        table.EnsureCapacity(1000);
+        AssertHoldsTheEvenIds();
+        table.TrimExcess();
+        AssertHoldsTheEvenIds();
+
+        void AssertHoldsTheEvenIds()
+        {
+            Assert.Equal(50, table.Count());
+            Assert.Equal(Enumerable.Range(1, 50).Select(i => 2L * i), table.Keys().Select(key => key.A).Order());
+        }
+
+        static Padded Key(int id)
+        {
+            Padded key = default;
+            MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref key, 1)).Fill(0xFF);
+            key.A = id;
+            key.B = 0;
+            return key;
+        }
+    }
 }
