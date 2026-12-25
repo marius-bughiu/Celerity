@@ -92,22 +92,33 @@ public class RollingQuantileDifferentialTests
         Gen.Select(Gen.Int[1, 20], Gen.Int[0, 9].Array[0, 60], Gen.Int[0, 9].Array[0, 60])
             .Sample((window, before, after) =>
             {
-                var rolling = new RollingQuantile<int>(window, 0.5d);
-                rolling.Add(before);
-                rolling.Clear();
-                AssertMatchesOracle(rolling, after);
+                Check(value => value);
+                Check(value => new Wrapped(value));
+
+                void Check<T>(Func<int, T> create) where T : IComparable<T>
+                {
+                    var rolling = new RollingQuantile<T>(window, 0.5d);
+                    rolling.Add(before.Select(create).ToArray());
+                    rolling.Clear();
+                    AssertMatchesOracle(rolling, after, create);
+                }
             });
     }
 
-    private static void AssertMatchesOracle(int window, double quantile, int[] values) =>
-        AssertMatchesOracle(new RollingQuantile<int>(window, quantile), values);
+    private static void AssertMatchesOracle(int window, double quantile, int[] values)
+    {
+        // Add moves values while it compares if a comparison cannot throw, as for int, and afterwards if it might.
+        AssertMatchesOracle(new RollingQuantile<int>(window, quantile), values, value => value);
+        AssertMatchesOracle(new RollingQuantile<Wrapped>(window, quantile), values, value => new Wrapped(value));
+    }
 
-    private static void AssertMatchesOracle(RollingQuantile<int> rolling, int[] values)
+    private static void AssertMatchesOracle<T>(RollingQuantile<T> rolling, int[] values, Func<int, T> create)
+        where T : IComparable<T>
     {
         var oracle = new Queue<int>();
         foreach (int value in values)
         {
-            rolling.Add(value);
+            rolling.Add(create(value));
             oracle.Enqueue(value);
             if (oracle.Count > rolling.WindowSize)
             {
@@ -120,7 +131,12 @@ public class RollingQuantileDifferentialTests
 
             Assert.Equal(sorted.Length, rolling.Count);
             Assert.Equal(sorted.Length == rolling.WindowSize, rolling.IsFull);
-            Assert.Equal(expected, rolling.Value);
+            Assert.Equal(create(expected), rolling.Value);
         }
+    }
+
+    private readonly record struct Wrapped(int Value) : IComparable<Wrapped>
+    {
+        public int CompareTo(Wrapped other) => Value.CompareTo(other.Value);
     }
 }
