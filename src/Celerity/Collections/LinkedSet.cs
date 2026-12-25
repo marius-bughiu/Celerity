@@ -64,7 +64,7 @@ namespace Celerity.Collections;
 /// The hasher used to compute element hashes. Must be a value type implementing
 /// <see cref="IHashProvider{T}"/> so the JIT can devirtualize and inline it.
 /// </typeparam>
-public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>
+public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>, IVersioned
     where THasher : struct, IHashProvider<T>
 {
     /// <summary>
@@ -579,6 +579,8 @@ public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>
     void ICollection<T>.Add(T item) => TryAdd(item);
 
     bool ICollection<T>.IsReadOnly => false;
+
+    int IVersioned.Version => _version;
 
     /// <summary>
     /// A struct enumerator over a <see cref="LinkedSet{T,THasher}"/>, in insertion order. Because it

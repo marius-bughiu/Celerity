@@ -48,7 +48,7 @@ namespace Celerity.Collections;
 /// <c>Dispose</c> do not.
 /// </para>
 /// </remarks>
-public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposable
+public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposable, IVersioned
     where THasher : struct, IHashProvider<T>
 {
     /// <summary>
@@ -604,6 +604,8 @@ public class PooledCeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IDisposab
     void ICollection<T>.Add(T item) => TryAdd(item);
 
     bool ICollection<T>.IsReadOnly => false;
+
+    int IVersioned.Version => _version;
 
     /// <summary>
     /// A struct enumerator over a <see cref="PooledCeleritySet{T, THasher}"/>.

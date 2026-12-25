@@ -290,14 +290,7 @@ public class SmallDictionary<TKey, TValue>
         }
 
         value = _values[index];
-
-        int last = _count - 1;
-        _keys[index] = _keys[last];
-        _values[index] = _values[last];
-        _keys[last] = default;
-        _values[last] = default;
-        _count--;
-        _version++;
+        RemoveAt(index);
         return true;
     }
 
@@ -433,13 +426,30 @@ public class SmallDictionary<TKey, TValue>
         Array.Resize(ref _values, newCapacity);
     }
 
+    // Removes the entry at index. The last entry takes its place.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void RemoveAt(int index)
+    {
+        // Not next to _count: on Arm64 the JIT would write the two with one instruction, and the next call, which
+        // reads _count, would have to wait for it.
+        _version++;
+
+        int last = _count - 1;
+        _keys[index] = _keys[last];
+        _values[index] = _values[last];
+        _keys[last] = default;
+        _values[last] = default;
+        _count--;
+    }
+
     // Linear scan over the dense [0, _count) prefix. The scan walks _keys via
     // Unsafe.Add against a single base reference grabbed at the top, so the
     // per-iteration bounds check disappears; i < _count keeps the index in range.
     //
     // A key's Equals can change the dictionary, and the index would then be one into arrays it no longer uses,
-    // or that hold other entries. The scan ends whatever an Equals does, so it only looks for a change at its
-    // end. See CallbackGuard.
+    // or that hold other entries. The scan ends whatever an Equals does, so for class keys it only looks for a
+    // change at its end. A struct key stops it at once: a removal or a Clear leaves default keys behind, and
+    // its Equals need not work on those. See CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int IndexOfKey(TKey key)
     {
@@ -456,6 +466,9 @@ public class SmallDictionary<TKey, TValue>
                     CallbackGuard.ThrowModified();
                 return i;
             }
+
+            if (typeof(TKey).IsValueType && version != _version)
+                CallbackGuard.ThrowModified();
         }
 
         if (version != _version)
@@ -761,13 +774,19 @@ public class SmallDictionary<TKey, TValue>
     bool ICollection<KeyValuePair<TKey, TValue?>>.Remove(KeyValuePair<TKey, TValue?> item)
     {
         // ICollection<KVP> semantics: remove only when the *pair* matches, so a stale value must not
-        // delete the current entry.
-        if (!TryGetValue(item.Key, out TValue? value) ||
-            !EqualityComparer<TValue?>.Default.Equals(value, item.Value))
-        {
+        // delete the current entry. That is why this searches only once: the callbacks of a second search
+        // could replace the value that was just compared. The value's own Equals still can, unnoticed,
+        // because overwriting a value does not count as a change. See CallbackGuard.
+        int index = IndexOfKey(item.Key);
+        if (index < 0)
             return false;
-        }
 
-        return Remove(item.Key);
+        int version = _version;
+        bool matches = EqualityComparer<TValue?>.Default.Equals(_values[index], item.Value);
+        if (version != _version)
+            CallbackGuard.ThrowModified();
+        if (matches)
+            RemoveAt(index);
+        return matches;
     }
 }

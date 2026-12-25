@@ -16,7 +16,7 @@ namespace Celerity.Collections;
 /// could reach past their end.
 /// </para>
 /// <para>
-/// So each operation hashes the key first, and only then reads the arrays and the version. It compares the version once
+/// So each search hashes the key first, and only then reads the arrays and the version. It compares the version once
 /// it has found its slot, and also after each key that did not match, because an <c>Equals</c> that kept moving entries
 /// ahead of the search could make it go on forever. It throws if the version moved. A search that ends at a vacant slot
 /// compares the version there only if it asked a key's <c>Equals</c> whether the slot is vacant. For a value type,
@@ -31,8 +31,10 @@ namespace Celerity.Collections;
 /// <para>
 /// The linked and small collections and the intern table use an index found in one array on another only with a bounds
 /// check, so they stay inside their arrays. But a change can make a linked table's links lead in a circle, where a search
-/// never ends, and it can leave any of them with a wrong count, or with a key that is stored twice or cannot be found. A
-/// small collection compares the version only at the end of its scan, which ends whatever the comparisons do.
+/// never ends, and it can leave any of them with a wrong count, or with a key that is stored twice or cannot be found. The
+/// scan of a small collection ends whatever the comparisons do, so for class keys it compares the version only at its end.
+/// For struct keys it does so after each comparison: an <c>Equals</c> that removes a key leaves a default one behind, and
+/// the next <c>Equals</c> may not work on that.
 /// </para>
 /// <para>
 /// Most searches hash the key themselves, and all of them write the comparison out instead of calling

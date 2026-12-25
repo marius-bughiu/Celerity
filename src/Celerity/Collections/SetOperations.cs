@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Celerity.Collections;
 
 /// <summary>
@@ -29,6 +31,11 @@ namespace Celerity.Collections;
 /// mutable set family uses. <c>IsSubsetOf</c> skips that copy when the receiver is empty;
 /// <c>IsProperSupersetOf</c> skips it when <c>other</c> is an empty <see cref="ICollection{T}"/>.
 /// Streaming does not copy <c>other</c>, but obtaining its enumerator can still allocate.
+/// </para>
+/// <para>
+/// Looking up an element of the set in that copy calls the element's <c>GetHashCode</c> and <c>Equals</c>, which may not
+/// change the set. So <c>IntersectWith</c>, <c>IsSubsetOf</c>, <c>IsProperSubsetOf</c> and <c>SetEquals</c> compare the
+/// set's version before and after the lookups. See <see cref="CallbackGuard"/>.
 /// </para>
 /// </remarks>
 internal static class SetOperations
@@ -75,15 +82,22 @@ internal static class SetOperations
 
         HashSet<T> o = MaterializeDistinct(other);
 
-        // Snapshot the current elements before mutating: removing while enumerating
-        // the live set would invalidate the enumerator. Drop every element that is
-        // not also in `other`.
-        List<T> snapshot = new(self);
-        foreach (T item in snapshot)
+        // Find every element that is not also in `other` before removing any: a removal moves the
+        // version on as well.
+        int version = VersionOf(self);
+        T[] elements = new T[self.Count];
+        self.CopyTo(elements, 0);
+        int dropped = 0;
+        foreach (T item in elements)
         {
             if (!o.Contains(item))
-                self.Remove(item);
+                elements[dropped++] = item;
         }
+        if (version != VersionOf(self))
+            CallbackGuard.ThrowModified();
+
+        foreach (T item in elements.AsSpan(0, dropped))
+            self.Remove(item);
     }
 
     internal static void SymmetricExceptWith<T>(ISet<T> self, IEnumerable<T> other)
@@ -208,11 +222,25 @@ internal static class SetOperations
     // Returns true iff every element of `self` is contained in `o`.
     private static bool AllElementsIn<T>(ISet<T> self, HashSet<T> o)
     {
+        int version = VersionOf(self);
         foreach (T item in self)
         {
+            // Where the loop goes on, the enumerator checks the version.
             if (!o.Contains(item))
+            {
+                if (version != VersionOf(self))
+                    CallbackGuard.ThrowModified();
                 return false;
+            }
         }
         return true;
+    }
+
+    // The sets of numbers and enums are not `IVersioned`: comparing their elements runs none of the caller's code.
+    private static int VersionOf<T>(ISet<T> self)
+    {
+        Debug.Assert(self is IVersioned || typeof(T).IsPrimitive || typeof(T).IsEnum,
+            "A set whose elements can have an Equals of their own must be IVersioned.");
+        return self is IVersioned versioned ? versioned.Version : 0;
     }
 }

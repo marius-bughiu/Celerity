@@ -46,7 +46,7 @@ namespace Celerity.Collections;
 /// so the order after a removal is unspecified.
 /// </para>
 /// </remarks>
-public class SmallSet<T> : ISet<T>, IReadOnlySet<T>
+public class SmallSet<T> : ISet<T>, IReadOnlySet<T>, IVersioned
 {
     /// <summary>
     /// The capacity the set grows to on its first insert when constructed with no
@@ -187,11 +187,14 @@ public class SmallSet<T> : ISet<T>, IReadOnlySet<T>
         if (index < 0)
             return false;
 
+        // Not next to _count: on Arm64 the JIT would write the two with one instruction, and the next call, which
+        // reads _count, would have to wait for it.
+        _version++;
+
         int last = _count - 1;
         _items[index] = _items[last];
         _items[last] = default;
         _count--;
-        _version++;
         return true;
     }
 
@@ -384,6 +387,8 @@ public class SmallSet<T> : ISet<T>, IReadOnlySet<T>
 
     bool ICollection<T>.IsReadOnly => false;
 
+    int IVersioned.Version => _version;
+
     // Appends a known-new element, growing the backing array first when it is full.
     // Callers must have already confirmed the element is absent.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -408,8 +413,9 @@ public class SmallSet<T> : ISet<T>, IReadOnlySet<T>
     // per-iteration bounds check disappears; i < _count keeps the index in range.
     //
     // An element's Equals can change the set, and the index would then be one into an array it no longer uses,
-    // or that holds other elements. The scan ends whatever an Equals does, so it only looks for a change at its
-    // end. See CallbackGuard.
+    // or that holds other elements. The scan ends whatever an Equals does, so for class elements it only looks
+    // for a change at its end. A struct element stops it at once: a removal or a Clear leaves default elements
+    // behind, and its Equals need not work on those. See CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int IndexOf(T item)
     {
@@ -426,6 +432,9 @@ public class SmallSet<T> : ISet<T>, IReadOnlySet<T>
                     CallbackGuard.ThrowModified();
                 return i;
             }
+
+            if (typeof(T).IsValueType && version != _version)
+                CallbackGuard.ThrowModified();
         }
 
         if (version != _version)

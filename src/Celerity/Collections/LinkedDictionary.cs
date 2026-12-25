@@ -925,14 +925,18 @@ public class LinkedDictionary<TKey, TValue, THasher>
     bool ICollection<KeyValuePair<TKey, TValue?>>.Remove(KeyValuePair<TKey, TValue?> item)
     {
         // ICollection<KVP> semantics: remove only when the *pair* matches, so a stale value must not
-        // delete the current entry.
-        if (!TryGetValue(item.Key, out TValue? value) ||
-            !EqualityComparer<TValue?>.Default.Equals(value, item.Value))
-        {
+        // delete the current entry. That is why this searches only once: the callbacks of a second search
+        // could replace the value that was just compared. The value's own Equals still can, unnoticed,
+        // because overwriting a value does not count as a change. See CallbackGuard.
+        int index = Find(item.Key, HashOf(item.Key));
+        if (index == Nil)
             return false;
-        }
 
-        return Remove(item.Key);
+        int version = _version;
+        bool matches = EqualityComparer<TValue?>.Default.Equals(_entries[index].Value, item.Value);
+        if (version != _version)
+            CallbackGuard.ThrowModified();
+        return matches && TryRemoveAt(index, out _, out _);
     }
 
     // The number of entries a table of `buckets` buckets holds before it grows. Never zero, so even a

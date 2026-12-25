@@ -110,7 +110,7 @@ public class HashTableReentrantCallbackTests
 
         public override bool Equals(object? obj) => Equals(obj as ClassKey);
 
-        public override int GetHashCode() => id;
+        public override int GetHashCode() => id % 47;
     }
 
     // Equals also runs on this one to test a slot, or the key itself, for default.
@@ -132,7 +132,46 @@ public class HashTableReentrantCallbackTests
 
         public override bool Equals(object? obj) => obj is StructKey other && Equals(other);
 
-        public override int GetHashCode() => id;
+        public override int GetHashCode() => id % 47;
+    }
+
+    // Equals fails on a default one of these. The tables that tell vacant slots by their key cannot hold it, since they call
+    // Equals on those.
+    public readonly struct NoDefaultKey(string text) : IKey<NoDefaultKey>
+    {
+        private readonly string _text = text;
+
+        public int Id => int.Parse(_text);
+
+        public static NoDefaultKey Create(int id) => new(id.ToString());
+
+        public bool Equals(NoDefaultKey other)
+        {
+            Callback.Equals();
+            return _text.Equals(other._text);
+        }
+
+        public override bool Equals(object? obj) => obj is NoDefaultKey other && Equals(other);
+
+        public override int GetHashCode() => Id;
+    }
+
+    // Its own GetHashCode counts as a hash too. A HashSet calls that.
+    public sealed class SelfHashingKey(int id) : IKey<SelfHashingKey>
+    {
+        public int Id => id;
+
+        public static SelfHashingKey Create(int id) => new(id);
+
+        public bool Equals(SelfHashingKey? other) => other is not null && other.Id == Id;
+
+        public override bool Equals(object? obj) => Equals(obj as SelfHashingKey);
+
+        public override int GetHashCode()
+        {
+            Callback.Hash();
+            return id;
+        }
     }
 
     // Every key goes to the last slot, or the last group, of a table of any size.
@@ -216,6 +255,8 @@ public class HashTableReentrantCallbackTests
 
         public bool KeepsOrder => Moves.Length > 0;
 
+        public ISet<TKey>? AsSet { get; init; }
+
         public static Table<TKey> Of(
             IDictionary<TKey, int> d,
             Func<TKey, int, bool> tryAdd,
@@ -246,6 +287,7 @@ public class HashTableReentrantCallbackTests
             Action? dispose = null,
             (string Name, Action<TKey> Run)[]? moves = null) => new()
             {
+                AsSet = s,
                 TryAdd = (key, _) => s.Add(key),
                 Remove = s.Remove,
                 Contains = s.Contains,
@@ -402,8 +444,8 @@ public class HashTableReentrantCallbackTests
 
     public static TheoryData<string> Tables() => new(s_kinds);
 
-    // The small types compare the key with every other one instead of hashing it. That ends in any case, so they look for
-    // a change only once it has.
+    // The small types compare the key with every other one instead of hashing it. That ends in any case, so with class keys
+    // they look for a change only once it has. With struct keys they do so after each comparison.
     private static readonly string[] s_hashingKinds = [.. s_kinds.Where(kind => !kind.StartsWith("Small"))];
 
     public static TheoryData<string> HashingTables() => new(s_hashingKinds);
@@ -413,6 +455,8 @@ public class HashTableReentrantCallbackTests
         [.. s_hashingKinds.Where(kind => !kind.StartsWith("HashCaching") && !kind.StartsWith("Linked"))];
 
     public static TheoryData<string> RehashingTables() => new(s_rehashingKinds);
+
+    private static readonly string[] s_sets = [.. s_kinds.Where(kind => kind.EndsWith("Set") && !kind.Contains("Multi"))];
 
     // Applies the change, and returns the ids the table should hold after it, in the order they were added.
     private static int[] Apply<TKey>(Table<TKey> table, Change change, Func<int, TKey> key) where TKey : notnull
@@ -432,6 +476,8 @@ public class HashTableReentrantCallbackTests
     public static TheoryData<string, Change> HashingTablesAndChanges() => WithChanges(s_hashingKinds);
 
     public static TheoryData<string, Change> RehashingTablesAndChanges() => WithChanges(s_rehashingKinds);
+
+    public static TheoryData<string, Change> SetsAndChanges() => WithChanges(s_sets);
 
     private static TheoryData<string, Change> WithChanges(string[] kinds)
     {
@@ -525,6 +571,11 @@ public class HashTableReentrantCallbackTests
                 MutationThrows<ClassKey>(kind, change, n);
             for (int n = EqualsToFind<StructKey>(kind).First; n <= EqualsToFind<StructKey>(kind).Absent; n++)
                 MutationThrows<StructKey>(kind, change, n);
+            for (int n = EqualsToFind<NoDefaultKey>(kind).First; n <= EqualsToFind<NoDefaultKey>(kind).Absent; n++)
+            {
+                if (!AsksVacantSlots(kind))
+                    MutationThrows<NoDefaultKey>(kind, change, n);
+            }
         });
 
     // The calls of Equals that look a key up: the first at which a change matters, and how many it takes to find key 3, and
@@ -543,11 +594,14 @@ public class HashTableReentrantCallbackTests
         if (kind.StartsWith("Linked"))
             return (first, first, first + 2);
 
-        // Without a hash or a tag per slot, a struct key is also asked whether each slot is vacant.
-        return first == 1 || kind.StartsWith("HashCaching") || kind.StartsWith("Swiss")
-            ? (first, first + 2, first + 2)
-            : (2, 7, 8);
+        // A struct key may also be asked whether each slot is vacant.
+        return first == 1 || !AsksVacantSlots(kind) ? (first, first + 2, first + 2) : (2, 7, 8);
     }
+
+    // Whether the table calls the Equals of a struct key to see that a slot is vacant. The others keep a hash or a tag per
+    // slot, or have no vacant ones where they search.
+    private static bool AsksVacantSlots(string kind) =>
+        !(kind.StartsWith("HashCaching") || kind.StartsWith("Swiss") || kind.StartsWith("Linked") || kind.StartsWith("Small"));
 
     private static void MutationThrows<TKey>(string kind, Change change, int nthEquals) where TKey : IKey<TKey>
     {
@@ -578,6 +632,11 @@ public class HashTableReentrantCallbackTests
                 LookupThrows<ClassKey>(kind, change, n);
             for (int n = EqualsToFind<StructKey>(kind).First; n <= EqualsToFind<StructKey>(kind).Absent; n++)
                 LookupThrows<StructKey>(kind, change, n);
+            for (int n = EqualsToFind<NoDefaultKey>(kind).First; n <= EqualsToFind<NoDefaultKey>(kind).Absent; n++)
+            {
+                if (!AsksVacantSlots(kind))
+                    LookupThrows<NoDefaultKey>(kind, change, n);
+            }
         });
 
     private static void LookupThrows<TKey>(string kind, Change change, int nthEquals) where TKey : IKey<TKey>
@@ -603,6 +662,70 @@ public class HashTableReentrantCallbackTests
 
             Assert.True(Callback.Disarm());
             AssertHolds(table, expected, TKey.Create, key => key.Id);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(SetsAndChanges))]
+    public void SetOperation_WhoseElementChangesTheSetInEquals_ThrowsAndKeepsOnlyThatChange(string kind, Change change)
+    {
+        SetOperationThrows<ClassKey>(kind, change, (_, n, action) => Callback.OnEquals(n, action));
+        SetOperationThrows<StructKey>(kind, change, (_, n, action) => Callback.OnEquals(n, action));
+    }
+
+    [Theory]
+    [MemberData(nameof(SetsAndChanges))]
+    public void SetOperation_WhoseElementChangesTheSetInGetHashCode_ThrowsAndKeepsOnlyThatChange(string kind, Change change)
+    {
+        // The others are hashed first, for their HashSet.
+        SetOperationThrows<SelfHashingKey>(kind, change, (others, n, action) => Callback.OnHash(others.Count() + n, action));
+    }
+
+    // Arms the action for the nth element of the set that is looked up among the others.
+    private static void SetOperationThrows<TKey>(string kind, Change change, Action<IEnumerable<TKey>, int, Action> arm)
+        where TKey : IKey<TKey>
+    {
+        foreach ((string name, IEnumerable<TKey> others, Action<ISet<TKey>, IEnumerable<TKey>> run) in ComparingSetOperations<TKey>())
+        {
+            for (int n = 1; n <= 3; n++)
+            {
+                Table<TKey> table = CreateFilled<TKey, LastSlotHasher<TKey>>(kind, TKey.Create);
+                int[] expected = [];
+                arm(others, n, () => expected = Apply(table, change, TKey.Create));
+
+                Exception? thrown = Record.Exception(() => run(table.AsSet!, others));
+
+                // Where key 3 is not the last element of the table, it can end the operation before the last lookup.
+                if (!Callback.Disarm())
+                {
+                    Assert.True(n > 1, name);
+                    Assert.Null(thrown);
+                    break;
+                }
+
+                Assert.True(thrown is InvalidOperationException, $"{name}, lookup {n}: {thrown}");
+                AssertHolds(table, expected, TKey.Create, key => key.Id);
+            }
+        }
+    }
+
+    // Operations on a set of 1, 2 and 3 that look its elements up in a HashSet of the others. That compares keys with the
+    // same hash code: a key with itself, and 3 with 50.
+    private static IEnumerable<(string Name, IEnumerable<TKey> Others, Action<ISet<TKey>, IEnumerable<TKey>> Run)>
+        ComparingSetOperations<TKey>() where TKey : IKey<TKey>
+    {
+        foreach (int[] others in (int[][])[[1, 2, 3], [1, 2, 50], [1, 2, 3, 4], [1, 2, 4, 50]])
+        {
+            IEnumerable<TKey> keys = others.Select(TKey.Create);
+            string name = $"of {string.Join(", ", others)}";
+            yield return ($"IntersectWith {name}", keys, (set, other) => set.IntersectWith(other));
+            yield return ($"IsSubsetOf {name}", keys, (set, other) => set.IsSubsetOf(other));
+
+            // These two compare the counts first.
+            if (others.Length == 3)
+                yield return ($"SetEquals {name}", keys, (set, other) => set.SetEquals(other));
+            else
+                yield return ($"IsProperSubsetOf {name}", keys, (set, other) => set.IsProperSubsetOf(other));
         }
     }
 
@@ -1154,32 +1277,89 @@ public class HashTableReentrantCallbackTests
                     foreach (int wanted in (int[])[n, 50])
                     {
                         var dictionary = new LinkedDictionary<int, ClassKey, LastSlotIntHasher>(LargeCapacity);
-                        var table = new Table<int>
-                        {
-                            TryAdd = (key, value) => dictionary.TryAdd(key, new ClassKey(value)),
-                            Remove = dictionary.Remove,
-                            Contains = dictionary.ContainsKey,
-                            TryGet = key => dictionary.TryGetValue(key, out ClassKey? value) ? value!.Id : null,
-                            Keys = () => dictionary.Keys,
-                            Count = () => dictionary.Count,
-                            Clear = dictionary.Clear,
-                            TrimExcess = dictionary.TrimExcess,
-                            EnsureCapacity = capacity => dictionary.EnsureCapacity(capacity),
-                        };
-                        for (int id = 1; id <= 3; id++)
-                            table.TryAdd(id, id);
-                        int[] expected = [];
-                        Callback.OnEquals(n, () => expected = Apply(table, change, id => id));
-
-                        Assert.Throws<InvalidOperationException>(() => dictionary.ContainsValue(new ClassKey(wanted)));
-
-                        Assert.True(Callback.Disarm());
-                        Assert.Equal(expected.Contains(3), dictionary.ContainsValue(new ClassKey(3)));
-                        AssertHolds(table, expected, id => id, key => key);
+                        ValueThrows(
+                            dictionary, dictionary.TrimExcess, dictionary.EnsureCapacity, change, n,
+                            () => dictionary.ContainsValue(new ClassKey(wanted)));
                     }
                 }
             }
         });
+
+    [Theory]
+    [InlineData(Change.Trim)]
+    [InlineData(Change.Grow)]
+    [InlineData(Change.Clear)]
+    [InlineData(Change.Add)]
+    [InlineData(Change.RemoveOther)]
+    public void LinkedOrSmallDictionary_ChangedByTheValueOfAPairBeingRemoved_Throws(Change change)
+    {
+        // The pair was compared with the value the key had before the change, and the key then removed with any value.
+        foreach (int wanted in (int[])[3, 50])
+        {
+            KeyValuePair<int, ClassKey?> pair = new(3, new ClassKey(wanted));
+            var linked = new LinkedDictionary<int, ClassKey, LastSlotIntHasher>(LargeCapacity);
+            ValueThrows(linked, linked.TrimExcess, linked.EnsureCapacity, change, 1, () => RemovePair(linked, pair));
+            var small = new SmallDictionary<int, ClassKey>(LargeCapacity);
+            ValueThrows(small, small.TrimExcess, small.EnsureCapacity, change, 1, () => RemovePair(small, pair));
+        }
+    }
+
+    private static bool RemovePair<TKey, TValue>(IDictionary<TKey, TValue> dictionary, KeyValuePair<TKey, TValue> pair) =>
+        dictionary.Remove(pair);
+
+    private static void ValueThrows(
+        IDictionary<int, ClassKey?> dictionary, Action trimExcess, Func<int, int> ensureCapacity, Change change, int nthEquals,
+        Func<bool> call)
+    {
+        var table = new Table<int>
+        {
+            TryAdd = (key, value) => { dictionary.Add(key, new ClassKey(value)); return true; },
+            Remove = dictionary.Remove,
+            Contains = dictionary.ContainsKey,
+            TryGet = key => dictionary.TryGetValue(key, out ClassKey? value) ? value!.Id : null,
+            Keys = () => dictionary.Keys,
+            Count = () => dictionary.Count,
+            Clear = dictionary.Clear,
+            TrimExcess = trimExcess,
+            EnsureCapacity = capacity => ensureCapacity(capacity),
+        };
+        for (int id = 1; id <= 3; id++)
+            table.TryAdd(id, id);
+        int[] expected = [];
+        Callback.OnEquals(nthEquals, () => expected = Apply(table, change, id => id));
+
+        Assert.Throws<InvalidOperationException>(() => call());
+
+        Assert.True(Callback.Disarm());
+        AssertHolds(table, expected, id => id, key => key);
+    }
+
+    [Fact]
+    public void LinkedOrSmallDictionary_RemovingAPair_DoesNotRemoveAValueThatReplacedIt()
+    {
+        // They used to search for the key twice, once to compare the value and once to remove the key. A callback of the
+        // second search that replaced the value lost the new one.
+        foreach (Func<IDictionary<ClassKey, int>> create in (Func<IDictionary<ClassKey, int>>[])
+            [() => new LinkedDictionary<ClassKey, int, LastSlotHasher<ClassKey>>(), () => new SmallDictionary<ClassKey, int>()])
+        {
+            foreach (Action<int, Action> on in (Action<int, Action>[])[Callback.OnHash, Callback.OnEquals])
+            {
+                for (int n = 1; n <= 8; n++)
+                {
+                    IDictionary<ClassKey, int> dictionary = create();
+                    for (int id = 1; id <= 3; id++)
+                        dictionary.Add(new ClassKey(id), id);
+                    on(n, () => dictionary[new ClassKey(3)] = 4);
+
+                    bool removed = RemovePair(dictionary, new(new ClassKey(3), 3));
+
+                    bool replaced = Callback.Disarm();
+                    Assert.Equal(!replaced, removed);
+                    Assert.Equal(replaced ? [1, 2, 4] : [1, 2], dictionary.Values);
+                }
+            }
+        }
+    }
 
     [Fact]
     public void LinkedDictionary_WhoseValueMovesEntriesInContainsValue_Throws()
