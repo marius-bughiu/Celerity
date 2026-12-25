@@ -777,6 +777,7 @@ public class CelerityMultiMap<TKey, TValue, THasher>
         TKey?[] keys = _keys;
         List<TValue?>?[] groups = _groups;
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
+        ref List<TValue?>? groupsRef = ref MemoryMarshal.GetArrayDataReference(groups);
         int mask = keys.Length - 1;
         int i = startIndex;
         int j = i;
@@ -802,10 +803,16 @@ public class CelerityMultiMap<TKey, TValue, THasher>
             // into the vacated slot instead of leaving a stale copy there. The table is then
             // valid at every hasher call (the cluster stays contiguous and the removed entry
             // stays reachable), so a hasher that throws mid-shift leaves it intact.
+            // The groups are swapped through references: each indexed store would check the
+            // array's element type.
             ref TKey? gapKey = ref Unsafe.Add(ref keysRef, (nint)(uint)i);
+            ref List<TValue?>? gapGroup = ref Unsafe.Add(ref groupsRef, (nint)(uint)i);
+            ref List<TValue?>? candidateGroup = ref Unsafe.Add(ref groupsRef, (nint)(uint)j);
             Unsafe.Add(ref keysRef, (nint)(uint)j) = gapKey;
             gapKey = candidateKey;
-            (groups[i], groups[j]) = (groups[j], groups[i]);
+            List<TValue?>? removedGroup = gapGroup;
+            gapGroup = candidateGroup;
+            candidateGroup = removedGroup;
             i = j;
         }
 
