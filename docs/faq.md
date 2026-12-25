@@ -75,9 +75,15 @@ Run a representative key sample through `HashQualityEvaluator.Evaluate<T, THashe
 Yes — implement `IHashProvider<T>` as a `struct` and pass it as the hasher type argument:
 
 ```csharp
+using System.Runtime.CompilerServices;
+using Celerity.Hashing;
+
 struct MyHasher : IHashProvider<int> {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public int Hash(int key) => key * 2654435761;   // Knuth multiplicative
+    public int Hash(int key) {
+        uint product = unchecked((uint)key * 2654435761);     // Knuth multiplicative
+        return unchecked((int)(product ^ (product >> 16)));   // the low bits pick the slot, so fold the high ones in
+    }
 }
 ```
 
