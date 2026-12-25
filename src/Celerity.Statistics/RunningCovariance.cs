@@ -39,7 +39,8 @@ namespace Celerity.Statistics;
 /// squared deviations, so for <c>n</c> pairs the variances and covariance can overflow from a
 /// spread of about <c>2.7e154 / √n</c>: <c>1.9e154</c> for two, <c>8.5e150</c> for ten million.
 /// <see cref="Slope"/> and <see cref="Correlation"/> are then wrong or <see cref="double.NaN"/>.
-/// The same happens below a spread of about <c>1e-160</c>, where the variances underflow to <c>0</c>.
+/// The same happens below a spread of about <c>1e-160</c>, where the variances lose their digits
+/// until they read <c>0</c> near <c>1e-162</c>.
 /// The means can overflow too: an <c>x</c> of <see cref="double.MaxValue"/> followed by its
 /// negation reports a <see cref="MeanX"/> of <c>−∞</c>, not <c>0</c>. Scale such values before
 /// accumulating.
