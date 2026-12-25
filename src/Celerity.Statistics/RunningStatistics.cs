@@ -57,10 +57,10 @@ namespace Celerity.Statistics;
 /// for <c>n</c> values <see cref="Variance"/> can reach infinity from a spread of about
 /// <c>2.7e154 / √n</c>: <c>1.9e154</c> for two, <c>8.5e150</c> for ten million.
 /// <see cref="Skewness"/> and <see cref="Kurtosis"/> add up third and fourth powers, so they give
-/// out sooner, from about <c>1.2e103 / ∛n</c> and <c>2.1e77 / ∜n</c>. Tiny spreads underflow:
-/// <see cref="Kurtosis"/> falls towards <c>−3</c> below about <c>1e-77</c>, <see cref="Skewness"/>
-/// towards <c>0</c> below about <c>1e-105</c>, and <see cref="Variance"/> towards <c>0</c> below
-/// about <c>1e-158</c>.
+/// out sooner, from about <c>1.2e103 / ∛n</c> and <c>2.1e77 / ∜n</c>. Tiny spreads underflow.
+/// Where depends on the count, but it is always below <c>1e-66</c> for <see cref="Kurtosis"/>,
+/// which falls towards <c>−3</c>, and below <c>1e-94</c> and <c>1e-151</c> for
+/// <see cref="Skewness"/> and <see cref="Variance"/>, which fall towards <c>0</c>.
 /// </para>
 /// <para>
 /// Near the top of the range, the two one-pass shapes fail on opposite inputs rather than one
