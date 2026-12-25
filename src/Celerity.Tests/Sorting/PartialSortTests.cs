@@ -310,11 +310,12 @@ public class PartialSortTests
     public void SelectAndSort_ShouldLeaveAPermutation_WhenTheComparerThrows(int length, int count)
     {
         // Every value is distinct, so an element lost to a copy of its neighbour always shows. The
-        // insertion sort moves small values step by step, but large ones and references in one go.
+        // insertion sort moves small values step by step, but large ones and any that hold a reference in one go.
         int[] numbers = Shuffled(length, seed: count);
 
         AssertPermutationAfterEveryThrow(numbers, count);
         AssertPermutationAfterEveryThrow(numbers.Select(n => (n, 0L, 0L, 0L, 0L)).ToArray(), count);
+        AssertPermutationAfterEveryThrow(numbers.Select(n => (n, $"s{n}")).ToArray(), count);
         AssertPermutationAfterEveryThrow(numbers.Select(n => new Version(n, 0)).ToArray(), count);
     }
 
