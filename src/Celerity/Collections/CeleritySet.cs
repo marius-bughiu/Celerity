@@ -15,7 +15,7 @@ namespace Celerity.Collections;
 /// The hasher used to compute element hashes. Must be a value type implementing
 /// <see cref="IHashProvider{T}"/> so the JIT can devirtualize and inline it.
 /// </typeparam>
-public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : struct, IHashProvider<T>
+public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T>, IVersioned where THasher : struct, IHashProvider<T>
 {
     /// <summary>
     /// The default initial capacity of the set if no capacity is specified.
@@ -478,6 +478,8 @@ public class CeleritySet<T, THasher> : ISet<T>, IReadOnlySet<T> where THasher : 
     void ICollection<T>.Add(T item) => TryAdd(item);
 
     bool ICollection<T>.IsReadOnly => false;
+
+    int IVersioned.Version => _version;
 
     /// <summary>
     /// A struct enumerator over a <see cref="CeleritySet{T,THasher}"/>. Because

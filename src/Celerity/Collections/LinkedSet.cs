@@ -64,7 +64,7 @@ namespace Celerity.Collections;
 /// The hasher used to compute element hashes. Must be a value type implementing
 /// <see cref="IHashProvider{T}"/> so the JIT can devirtualize and inline it.
 /// </typeparam>
-public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>
+public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>, IVersioned
     where THasher : struct, IHashProvider<T>
 {
     /// <summary>
@@ -267,18 +267,29 @@ public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>
     /// </returns>
     public bool Remove(T item)
     {
+        // The same search as Find, which also keeps the entry before this one in the chain.
         int hash = HashOf(item);
         Entry[] entries = _entries;
+        int version = _version;
         int prev = Nil;
         int index = _buckets[hash & _mask] - 1;
         while (index != Nil)
         {
             ref Entry entry = ref entries[index];
-            if (Matches(ref entry, item, hash))
+            if (typeof(T).IsValueType || entry.Hash == hash)
             {
-                RemoveEntry(index, prev);
-                return true;
+                if (EqualityComparer<T>.Default.Equals(entry.Item, item))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    RemoveEntry(index, prev);
+                    return true;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
             }
+
             prev = index;
             index = entry.ChainNext;
         }
@@ -569,6 +580,8 @@ public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>
 
     bool ICollection<T>.IsReadOnly => false;
 
+    int IVersioned.Version => _version;
+
     /// <summary>
     /// A struct enumerator over a <see cref="LinkedSet{T,THasher}"/>, in insertion order. Because it
     /// is a struct, iterating it via <c>foreach</c> avoids the allocation that a compiler-generated
@@ -684,26 +697,37 @@ public class LinkedSet<T, THasher> : ISet<T>, IReadOnlySet<T>
         return default(THasher).Hash(item);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool Matches(ref Entry entry, T item, int hash) =>
-        // For a value-type element the comparer is a JIT intrinsic, as cheap as the stored-hash test,
-        // so the hash test only pays for itself on reference elements, whose Equals may be expensive.
-        // typeof(T).IsValueType is a JIT-time constant, so each instantiation keeps one form.
-        typeof(T).IsValueType
-            ? EqualityComparer<T>.Default.Equals(entry.Item, item)
-            : entry.Hash == hash && EqualityComparer<T>.Default.Equals(entry.Item, item);
-
     // Returns the entry holding `item`, or Nil when it is absent.
+    //
+    // For a value-type element the comparer is a JIT intrinsic, as cheap as the stored-hash test, so the
+    // hash test only pays for itself on reference elements, whose Equals may be expensive.
+    // typeof(T).IsValueType is a JIT-time constant, so each instantiation keeps one form.
+    //
+    // An Equals can change the set. The entry found may then hold another element or none, and after a Clear
+    // every link leads to entry 0, its own included, so the search would never end. It throws as soon as the
+    // version has moved. See CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(T item, int hash)
     {
         Entry[] entries = _entries;
+        int version = _version;
         int index = _buckets[hash & _mask] - 1;
         while (index != Nil)
         {
             ref Entry entry = ref entries[index];
-            if (Matches(ref entry, item, hash))
-                return index;
+            if (typeof(T).IsValueType || entry.Hash == hash)
+            {
+                if (EqualityComparer<T>.Default.Equals(entry.Item, item))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    return index;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+            }
+
             index = entry.ChainNext;
         }
         return Nil;
