@@ -688,7 +688,7 @@ public class CelerityMultiMapEnumerationTests
         get
         {
             var cases = new TheoryData<string, int, bool>();
-            foreach (string change in new[] { "RemoveAll", "Remove", "Clear", "RemoveAndAddAgain", "AddOthers", "TrimExcess" })
+            foreach (string change in new[] { "RemoveAll", "Remove", "Clear", "RemoveAndAddAgain", "Rename", "AddOthers", "TrimExcess" })
             {
                 foreach (int key in new[] { 0, 1 }) // 0 is the default key, which is stored apart
                 {
@@ -726,6 +726,10 @@ public class CelerityMultiMapEnumerationTests
                     case "Remove": while (map.TryGetValues(key, out var group)) map.Remove(key, group.First()); break;
                     case "Clear": map.Clear(); break;
                     case "RemoveAndAddAgain": map.RemoveAll(key); map.Add(key, 99); break;
+                    case "Rename": // Count and ValueCount stay the same
+                        foreach (int value in map[key].ToArray()) map.Add(200, value);
+                        map.RemoveAll(key);
+                        break;
                     case "AddOthers": for (int other = 100; other < 300; other++) map.Add(other, other); break;
                     default: map.TrimExcess(); break;
                 }
