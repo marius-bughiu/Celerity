@@ -15,7 +15,7 @@ One `Observe(key)` fans the key into four bounded sketches:
 | Signal | Structure | Guarantee |
 |---|---|---|
 | per-key **rate** | `CountMinSketch` | never underestimates |
-| **top offenders** | `TopKSketch` (Space-Saving) | `O(k)` memory; never misses a key above `Total / OffenderCapacity` |
+| **top offenders** | `TopKSketch` (Space-Saving) | `O(k)` memory; a full report never misses a key above `Total / OffenderCapacity`, or twice that across merged trackers |
 | **distinct volume** | `HyperLogLog` | ~0.8% error from 16 KB |
 | **first-seen** (new key) | `BloomFilter` | no false negatives |
 

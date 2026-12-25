@@ -289,6 +289,61 @@ public class AbuseTrackerOptionsTests
             $"offender estimate {attacker.EstimatedCount} underestimated the true {attackerHits}");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Snapshot_ShouldStillSurfaceAKeyAboveTheRaisedThreshold_WhenTrackersWereMerged(int levels)
+    {
+        // A merge takes over only what the other tracker still monitors, so each level of merging can lose as much
+        // of a key as one tracker can: TotalObservations / OffenderCapacity.
+        int aboveTheThreshold = 0;
+        for (int seed = 0; seed < 300; seed++)
+        {
+            var random = new Random(seed);
+            var options = new AbuseTrackerOptions
+            {
+                OffenderCapacity = random.Next(levels + 2, 9),
+                RateEpsilon = 0.01,
+                DistinctPrecision = 4,
+                TrackFirstSeen = false,
+            };
+            var truth = new Dictionary<string, long>();
+
+            StringAbuseTracker Build(int level)
+            {
+                var tracker = new StringAbuseTracker(options);
+                if (level > 0)
+                {
+                    for (int lane = random.Next(2, 5); lane > 0; lane--)
+                        tracker.Merge(Build(level - 1));
+                    return tracker;
+                }
+
+                for (int i = random.Next(1, 60); i > 0; i--)
+                {
+                    string key = random.Next(2) == 0 ? "hot" : $"cold-{random.Next(1_000)}";
+                    truth[key] = truth.GetValueOrDefault(key) + 1;
+                    tracker.Observe(key);
+                }
+
+                return tracker;
+            }
+
+            StringAbuseTracker merged = Build(levels);
+            HashSet<string> reported = merged.Snapshot(options.OffenderCapacity).Offenders.Select(o => o.Key).ToHashSet();
+            foreach ((string key, long count) in truth)
+            {
+                if (count * options.OffenderCapacity <= merged.TotalObservations * (levels + 1))
+                    continue;
+
+                aboveTheThreshold++;
+                Assert.Contains(key, reported);
+            }
+        }
+
+        Assert.True(aboveTheThreshold > 100, $"only {aboveTheThreshold} keys were above the threshold");
+    }
+
     [Fact]
     public void EstimateDistinctKeys_ShouldBeMoreAccurate_WhenDistinctPrecisionIsHigher()
     {

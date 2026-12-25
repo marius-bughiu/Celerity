@@ -41,6 +41,17 @@ public sealed class AbuseTrackerOptions
     /// <c>O(k)</c> regardless of stream cardinality, and it never misses a key whose true frequency exceeds
     /// <c>TotalObservations / OffenderCapacity</c>. Must be between 1 and 805,306,368. Default <c>128</c>.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Every level of merging raises that limit by as much again, because a merge takes over only the offenders the
+    /// other tracker still monitors. So the report of a <see cref="StripedAbuseTracker{TKey, THasher}"/> never misses
+    /// a key above twice the limit.
+    /// </para>
+    /// <para>
+    /// If you raise the capacity, lower <see cref="RateEpsilon"/> too, for the reason given there. Both limits are for
+    /// a report of all <c>OffenderCapacity</c> offenders; a shorter one holds those with the highest estimates.
+    /// </para>
+    /// </remarks>
     public int OffenderCapacity { get; init; } = 128;
 
     /// <summary>
