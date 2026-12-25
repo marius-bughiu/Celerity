@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Celerity.Primitives;
 
 namespace Celerity.Sorting;
@@ -46,11 +47,21 @@ namespace Celerity.Sorting;
 /// devirtualizes and inlines the comparison — the same zero-cost-abstraction rule the rest of
 /// Celerity follows. Neither form is stable.
 /// </para>
+/// <para>
+/// <b>Comparer contract.</b> If the comparer or a <c>CompareTo</c> throws, the exception propagates unchanged. After
+/// <c>Select</c> and <c>Sort</c> the span still holds a permutation of its input: no element is lost or
+/// duplicated. <c>TopK</c> never writes to its source, and its destination then holds no meaningful
+/// result. If the comparer is not a consistent total order, the result is unspecified, but
+/// <c>Select</c> and <c>Sort</c> still leave a permutation.
+/// </para>
 /// </remarks>
 public static class PartialSort
 {
     // Below this width the partition bookkeeping costs more than just sorting the range outright.
     private const int SortThreshold = 16;
+
+    // The largest element, in bytes, that the insertion sort moves one step at a time.
+    private const int MaxSteppedSize = 24;
 
     /// <summary>
     /// Rearranges <paramref name="keys"/> so that its first <paramref name="count"/> elements are
@@ -357,17 +368,40 @@ public static class PartialSort
 
         if (keys.Length <= SortThreshold)
         {
+            // Insertion sort that never has an element only in a local while the comparer runs, so a comparer that
+            // throws cannot lose one. Small plain values are swapped into place one step at a time. That doubles the
+            // stores, which costs too much for large values, and for references, whose every store has a GC write
+            // barrier. Those move once their place is known.
             for (int i = 1; i < keys.Length; i++)
             {
                 T item = keys[i];
-                int j = i - 1;
-                while (j >= 0 && comparer.Compare(keys[j], item) > 0)
+                int at = i;
+                while (at > 0)
                 {
-                    keys[j + 1] = keys[j];
-                    j--;
+                    T previous = keys[at - 1];
+                    if (comparer.Compare(previous, item) <= 0)
+                    {
+                        break;
+                    }
+
+                    if (!RuntimeHelpers.IsReferenceOrContainsReferences<T>() && Unsafe.SizeOf<T>() <= MaxSteppedSize)
+                    {
+                        keys[at] = previous;
+                        keys[at - 1] = item;
+                    }
+
+                    at--;
                 }
 
-                keys[j + 1] = item;
+                if ((RuntimeHelpers.IsReferenceOrContainsReferences<T>() || Unsafe.SizeOf<T>() > MaxSteppedSize) && at < i)
+                {
+                    for (int k = i; k > at; k--)
+                    {
+                        keys[k] = keys[k - 1];
+                    }
+
+                    keys[at] = item;
+                }
             }
 
             return;
