@@ -634,10 +634,15 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
 
     // Hashes the item first, so that a hasher that changes the table has done so before any array is read (see
     // CallbackGuard). Nothing after that calls code outside this type.
+    //
+    // Two methods, for speed: if the search computed the hash itself, the JIT of .NET 10 would repeat the caller's null
+    // check and array offset in every iteration of a loop of lookups.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(int item)
+    private int ProbeForItem(int item) => ProbeForItem(item, _hasher.Hash(item));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ProbeForItem(int item, int hash)
     {
-        int hash = _hasher.Hash(item);
         int[] slots = _slots;
         ref int slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;

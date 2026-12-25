@@ -1005,10 +1005,16 @@ public class IntDictionary<TValue, THasher>
 
     // Hashes the key first, so that a hasher that changes the table has done so before any array is read (see
     // CallbackGuard). Nothing after that calls code outside this type.
+    //
+    // Two methods, for speed. If the search computed the hash itself, the JIT of .NET 10 would repeat the caller's null
+    // check and array offset in every iteration of a loop of lookups. If TryGetValue computed it, that would be too big
+    // to be inlined without a profile.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(int key)
+    private int ProbeForKey(int key) => ProbeForKey(key, _hasher.Hash(key));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ProbeForKey(int key, int hash)
     {
-        int hash = _hasher.Hash(key);
         int[] keys = _keys;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;

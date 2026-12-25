@@ -1004,10 +1004,14 @@ public class LongDictionary<TValue, THasher>
 
     // Hashes the key first, so that a hasher that changes the table has done so before any array is read (see
     // CallbackGuard). Nothing after that calls code outside this type.
+    //
+    // Two methods, for speed: see IntDictionary.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(long key)
+    private int ProbeForKey(long key) => ProbeForKey(key, _hasher.Hash(key));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ProbeForKey(long key, int hash)
     {
-        int hash = _hasher.Hash(key);
         long[] keys = _keys;
         ref long keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;

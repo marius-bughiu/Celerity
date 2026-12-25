@@ -634,10 +634,14 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
 
     // Hashes the item first, so that a hasher that changes the table has done so before any array is read (see
     // CallbackGuard). Nothing after that calls code outside this type.
+    //
+    // Two methods, for speed: see IntSet.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForItem(long item)
+    private int ProbeForItem(long item) => ProbeForItem(item, _hasher.Hash(item));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ProbeForItem(long item, int hash)
     {
-        int hash = _hasher.Hash(item);
         long[] slots = _slots;
         ref long slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
