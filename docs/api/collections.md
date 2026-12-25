@@ -44,7 +44,9 @@ It applies to this type, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood`, `H
 - When `SwissDictionary` or `SwissSet` throws during a resize, the callback's changes are undone, and the table holds what it did before the resize. During that resize the hasher sees a partly filled table, so it can fail to find or remove a key that has not been moved yet.
 - Overwriting the value of a key that is already present does not count as a change, except in `CelerityMultiSet`, where a new count for an element does. A value that the hasher overwrites during a resize can be lost. In `SwissDictionary`, overwriting a key that the resize has not moved yet adds it, so the call throws.
 - An enumerator that the hasher makes while a removal moves entries stays usable after that removal, but can then skip or repeat an entry.
-- A *value's* `Equals` is checked in `CelerityMultiMap.Remove(key, value)` and in the `ContainsValue` of the pooled and linked dictionaries, but not elsewhere.
+- Some calls search the table several times, and a change made between two searches goes unnoticed. Most set operations, such as `UnionWith`, `ExceptWith`, `IsSupersetOf` and `Overlaps`, search once per element, so their result can then mix what the set held before and after the change. Removing a pair (`ICollection<KeyValuePair<TKey, TValue>>.Remove`) searches once to compare the value and once to remove the key, so it can remove a value that has just replaced the one it compared. `LinkedDictionary` and `SmallDictionary` search only once for that, so there only the value's own `Equals` can cause it.
+- `IntersectWith`, `IsSubsetOf`, `IsProperSubsetOf` and `SetEquals` look the set's elements up in a copy of the other collection. That calls the elements' own `GetHashCode` and `Equals`, and the call throws if one of them changes the set. `IntersectWith` then removes elements one at a time, like `ExceptWith`.
+- A *value's* `Equals` is checked in `CelerityMultiMap.Remove(key, value)`, in the `ContainsValue` of the pooled and linked dictionaries, and in the removal of a pair from a linked or small one, but not elsewhere.
 
 ### Constructors
 

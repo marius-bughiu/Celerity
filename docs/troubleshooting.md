@@ -83,7 +83,7 @@ When building from a source that may contain duplicates, de-duplicate first (e.g
 Collection was modified; enumeration operation may not execute.
 ```
 
-**Cause:** You mutated the dictionary/set (add, remove, `Clear`, indexer-insert of a new key) while enumerating it. The struct enumerator detects this on the next `MoveNext` / `Reset`, matching BCL semantics.
+**Cause:** You mutated the dictionary/set (add, remove, `Clear`, indexer-insert of a new key) while enumerating it. The struct enumerator detects this on the next `MoveNext` / `Reset`, matching BCL semantics. `IsSubsetOf`, `IsProperSubsetOf` and `SetEquals` enumerate the set they are called on, so they can throw this too, if an element's `Equals` or `GetHashCode` changes the set: see the next entry.
 
 **Fix:** Don't mutate during enumeration. Snapshot the keys to remove, then mutate after the loop:
 
