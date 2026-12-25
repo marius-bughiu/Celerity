@@ -6496,8 +6496,8 @@ after construction.
 A key's `Equals` must not change the cache that is calling it, by adding, removing, evicting or
 clearing. If it does so while the call compares keys, the call throws `InvalidOperationException`,
 lookups included, and the cache keeps what the callback did. Looking up a key or overwriting its value
-is no change, even where it reorders the entries. In a `TtlCache`, though, any write or `Remove` first
-purges expired entries, and that is one. The hasher runs before the index is read, so a change it makes
+is no change, even where it reorders the entries. In a `TtlCache`, though, a write or `Remove` first
+drops expired entries, and that is one. The hasher runs before the index is read, so a change it makes
 is harmless: the call runs on the changed cache.
 
 Until [#544](https://github.com/marius-bughiu/Celerity/issues/544) the index was a `CelerityDictionary<TKey, int, THasher>`. Its linear probing suited a
