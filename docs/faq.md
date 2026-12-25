@@ -50,7 +50,9 @@ Yes. `default(TKey)` would normally collide with the empty-slot sentinel used du
 
 ### Does `Remove` leave tombstones that degrade performance?
 
-No. Removal uses **backward-shift deletion**: the following entries in the probe chain are shifted into the freed slot, so the table stays tombstone-free and lookup performance doesn't degrade after many removals — no periodic rehash needed.
+Only in `SwissDictionary` and `SwissSet`. A removal there can leave a tombstone, which lookups step over until an add reuses the slot or rehashes the table. Removals never rehash, so after a bulk removal call `TrimExcess()`, which drops every tombstone, as `Clear()` does.
+
+No other table leaves any. The linear-probing ones use **backward-shift deletion**: the following entries in the probe chain are shifted into the freed slot. The chained ones (`LinkedDictionary`, `LinkedSet`, `BiDictionary` and the caches) unlink the entry. Their lookups don't degrade after many removals, and they need no periodic rehash.
 
 ## Hashers
 
@@ -68,7 +70,7 @@ For `int` / `long` keys, no — `IntDictionary<TValue>`, `LongDictionary<TValue>
 
 ### How do I know if my hasher is good for my keys?
 
-Run a representative key sample through `HashQualityEvaluator.Evaluate<T, THasher>(keys)` offline. It returns a `HashQualityReport` with collision rate, max bucket load, chi-squared, and a normalized distribution score (`1.0` = ideal uniform). Compare candidates and pick the one that's both uniform and fast. See [hash quality evaluation](api/hashing.md#hash-quality-evaluation).
+Run a representative key sample through `HashQualityEvaluator.Evaluate<T, THasher>(keys)` offline. It returns a `HashQualityReport` with collision rate, max bucket load, chi-squared, and a normalized distribution score (`1.0` = ideal uniform). Compare candidates and pick the one that's both uniform and fast. For `SwissDictionary` and `SwissSet` the score is no guide: they [need a hasher that mixes](api/hashing.md#end-to-end-probe-analysis). See [hash quality evaluation](api/hashing.md#hash-quality-evaluation).
 
 ### Can I bring my own hash function?
 

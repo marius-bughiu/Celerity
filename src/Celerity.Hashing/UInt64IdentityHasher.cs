@@ -38,7 +38,8 @@ namespace Celerity.Hashing;
 /// <see cref="UInt64Murmur3Hasher"/>. As with <see cref="UInt32IdentityHasher"/>, Celerity's
 /// open-addressed, power-of-two-masked tables are <em>more</em> sensitive to a weak integer hash
 /// than the prime-bucketed BCL <see cref="System.Collections.Generic.Dictionary{TKey, TValue}"/>,
-/// and a fixed identity hash is <strong>not</strong> a HashDoS defence.
+/// <c>SwissDictionary</c> and <c>SwissSet</c> need a hasher that mixes even for sequential keys, and
+/// a fixed identity hash is <strong>not</strong> a HashDoS defence.
 /// </para>
 /// </remarks>
 public struct UInt64IdentityHasher : IHashProvider<ulong>

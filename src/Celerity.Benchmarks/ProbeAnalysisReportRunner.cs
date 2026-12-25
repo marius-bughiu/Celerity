@@ -2,7 +2,7 @@ using Celerity.Hashing;
 
 /// <summary>
 /// Offline probe-length / collision report for the integer hashers, driven through the same
-/// open-addressed linear-probing placement the Celerity collections use, printed as GitHub-flavored
+/// open-addressed linear-probing placement most Celerity tables use, printed as GitHub-flavored
 /// markdown so the measured numbers can be pasted into <c>docs/performance.md</c>.
 /// </summary>
 /// <remarks>
@@ -33,8 +33,8 @@ public static class ProbeAnalysisReportRunner
         Console.WriteLine("# End-to-end probe analysis");
         Console.WriteLine();
         Console.WriteLine($"{KeyCount} keys per shape, placed into an open-addressed power-of-two table at the " +
-                          "default 0.75 load factor with linear probing — exactly as the Celerity collections " +
-                          "store keys. Avg / max probe length are the number of slots a successful lookup reads; " +
+                          "default 0.75 load factor with linear probing — as most Celerity tables store " +
+                          "keys. Avg / max probe length are the number of slots a successful lookup reads; " +
                           "1.00 is ideal. Lower is better.");
         Console.WriteLine();
 

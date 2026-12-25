@@ -34,7 +34,8 @@ namespace Celerity.Hashing;
 /// <see cref="System.Collections.Generic.Dictionary{TKey, TValue}"/>: because the table masks off
 /// the low bits, keys whose low bits collide (e.g. multiples of the capacity) cluster into long
 /// probe chains. Identity is the right call only when the low bits of the keys are themselves well
-/// distributed.
+/// distributed, and never for <c>SwissDictionary</c> or <c>SwissSet</c>, which need a hasher that
+/// mixes even for sequential keys.
 /// </para>
 /// <para>
 /// A fixed identity (or any fixed-seed) hasher is <strong>not</strong> a HashDoS defence: an

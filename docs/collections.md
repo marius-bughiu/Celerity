@@ -59,8 +59,9 @@ var rh = new RobinHoodDictionary<int, string, Int32WangNaiveHasher>();
 rh[42] = "hello";
 
 // Swiss — SIMD group probing for lookup-heavy tables (large tables, many negative
-// lookups). One Vector128 compare tests 16 slots, filtered by a 7-bit tag.
-var swiss = new SwissDictionary<int, string, Int32WangNaiveHasher>();
+// lookups). One Vector128 compare tests 16 slots, filtered by a 7-bit tag. Needs a
+// hasher that mixes: Int32WangNaiveHasher crowds sequential ids into a few groups.
+var swiss = new SwissDictionary<int, string, Int32Murmur3Hasher>();
 swiss[42] = "hello";
 
 // HashCaching — a 32-bit fingerprint side array skips costly key equality on a
@@ -270,10 +271,10 @@ IReadOnlySet<int> asReadOnly = a;           // ISet<T> does not derive from IRea
 Console.WriteLine(asReadOnly.Overlaps(new[] { 5, 11 })); // true
 ```
 
-`SwissSet<T, THasher>` is the SIMD-probed set — the set counterpart of `SwissDictionary`. One `Vector128` compare tests a whole 16-slot group per membership check and filters candidates by a 7-bit hash tag before any element comparison, so negative `Contains` lookups (the common case for a set) stay cheap. Same API as `CeleritySet`, at the cost of one control byte per slot.
+`SwissSet<T, THasher>` is the SIMD-probed set — the set counterpart of `SwissDictionary`. One `Vector128` compare tests a whole 16-slot group per membership check and filters candidates by a 7-bit hash tag before any element comparison, so negative `Contains` lookups (the common case for a set) stay cheap. Same API as `CeleritySet`, at the cost of one control byte per slot. Like `SwissDictionary`, it needs a hasher that mixes.
 
 ```csharp
-var swissSeen = new SwissSet<int, Int32WangNaiveHasher>();
+var swissSeen = new SwissSet<int, Int32Murmur3Hasher>();
 swissSeen.Add(42);
 Console.WriteLine(swissSeen.Contains(999)); // false — negative lookup short-circuits on the group scan
 ```

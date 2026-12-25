@@ -138,7 +138,7 @@ foreach (var k in toRemove) dict.Remove(k);
 
 - **Enumerating or querying through the boxed interface or LINQ.** Keep hot loops on the concrete struct type — see [performance §2](performance.md#2-use-the-struct-fast-paths-not-the-boxed-interface).
 - **Table repeatedly resizing.** Pre-size `capacity` to the known final count — [performance §3](performance.md#3-pre-size-the-table-capacity).
-- **Hasher clustering your keys.** Measure with `HashQualityEvaluator` and escalate if the distribution score is poor — [performance §5](performance.md#5-choose-the-hasher-deliberately).
+- **Hasher clustering your keys.** Measure with `HashQualityEvaluator` and escalate if the distribution score is poor — [performance §5](performance.md#5-choose-the-hasher-deliberately). An identity or `WangNaive` hasher can slow down a `SwissDictionary` or `SwissSet` even with a perfect score: these two [need a hasher that mixes](api/hashing.md#end-to-end-probe-analysis).
 - **Wrong type for the key.** Use `IntDictionary` / `LongDictionary` for integer keys instead of a generic `CelerityDictionary`.
 - **Benchmarking in Debug, or trusting noisy CI numbers.** Measure locally in Release — [performance §7](performance.md#7-benchmark-on-your-own-machine).
 

@@ -9,8 +9,8 @@ namespace Celerity.Hashing;
 /// runs an <see cref="System.Collections.Generic.IEnumerable{T}"/>, so call it offline (in tests,
 /// benchmarks, or a one-off analysis) to compare candidate hashers for a given key shape — not on a
 /// request path. Hash codes are masked into power-of-two buckets with <c>code &amp; (buckets - 1)</c>,
-/// exactly as the Celerity collections index their backing arrays, so the bucket metrics reflect the
-/// clustering a real table would experience.
+/// as most Celerity tables index their backing arrays, so the bucket metrics reflect the clustering a
+/// real table would experience.
 /// </remarks>
 public static class HashQualityEvaluator
 {

@@ -2,14 +2,14 @@ namespace Celerity.Hashing;
 
 /// <summary>
 /// Measures how an <see cref="IHashProvider{T}"/> behaves when its keys are placed into an
-/// open-addressed, power-of-two, linearly-probed table — the layout the Celerity collections
-/// actually use — returning a <see cref="ProbeStatistics"/> of probe-length and collision metrics.
+/// open-addressed, power-of-two, linearly-probed table — the layout most Celerity hash tables
+/// use — returning a <see cref="ProbeStatistics"/> of probe-length and collision metrics.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <see cref="HashQualityEvaluator"/> answers "how evenly does this hasher spread codes across
 /// buckets?" using a separate-chaining model (one counter per bucket). That is the right question
-/// for a chained table, but Celerity's tables linearly probe: on a collision they walk to the next
+/// for a chained table, but most Celerity tables linearly probe: on a collision they walk to the next
 /// slot, so adjacent clusters merge and the cost a lookup pays is its <em>probe length</em>, not the
 /// load of a single bucket. This evaluator answers the question users actually feel — "how many slots
 /// does a lookup read on average / in the worst case?" — by replaying the real placement.
@@ -20,7 +20,10 @@ namespace Celerity.Hashing;
 /// analysis) to compare candidate hashers for a given key shape. The placement uses
 /// <c>index = hash &amp; (TableSize - 1)</c> and linear <c>(index + 1) &amp; mask</c> probing, byte-for-byte
 /// the scheme in <c>Celerity.Collections.IntDictionary&lt;TValue&gt;</c> and friends, so the reported numbers
-/// are the probe lengths a real table of that size would exhibit.
+/// are the probe lengths a real table of that size would exhibit. The <c>RobinHood</c> types have the same
+/// average and a maximum that is usually lower, never higher. The <c>Frozen</c> types mix the hash code again
+/// before they mask it, the <c>Swiss</c> types probe groups of 16 slots, and the chained types do not probe, so
+/// the numbers do not describe them.
 /// </para>
 /// </remarks>
 public static class ProbeStatisticsEvaluator

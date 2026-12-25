@@ -36,8 +36,14 @@ namespace Celerity.Collections;
 /// <b>Wins</b> on membership-heavy workloads with many slots per probe — exactly
 /// what a set is used for: the group compare amortizes the per-slot tag test, and
 /// the h2 tag filters out non-matching residents before any (potentially
-/// expensive) element comparison, so negative <see cref="Contains"/> lookups and
-/// lookups on clustered elements stay cheap.
+/// expensive) element comparison, so negative <see cref="Contains"/> lookups stay
+/// cheap.
+/// </description></item>
+/// <item><description>
+/// <b>Needs</b> a hasher that mixes, such as <see cref="Int32Murmur3Hasher"/>. Each
+/// block of 128 consecutive hash codes starts at the same group, so with
+/// <see cref="Int32IdentityHasher"/> or <see cref="Int32WangNaiveHasher"/> a lookup
+/// among sequential elements may scan a large part of the table.
 /// </description></item>
 /// <item><description>
 /// <b>Costs</b> a one-byte control tag per slot (so it allocates a little more

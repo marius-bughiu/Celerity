@@ -2,15 +2,15 @@ namespace Celerity.Hashing;
 
 /// <summary>
 /// An immutable summary of how a hash function behaves <em>inside an open-addressed,
-/// power-of-two, linearly-probed table</em> — the layout every Celerity dictionary and
-/// set actually uses — produced by <see cref="ProbeStatisticsEvaluator"/>.
+/// power-of-two, linearly-probed table</em> — the layout most Celerity hash tables
+/// use — produced by <see cref="ProbeStatisticsEvaluator"/>.
 /// </summary>
 /// <remarks>
 /// <para>
 /// This is the complement to <see cref="HashQualityReport"/>. That report models a
 /// <em>separate-chaining</em> table (one counter per bucket), so its <see cref="HashQualityReport.MaxBucketLoad"/>
-/// measures how many keys <em>share</em> a slot. A real Celerity table does not chain — it
-/// linearly probes the next slot on a collision, which makes neighbouring clusters
+/// measures how many keys <em>share</em> a slot. Most Celerity tables do not chain — they
+/// linearly probe the next slot on a collision, which makes neighbouring clusters
 /// <em>merge</em> (primary clustering), so the cost a lookup actually pays is the
 /// <em>probe length</em>: the number of slots it must read, starting at the key's natural
 /// slot, before it finds the key.
@@ -18,9 +18,10 @@ namespace Celerity.Hashing;
 /// <para>
 /// The metrics here are computed by replaying the exact placement
 /// (<c>index = hash &amp; (TableSize - 1)</c>, then linear <c>(index + 1) &amp; mask</c> on a
-/// collision) the collections use, so <see cref="AverageProbeLength"/> /
+/// collision) those tables use, so <see cref="AverageProbeLength"/> /
 /// <see cref="MaxProbeLength"/> are the number of probes a successful lookup performs on
 /// that key set at that table size — the metric users feel as insert/lookup throughput.
+/// <see cref="ProbeStatisticsEvaluator"/> says which tables place keys differently.
 /// </para>
 /// </remarks>
 public readonly struct ProbeStatistics
