@@ -15,7 +15,7 @@ One `Observe(key)` fans the key into four bounded sketches:
 | Signal | Structure | Guarantee |
 |---|---|---|
 | per-key **rate** | `CountMinSketch` | never underestimates |
-| **top offenders** | `TopKSketch` (Space-Saving) | `O(k)` memory; never misses a key above `Total / OffenderCapacity` |
+| **top offenders** | `TopKSketch` (Space-Saving) | `O(k)` memory; a full report never misses a key above `Total / OffenderCapacity` (higher after a merge, see below) |
 | **distinct volume** | `HyperLogLog` | ~0.8% error from 16 KB |
 | **first-seen** (new key) | `BloomFilter` | no false negatives |
 
@@ -84,9 +84,9 @@ striped.Observe(coreIndex, request.ClientIp);
 AbuseReport<string> report = striped.Snapshot(topN: 20);
 ```
 
-Merges are **exact** for rate / distinct / first-seen and use the standard Space-Saving approximation for offenders. The same `Merge` primitive rolls up per-shard trackers across a fleet.
+Merges are **exact** for rate / distinct / first-seen and use the standard Space-Saving approximation for offenders: a merge takes over only the offenders the other tracker still monitors, so rolling up the lanes doubles the limit above which no key is missed. The same `Merge` primitive rolls up per-shard trackers across a fleet.
 
-A rollup merges the lanes into one extra tracker that `Snapshot` keeps and reuses, so frequent rollups allocate only the report and the offender list read from each lane: the striped tracker costs `laneCount + 1` trackers of memory, not a fresh couple of megabytes per call.
+A rollup merges the lanes into one extra tracker that `Snapshot` keeps and reuses, so frequent rollups allocate only the report and up to `laneCount + 2` temporary lists of at most `OffenderCapacity` offenders: the striped tracker costs `laneCount + 1` trackers of memory, not a fresh couple of megabytes per call.
 
 ## Windowing
 

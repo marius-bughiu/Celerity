@@ -127,6 +127,30 @@ public class StripedAbuseTrackerTests
         Assert.Equal(6, offender.EstimatedCount);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Snapshot_ShouldReturnThePrefixOfALargerReport_WhenOneOffKeysChurnTheOffenders(int laneCount)
+    {
+        // Default offender capacity, half the stream one-off keys: monitors are evicted and re-admitted all the time, so
+        // the merge lowers many offenders' counts by their error and reorders them against their estimates (#748).
+        var striped = new StripedAbuseTracker<int, Int32WangNaiveHasher>(
+            laneCount, new AbuseTrackerOptions { TrackFirstSeen = false });
+        var random = new Random(748);
+        for (int i = 0; i < 100_000; i++)
+        {
+            double skew = random.NextDouble();
+            int key = i % 2 == 0 ? 1_000_000 + i : (int)(400 * skew * skew);
+            striped.Observe(i / 2 % laneCount, key);
+        }
+
+        Offender<int>[] all = striped.Snapshot(int.MaxValue).Offenders.ToArray();
+
+        Assert.Equal(128, all.Length);
+        foreach (int topN in new[] { 1, 5, 20, 64, 127, 128 })
+            Assert.Equal(all.Take(topN), striped.Snapshot(topN).Offenders);
+    }
+
     [Fact]
     public void Snapshot_ShouldReturnTheSameReport_WhenCalledFromSeveralThreadsAtOnce()
     {

@@ -100,16 +100,18 @@ public class StripedAbuseTracker<TKey, THasher>
     /// Merges every lane into a single tracker and returns its report. Must not run concurrently with
     /// observations on the lanes.
     /// </summary>
-    /// <param name="topN">The maximum number of offenders to include.</param>
+    /// <param name="topN">The maximum number of offenders to include, ordered by estimated frequency descending.</param>
     /// <returns>The combined abuse report across all lanes.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="topN"/> is negative.</exception>
     /// <remarks>
     /// The lanes are merged into a separate tracker, since merging into a lane would corrupt it. The first call
     /// builds that tracker and every later call clears and reuses it, so a coordinator rolling up on a short
-    /// interval allocates only the report and the offender list the merge reads from each lane, rather than a
-    /// whole tracker (about 2.3&#160;MB at the default options) per call. The price is that the striped tracker holds <see cref="LaneCount"/> + 1 trackers' worth of
-    /// memory once a snapshot has been taken. Concurrent <see cref="Snapshot"/> calls remain safe with each
-    /// other: a call that finds the merge tracker already in use by another builds its own.
+    /// interval allocates only the report and up to <see cref="LaneCount"/> + 2 temporary lists, each of at most
+    /// <see cref="AbuseTrackerOptions.OffenderCapacity"/> offenders, rather than a whole tracker (about
+    /// 2.3&#160;MB at the default options) per call. The price is that the striped tracker holds
+    /// <see cref="LaneCount"/> + 1 trackers' worth of memory once a snapshot has been taken. Concurrent
+    /// <see cref="Snapshot"/> calls remain safe with each other: a call that finds the merge tracker already in
+    /// use by another builds its own.
     /// </remarks>
     public AbuseReport<TKey> Snapshot(int topN)
     {

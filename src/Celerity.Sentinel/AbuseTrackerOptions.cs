@@ -19,6 +19,10 @@ public sealed class AbuseTrackerOptions
     /// rate estimate never underestimates and overestimates by at most <c>epsilon × TotalObservations</c>.
     /// Smaller widens the sketch (more memory, tighter estimates). Default <c>0.001</c>.
     /// </summary>
+    /// <remarks>
+    /// Keep it well below <c>1 / OffenderCapacity</c>. Reports are ranked by these estimates, so coarser ones can push
+    /// a true heavy hitter out of a short report.
+    /// </remarks>
     public double RateEpsilon { get; init; } = 0.001;
 
     /// <summary>
@@ -37,6 +41,18 @@ public sealed class AbuseTrackerOptions
     /// <c>O(k)</c> regardless of stream cardinality, and it never misses a key whose true frequency exceeds
     /// <c>TotalObservations / OffenderCapacity</c>. Must be between 1 and 805,306,368. Default <c>128</c>.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Merging raises that limit, because a merge takes over only the offenders the other tracker still monitors: a
+    /// key can lose up to the other tracker's own <c>TotalObservations / OffenderCapacity</c>. So the limit doubles
+    /// when trackers of the same capacity that were not merged before are combined, such as the lanes of a
+    /// <see cref="StripedAbuseTracker{TKey, THasher}"/>.
+    /// </para>
+    /// <para>
+    /// If you raise the capacity, lower <see cref="RateEpsilon"/> too, for the reason given there. The limits are for a
+    /// report of all <c>OffenderCapacity</c> offenders; a shorter one holds those with the highest estimates.
+    /// </para>
+    /// </remarks>
     public int OffenderCapacity { get; init; } = 128;
 
     /// <summary>

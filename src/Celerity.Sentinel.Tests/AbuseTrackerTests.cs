@@ -136,6 +136,54 @@ public class AbuseTrackerTests
     }
 
     [Fact]
+    public void Snapshot_ShouldTruncateByTheReportedEstimate_WhenAMergeLoweredAnOffenderCount()
+    {
+        // "attacker" loses its monitor and comes back as (110, err 50), so the merge re-observes only 60 of it: fewer
+        // than "y" and "z", though its rate estimate still ranks it first (#748).
+        var options = new AbuseTrackerOptions { OffenderCapacity = 3, TrackFirstSeen = false };
+        var source = new StringAbuseTracker(options);
+        foreach ((string key, int times) in new[] { ("attacker", 50), ("x", 60), ("z", 61), ("y", 70), ("attacker", 60) })
+        {
+            for (int i = 0; i < times; i++)
+                source.Observe(key);
+        }
+
+        var merged = new StringAbuseTracker(options);
+        merged.Merge(source);
+
+        Offender<string> top = Assert.Single(merged.Snapshot(1).Offenders);
+        Assert.Equal("attacker", top.Key);
+        Assert.InRange(110, top.EstimatedCount - top.Error, top.EstimatedCount);
+        Assert.Equal(new[] { "attacker", "y" }, merged.Snapshot(2).Offenders.Select(o => o.Key));
+
+        // Cut to size, not a window over all three, which would keep the omitted key alive with the report.
+        Assert.Equal(2, Assert.IsType<Offender<string>[]>(merged.Snapshot(2).Offenders).Length);
+
+        Assert.Equal(new[] { "attacker", "y", "z" }, merged.Snapshot(3).Offenders.Select(o => o.Key));
+    }
+
+    [Fact]
+    public void Snapshot_ShouldTruncateByTheReportedEstimate_WhenTheRateSketchOverestimates()
+    {
+        // No merge here: a rate sketch this coarse is full of collisions, and each one lifts a reported estimate above
+        // the offender sketch's own count.
+        var tracker = new AbuseTracker<int, Int32WangNaiveHasher>(
+            new AbuseTrackerOptions { RateEpsilon = 0.2, RateConfidence = 0.5, TrackFirstSeen = false });
+        for (int key = 0; key < 60; key++)
+        {
+            for (int i = 0; i <= key; i++)
+                tracker.Observe(key);
+        }
+
+        Offender<int>[] all = tracker.Snapshot(int.MaxValue).Offenders.ToArray();
+
+        Assert.Equal(60, all.Length);
+        Assert.Equal(all.Select(o => o.EstimatedCount).OrderDescending(), all.Select(o => o.EstimatedCount));
+        for (int topN = 0; topN <= all.Length; topN++)
+            Assert.Equal(all.Take(topN), tracker.Snapshot(topN).Offenders);
+    }
+
+    [Fact]
     public void Merge_ShouldStillMerge_AnOffenderWhoseSaturatedCountEqualsItsError()
     {
         // Doubling "a" by self-merge saturates its count at long.MaxValue; "b" then evicts it and inherits that count
