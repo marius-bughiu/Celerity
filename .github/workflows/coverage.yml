@@ -56,11 +56,11 @@ jobs:
             10.0.x
 
       # Coverage for the core packages is collected on net8.0 only. The library
-      # source is identical across the multi-targeted TFMs (#189) — no #if-gated
-      # code paths today — so one TFM fully covers the line/branch surface and
-      # keeps the report deterministic. If a #if-gated path is ever introduced,
-      # this step has to fan out over the TFMs, or the 100% floor will start
-      # failing on the gated arm.
+      # source is identical across the multi-targeted TFMs (#189), except for one
+      # #if-gated path that net8.0 does compile (the Guid test in EmptySlot), so
+      # one TFM fully covers the line/branch surface and keeps the report
+      # deterministic. If a path that net8.0 leaves out is ever introduced, this
+      # step has to fan out over the TFMs, or no test run will measure that arm.
       - name: Collect coverage (core packages)
         working-directory: src
         run: >

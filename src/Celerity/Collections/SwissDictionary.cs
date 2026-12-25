@@ -112,6 +112,10 @@ public class SwissDictionary<TKey, TValue, THasher>
     // detect concurrent modification and throw, matching BCL semantics.
     private int _version;
 
+    // The highest version this table has had. Every change takes the next one, so none is used twice, not even after a
+    // failed resize has put the old table back, and its version with it.
+    private int _lastVersion;
+
     /// <summary>
     /// Initializes a new instance of the <see cref="SwissDictionary{TKey,TValue,THasher}"/> class
     /// using the specified capacity and load factor.
@@ -240,8 +244,7 @@ public class SwissDictionary<TKey, TValue, THasher>
                 throw new KeyNotFoundException($"Key {key} not found.");
             }
 
-            int hash = _hasher.Hash(key);
-            int index = Find(key, hash);
+            int index = Find(key, _hasher.Hash(key));
             if (index < 0)
                 throw new KeyNotFoundException($"Key {key} not found.");
 
@@ -255,7 +258,7 @@ public class SwissDictionary<TKey, TValue, THasher>
                 {
                     _hasDefaultKey = true;
                     _count++;
-                    _version++;
+                    _version = ++_lastVersion;
                 }
                 _defaultKeyValue = value;
                 return;
@@ -401,7 +404,7 @@ public class SwissDictionary<TKey, TValue, THasher>
             _hasDefaultKey = false;
             _defaultKeyValue = default;
             _count--;
-            _version++;
+            _version = ++_lastVersion;
             return true;
         }
 
@@ -415,7 +418,7 @@ public class SwissDictionary<TKey, TValue, THasher>
         value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
         EraseAt(index);
         _count--;
-        _version++;
+        _version = ++_lastVersion;
         return true;
     }
 
@@ -452,7 +455,7 @@ public class SwissDictionary<TKey, TValue, THasher>
             _hasDefaultKey = true;
             _defaultKeyValue = value;
             _count++;
-            _version++;
+            _version = ++_lastVersion;
             return true;
         }
 
@@ -484,7 +487,7 @@ public class SwissDictionary<TKey, TValue, THasher>
         _defaultKeyValue = default;
         _count = 0;
         _growthLeft = _threshold;
-        _version++;
+        _version = ++_lastVersion;
     }
 
     /// <summary>
@@ -510,7 +513,7 @@ public class SwissDictionary<TKey, TValue, THasher>
             if (newCapacity > _capacity)
             {
                 Resize(newCapacity);
-                _version++;
+                _version = ++_lastVersion;
             }
         }
 
@@ -544,7 +547,7 @@ public class SwissDictionary<TKey, TValue, THasher>
         if (newCapacity != _capacity)
         {
             Resize(newCapacity);
-            _version++;
+            _version = ++_lastVersion;
         }
     }
 
@@ -948,11 +951,15 @@ public class SwissDictionary<TKey, TValue, THasher>
     // bits, the stored control tag). Termination is guaranteed: the load factor
     // keeps at least one Empty slot in the table at all times, and linear group
     // probing wraps through every group.
+    //
+    // Only the compare can run a callback, so the version is checked after each one and nowhere else. The checks are
+    // written out for speed: see CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(TKey key, int hash)
     {
         sbyte[] controls = _controls;
         TKey?[] keys = _keys;
+        int version = _version;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         var comparer = EqualityComparer<TKey>.Default;
@@ -972,7 +979,14 @@ public class SwissDictionary<TKey, TValue, THasher>
             {
                 int slot = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)slot), key))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
                     return slot;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 matches &= matches - 1;
             }
 
@@ -988,11 +1002,13 @@ public class SwissDictionary<TKey, TValue, THasher>
     // slot) and, if absent, returns the slot to insert into: the first Deleted
     // (tombstone) slot seen along the sequence, or the first Empty slot if none.
     // Reusing a tombstone keeps the table compact without growing the Empty budget.
+    // Checks the version as Find does.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ProbeForInsert(TKey key, int hash, out int slot, out bool existing)
     {
         sbyte[] controls = _controls;
         TKey?[] keys = _keys;
+        int version = _version;
         ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(controls);
         ref TKey? keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         var comparer = EqualityComparer<TKey>.Default;
@@ -1015,10 +1031,15 @@ public class SwissDictionary<TKey, TValue, THasher>
                 int s = baseSlot + BitOperations.TrailingZeroCount(matches);
                 if (comparer.Equals(Unsafe.Add(ref keysRef, (nint)(uint)s), key))
                 {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
                     slot = s;
                     existing = true;
                     return;
                 }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 matches &= matches - 1;
             }
 
@@ -1049,21 +1070,31 @@ public class SwissDictionary<TKey, TValue, THasher>
         bool targetEmpty = _controls[slot] == Empty;
         if (targetEmpty && _growthLeft <= 0)
         {
-            Resize();
-            // Re-probe in the freshly built (tombstone-free) table; the target is
-            // now guaranteed to be an Empty slot.
-            ProbeForInsert(key, hash, out slot, out _);
+            ResizeAndPlace(key, value, hash);
         }
-
-        ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(_controls);
-        Unsafe.Add(ref controlsRef, (nint)(uint)slot) = (sbyte)(hash & 0x7F);
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_keys), (nint)(uint)slot) = key;
-        Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)slot) = value;
+        else
+        {
+            ref sbyte controlsRef = ref MemoryMarshal.GetArrayDataReference(_controls);
+            Unsafe.Add(ref controlsRef, (nint)(uint)slot) = (sbyte)(hash & 0x7F);
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_keys), (nint)(uint)slot) = key;
+            Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)slot) = value;
+        }
 
         _count++;
         if (targetEmpty)
             _growthLeft--;
-        _version++;
+        _version = ++_lastVersion;
+    }
+
+    // Grows or cleans the table for a known-absent key and places it. Few adds get here, so this stays a call:
+    // inlined, it would take from the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ResizeAndPlace(TKey key, TValue? value, int hash)
+    {
+        Resize();
+        // The rebuilt table has no tombstones and the key is absent, so it goes in the first Empty slot
+        // on its probe path, as during the rehash: no key is compared, and nothing after the resize can throw.
+        PlaceFresh(key, value, hash);
     }
 
     // Tombstone-aware erase. If the slot's group still holds an Empty tag, no key
@@ -1107,18 +1138,32 @@ public class SwissDictionary<TKey, TValue, THasher>
     // the EnsureCapacity / TrimExcess re-sizers, which pass an explicit target. The caller guarantees
     // newCapacity is a power of two no smaller than GroupWidth and strictly greater than the live
     // (non-default) entry count, so every PlaceFresh terminates.
+    //
+    // Never inlined, like Resize in the other tables, because few calls get here.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newCapacity)
     {
         sbyte[] oldControls = _controls;
         TKey?[] oldKeys = _keys;
         TValue?[] oldValues = _values;
         int oldCapacity = _capacity;
+        int oldGroupsMask = _numGroupsMask;
+        int oldThreshold = _threshold;
+        int oldGrowthLeft = _growthLeft;
+        int oldVersion = _version;
+        int oldCount = _count;
+        bool oldHasDefault = _hasDefaultKey;
+        TValue? oldDefaultValue = _defaultKeyValue;
 
         sbyte[] newControls = new sbyte[newCapacity];
         newControls.AsSpan().Fill(Empty);
         TKey?[] newKeys = new TKey?[newCapacity];
         TValue?[] newValues = new TValue?[newCapacity];
 
+        // Install the whole new table before the rehash: PlaceFresh writes through the
+        // fields, and a hasher that calls back into this table must not find sizes that
+        // disagree with the arrays. A hasher that throws partway through the rehash gets
+        // the old table put back, intact.
         _controls = newControls;
         _keys = newKeys;
         _values = newValues;
@@ -1128,7 +1173,42 @@ public class SwissDictionary<TKey, TValue, THasher>
         // The fresh table has no tombstones, so the whole array budget is the live
         // (non-default) entry count below the threshold.
         _growthLeft = _threshold - (_count - (_hasDefaultKey ? 1 : 0));
+        // An enumerator reads whichever arrays the fields hold, so none may cross from one table to the other: not
+        // one made before the rebuild into the new table, nor one that the hasher makes during it into the old table,
+        // if that is put back, or into the one of a later try. So the new table has a version of its own while it is
+        // being filled, and the caller gives it another one after that.
+        _version = ++_lastVersion;
+        try
+        {
+            RehashFrom(oldControls, oldKeys, oldValues, oldCapacity);
+        }
+        catch
+        {
+            _controls = oldControls;
+            _keys = oldKeys;
+            _values = oldValues;
+            _capacity = oldCapacity;
+            _numGroupsMask = oldGroupsMask;
+            _threshold = oldThreshold;
+            _growthLeft = oldGrowthLeft;
+            // Only a hasher that changed the table makes these differ. What it did went into the arrays dropped here.
+            _count = oldCount;
+            _hasDefaultKey = oldHasDefault;
+            _defaultKeyValue = oldDefaultValue;
+            _version = oldVersion;
+            throw;
+        }
+    }
 
+    // The rehash loop, in a method of its own so that Resize's try block cannot change how
+    // it is compiled. It reaches the new arrays through the fields. Holding them in locals
+    // instead suits a hasher that inlines, but around a hasher that is a real call (string
+    // keys, say) it leaves too few registers that survive the call on arm64, and the loop
+    // then spills its index, key and value on every entry.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void RehashFrom(sbyte[] oldControls, TKey?[] oldKeys, TValue?[] oldValues, int oldCapacity)
+    {
+        int version = _version;
         ref sbyte oldControlsRef = ref MemoryMarshal.GetArrayDataReference(oldControls);
         ref TKey? oldKeysRef = ref MemoryMarshal.GetArrayDataReference(oldKeys);
         ref TValue? oldValuesRef = ref MemoryMarshal.GetArrayDataReference(oldValues);
@@ -1137,14 +1217,18 @@ public class SwissDictionary<TKey, TValue, THasher>
             if (Unsafe.Add(ref oldControlsRef, (nint)(uint)i) >= 0)
             {
                 TKey key = Unsafe.Add(ref oldKeysRef, (nint)(uint)i)!;
-                PlaceFresh(key, Unsafe.Add(ref oldValuesRef, (nint)(uint)i), _hasher.Hash(key));
+                int hash = _hasher.Hash(key);
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+
+                PlaceFresh(key, Unsafe.Add(ref oldValuesRef, (nint)(uint)i), hash);
             }
         }
     }
 
     // Places an entry into the first Empty slot along its probe sequence in a
     // freshly built (tombstone-free) table. Keys are known unique, so no equality
-    // check is needed; growth bookkeeping is owned by Resize, so this only writes.
+    // check is needed; growth bookkeeping is the caller's, so this only writes.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void PlaceFresh(TKey key, TValue? value, int hash)
     {

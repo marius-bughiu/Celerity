@@ -248,10 +248,11 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing array under an active enumerator (see
         // issue #92).
+        int hash = _hasher.Hash(item);
         long[] slots = _slots;
         ref long slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = _hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -263,11 +264,13 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
 
         if (_count >= _threshold)
         {
+            // The item was hashed above, so that nothing that can throw runs once the entries have moved: a failed
+            // add leaves the table, and live enumerators, as they were.
             Resize();
             slots = _slots;
             slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
             mask = slots.Length - 1;
-            index = _hasher.Hash(item) & mask;
+            index = hash & mask;
             while (Unsafe.Add(ref slotsRef, (nint)(uint)index) != EmptySlot)
                 index = (index + 1) & mask;
         }
@@ -315,10 +318,11 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
         if (index < 0)
             return false;
 
-        _count--;
-
-        BackwardShiftRemove(index);
+        // Bump the version before the shift and count the removal after it: if the
+        // hasher throws mid-shift the entry is still present, but entries may have moved.
         _version++;
+        BackwardShiftRemove(index);
+        _count--;
         return true;
     }
 
@@ -628,13 +632,16 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
         public void Dispose() { }
     }
 
+    // Hashes the item first, so that a hasher that changes the table has done so before any array is read (see
+    // CallbackGuard). Nothing after that calls code outside this type.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForItem(long item)
     {
+        int hash = _hasher.Hash(item);
         long[] slots = _slots;
         ref long slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = _hasher.Hash(item) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -653,6 +660,7 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
     // in-table live count (so the probe loop always finds a vacant slot).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         long[] oldSlots = _slots;
 
@@ -681,6 +689,9 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
                 continue;
 
             int index = _hasher.Hash(item) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
             while (Unsafe.Add(ref newSlotsRef, (nint)(uint)index) != EmptySlot)
                 index = (index + 1) & mask;
 
@@ -701,6 +712,7 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         long[] slots = _slots;
         ref long slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
@@ -715,6 +727,8 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
                 break;
 
             int k = _hasher.Hash(candidate) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift slots[j] into the gap at i iff the probe chain from
             // its natural slot k to its current slot j passes through i
@@ -728,7 +742,13 @@ public class LongSet<THasher> : ISet<long>, IReadOnlySet<long> where THasher : s
             if (bypassesGap)
                 continue;
 
-            Unsafe.Add(ref slotsRef, (nint)(uint)i) = candidate;
+            // Swap rather than copy: the removed entry, which always sits in the gap, moves
+            // into the vacated slot instead of leaving a stale copy there. The table is then
+            // valid at every hasher call (the cluster stays contiguous and the removed entry
+            // stays reachable), so a hasher that throws mid-shift leaves it intact.
+            ref long gap = ref Unsafe.Add(ref slotsRef, (nint)(uint)i);
+            Unsafe.Add(ref slotsRef, (nint)(uint)j) = gap;
+            gap = candidate;
             i = j;
         }
 
