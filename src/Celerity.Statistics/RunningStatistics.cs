@@ -55,9 +55,17 @@ namespace Celerity.Statistics;
 /// <strong>Magnitudes are bounded by what the moments can represent, not by what a
 /// <see cref="double"/> can hold.</strong> The second moment is a sum of squared deviations, so
 /// for <c>n</c> values <see cref="Variance"/> can reach infinity from a spread of about
-/// <c>2.7e154 / √n</c>: <c>1.9e154</c> for two, <c>8.5e150</c> for ten million. Near the top of
-/// the range, the two one-pass shapes fail on opposite inputs rather than one being safe: this recurrence
-/// subtracts, so <c>{double.MaxValue, -double.MaxValue}</c> overflows its delta and reports a
+/// <c>2.7e154 / √n</c>: <c>1.9e154</c> for two, <c>8.5e150</c> for ten million.
+/// <see cref="Skewness"/> and <see cref="Kurtosis"/> add up third and fourth powers, so they give
+/// out sooner, from about <c>1.2e103 / ∛n</c> and <c>2.1e77 / ∜n</c>. Tiny spreads underflow:
+/// <see cref="Kurtosis"/> falls towards <c>−3</c> below about <c>1e-77</c>, <see cref="Skewness"/>
+/// towards <c>0</c> below about <c>1e-105</c>, and <see cref="Variance"/> towards <c>0</c> below
+/// about <c>1e-158</c>.
+/// </para>
+/// <para>
+/// Near the top of the range, the two one-pass shapes fail on opposite inputs rather than one
+/// being safe: this recurrence subtracts, so
+/// <c>{double.MaxValue, -double.MaxValue}</c> overflows its delta and reports a
 /// mean of <c>−∞</c> where a running sum would have reported <c>0</c>; a running sum adds, so
 /// <c>{double.MaxValue, double.MaxValue}</c> overflows to <c>∞</c> where this recurrence
 /// reports the correct mean and a variance of zero. Neither is the safe one, and the variance
