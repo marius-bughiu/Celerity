@@ -238,6 +238,11 @@ does not contractually fix across runtime versions or architectures, and one ulp
 `Math.Floor` boundary changes the next replacement index and every draw after it. The PRNG is
 exactly portable; the transcendentals on top of it are not.
 
+A random source of your own may throw, though the library's never do. The exception reaches the caller, and
+the sampler stays as it was: the item it threw on counts as not offered. Offer that item again once the
+source works. The sampler draws only for items that are about to enter, so skipping one biases the sample.
+A source that changes the sampler it is drawing for gets an `InvalidOperationException`.
+
 There is no `IEnumerable<T>` overload of `Add`, because an overload set holding both a span and a
 sequence makes an array argument ambiguous under C# 12. A sequence is a one-line `foreach`.
 
@@ -325,7 +330,9 @@ floating-point sum otherwise, and `+∞` once the sum overflows. Sampling does n
 
 Seeding gives the same guarantee as `ReservoirSampler`: the same seed and the same stream of items
 and weights produce the same sample on the same runtime and platform, but not byte-identically
-across platforms, because the keys and jumps go through `Math.Log` and `Math.Exp`.
+across platforms, because the keys and jumps go through `Math.Log` and `Math.Exp`. A random source that
+throws is handled as there, too: the item it threw on counts as not offered and should be offered again,
+and a `Merge` it interrupts changes nothing.
 
 ### Merging
 

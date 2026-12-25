@@ -157,6 +157,43 @@ public class ReservoirSamplerTests
         Assert.NotEqual(Run(2026UL), Run(2027UL));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(100)]
+    public void Add_ShouldKeepTheDrawOrder_ThatSeededSamplesDependOn(int capacity)
+    {
+        // Algorithm L written out on a second generator with the same seed: weight, then skip, once the
+        // reservoir is full; slot, weight, skip for each replacement. Any other order is just as random
+        // but gives every existing seed a different sample.
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            var sampler = new ReservoirSampler<int>(capacity, seed);
+            var rng = new Pcg32(seed);
+
+            double NextUnitInterval() => ((rng.NextUInt64() >> 12) + 0.5d) / (1UL << 52);
+            double NextSkip(double logWeight) => Math.Floor(Math.Log(NextUnitInterval()) / Math.Log(1d - Math.Exp(logWeight)));
+
+            int[] expected = [.. Enumerable.Range(0, capacity)];
+            double logWeight = Math.Log(NextUnitInterval()) / capacity;
+            double next = capacity + NextSkip(logWeight);
+
+            for (int i = 0; i < 20_000; i++)
+            {
+                Assert.Equal(i < capacity || i == next, sampler.Add(i));
+
+                if (i >= capacity && i == next)
+                {
+                    expected[rng.NextInt(capacity)] = i;
+                    logWeight += Math.Log(NextUnitInterval()) / capacity;
+                    next = i + 1 + NextSkip(logWeight);
+                }
+            }
+
+            Assert.Equal(expected, sampler.Sample.ToArray());
+        }
+    }
+
     [Fact]
     public void Add_ShouldAcceptASpan_AndSampleItInOrder()
     {
@@ -491,6 +528,186 @@ public class ReservoirSamplerTests
                 Assert.Equal(capacity, sampler.Sample.ToArray().Distinct().Count());
             }
         }
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(4, false)]
+    [InlineData(4, true)]
+    public void Add_ShouldLeaveNoTrace_WhenTheRandomSourceThrows(int capacity, bool asSpan)
+    {
+        // A healthy run: what each offer returned, and where the generator stood before it.
+        int[] items = Enumerable.Range(0, 300).ToArray();
+        var healthy = new FlakyRandom.State(seed: 7);
+        var expected = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(healthy));
+        var starts = new (Pcg32 Generator, int Draws)[items.Length];
+        var retained = new bool[items.Length];
+        foreach (int item in items)
+        {
+            starts[item] = healthy.Position;
+            retained[item] = expected.Add(item);
+        }
+
+        // Then fail each of its draws in turn. Offering the item again from the same point in the
+        // generator must give the healthy run, which it cannot if the throw left anything behind.
+        for (int failAt = 0; failAt < healthy.Draws; failAt++)
+        {
+            int failing = Array.FindLastIndex(starts, start => start.Draws <= failAt);
+            var state = new FlakyRandom.State(seed: 7) { FailAt = failAt };
+            var sampler = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+
+            if (asSpan)
+            {
+                // The items before the one it throws on have been offered.
+                Assert.Throws<FlakyRandom.NoEntropyException>(() => sampler.Add(items));
+                Assert.Equal(failing, sampler.TotalSeen);
+
+                state.Position = starts[failing];
+                sampler.Add(items.AsSpan(failing));
+            }
+            else
+            {
+                Assert.Equal(retained.Take(failing), items.Take(failing).Select(sampler.Add).ToArray());
+
+                int[] before = sampler.Sample.ToArray();
+                using IEnumerator<int> live = sampler.GetEnumerator();
+                Assert.Throws<FlakyRandom.NoEntropyException>(() => sampler.Add(failing));
+
+                Assert.Equal(failing, sampler.TotalSeen);
+                Assert.Equal(before, sampler.Sample.ToArray());
+                Assert.Equal(before.Length > 0, live.MoveNext());
+
+                state.Position = starts[failing];
+                Assert.Equal(retained.Skip(failing), items.Skip(failing).Select(sampler.Add).ToArray());
+            }
+
+            Assert.Equal(items.Length, sampler.TotalSeen);
+            Assert.Equal(expected.Sample.ToArray(), sampler.Sample.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Add_ShouldGoOnAsIfTheItemHadNotBeenOffered_WhenTheRandomSourceThrows(int capacity)
+    {
+        var healthy = new FlakyRandom.State(seed: 7);
+        new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(healthy)).Add(Enumerable.Range(0, 300).ToArray());
+
+        for (int failAt = 0; failAt < healthy.Draws; failAt++)
+        {
+            var state = new FlakyRandom.State(seed: 7) { FailAt = failAt };
+            var sampler = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+            var twin = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(new FlakyRandom.State(seed: 7)));
+
+            for (int item = 0; item < 300; item++)
+            {
+                (Pcg32 Generator, int Draws) start = state.Position;
+                bool retained;
+                try
+                {
+                    retained = sampler.Add(item);
+                }
+                catch (FlakyRandom.NoEntropyException)
+                {
+                    // The twin never sees this item, and its generator has not moved.
+                    state.Position = start;
+                    continue;
+                }
+
+                Assert.Equal(twin.Add(item), retained);
+            }
+
+            Assert.Equal(299, sampler.TotalSeen);
+            Assert.Equal(twin.Sample.ToArray(), sampler.Sample.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Add_AfterClear_ShouldSampleLikeANewSampler_WithTheSameGenerator(int capacity)
+    {
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            var state = new FlakyRandom.State(seed);
+            var cleared = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+            cleared.Add(Enumerable.Range(0, 2_000).ToArray());
+            cleared.Clear();
+
+            var fresh = new ReservoirSampler<int, FlakyRandom>(
+                capacity,
+                new FlakyRandom(new FlakyRandom.State(seed) { Position = state.Position }));
+
+            for (int item = 0; item < 5_000; item++)
+            {
+                Assert.Equal(fresh.Add(item), cleared.Add(item));
+            }
+
+            Assert.Equal(fresh.Sample.ToArray(), cleared.Sample.ToArray());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Add_ShouldThrow_WhenTheRandomSourceChangesTheSampler(bool addAfterClear)
+    {
+        // Two draws for the item that fills the reservoir, then three for each that replaces one.
+        for (int draw = 0; draw < 8; draw++)
+        {
+            var state = new FlakyRandom.State(seed: 3);
+            var sampler = new ReservoirSampler<int, FlakyRandom>(2, new FlakyRandom(state));
+            long seen = 0;
+            state.OnDraw = () =>
+            {
+                if (state.Draws == draw)
+                {
+                    state.OnDraw = null;
+                    sampler.Clear();
+                    if (addAfterClear)
+                    {
+                        sampler.Add(-1);
+                    }
+
+                    seen = sampler.TotalSeen;
+                }
+            };
+
+            Assert.Throws<InvalidOperationException>(() => sampler.Add(Enumerable.Range(0, 1_000).ToArray()));
+
+            // What the random source did stands, nothing else happened, and sampling goes on.
+            Assert.Equal(seen, sampler.TotalSeen);
+            Assert.Equal(Math.Min(2, seen), sampler.Count);
+            Assert.Contains(true, Enumerable.Range(0, 1_000).Select(sampler.Add).Skip(2));
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Add_ShouldRefuseAnItem_ThatTheRandomSourceOffersDuringADraw(int capacity)
+    {
+        // The source offers an item during every draw. Taking it would need another draw, and so on without end.
+        int[] items = Enumerable.Range(0, 300).ToArray();
+        var expected = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(new FlakyRandom.State(seed: 7)));
+        expected.Add(items);
+
+        var state = new FlakyRandom.State(seed: 7);
+        var sampler = new ReservoirSampler<int, FlakyRandom>(capacity, new FlakyRandom(state));
+        int depth = 0;
+        state.OnDraw = () =>
+        {
+            Assert.Equal(0, depth++);
+            Assert.Throws<InvalidOperationException>(() => sampler.Add(-1));
+            depth--;
+        };
+
+        // The source handles the exception and carries on, so what it tried leaves no trace.
+        sampler.Add(items);
+        Assert.Equal(items.Length, sampler.TotalSeen);
+        Assert.Equal(expected.Sample.ToArray(), sampler.Sample.ToArray());
     }
 
     [Theory]

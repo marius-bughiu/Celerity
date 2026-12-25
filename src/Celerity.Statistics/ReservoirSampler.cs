@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Runtime.CompilerServices;
 using Celerity.Primitives;
 
 namespace Celerity.Statistics;
@@ -120,6 +121,10 @@ public class ReservoirSampler<T, TRng> : IReadOnlyList<T>
     // Bumped by every Add and Clear, so an enumerator can tell the sampler moved under it.
     private int _version;
 
+    // Set while the sampler draws. An Add that the random source makes then would draw for the same place in the
+    // stream, and so on without end, so it throws instead.
+    private bool _drawing;
+
     /// <summary>
     /// Initializes a sampler retaining up to <paramref name="capacity"/> items, driven by the
     /// specified random source.
@@ -196,44 +201,53 @@ public class ReservoirSampler<T, TRng> : IReadOnlyList<T>
     /// <c>true</c> if the item was retained (either filling an empty slot or replacing a
     /// previously retained item); otherwise <c>false</c>.
     /// </returns>
+    /// <remarks>
+    /// If the random source throws, the exception propagates and the sampler is unchanged, as if
+    /// the item had not been offered; only the random numbers drawn for it are used up. Offer it
+    /// again once the source works: the sampler draws only for items that are about to enter, so
+    /// skipping one biases the sample. The generators in <c>Celerity.Primitives</c> never throw.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The random source changed this sampler, or tried to, while the sampler was drawing from it.
+    /// The item has not been offered.
+    /// </exception>
     public bool Add(T item)
     {
         long position = _seen;
-        _seen = position + 1;
-        _version++;
-
-        if (_filled < _items.Length)
+        if (position == _nextIndex)
         {
-            _items[_filled++] = item;
-
-            if (_filled == _items.Length)
-            {
-                // The reservoir just filled: start the skip sequence from this point.
-                _logWeight = NextLogWeight();
-                _nextIndex = NextIndexAfter(_items.Length - 1);
-            }
-
+            Enter(item, position);
             return true;
         }
 
-        if (position != _nextIndex)
+        _seen = position + 1;
+        _version++;
+
+        if (_filled == _items.Length)
         {
             return false;
         }
 
-        _items[_rng.NextInt(_items.Length)] = item;
-        _logWeight += NextLogWeight();
-        _nextIndex = NextIndexAfter(position);
+        _items[_filled++] = item;
         return true;
     }
 
     /// <summary>Offers every item in a span to the sampler, in order.</summary>
     /// <param name="items">The items to offer.</param>
     /// <remarks>
+    /// <para>
+    /// This is the same as calling <see cref="Add(T)"/> once per item, so if the random source
+    /// throws, the items before the one it threw on have been offered.
+    /// </para>
+    /// <para>
     /// There is no <see cref="IEnumerable{T}"/> overload: an overload set holding both a span
     /// and a sequence makes an array argument ambiguous under C# 12, and a sequence is a
     /// one-line <c>foreach</c> over <see cref="Add(T)"/>.
+    /// </para>
     /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The random source changed this sampler, or tried to, while the sampler was drawing from it.
+    /// </exception>
     public void Add(ReadOnlySpan<T> items)
     {
         foreach (T item in items)
@@ -272,6 +286,9 @@ public class ReservoirSampler<T, TRng> : IReadOnlyList<T>
 
     private static void ThrowModified() =>
         throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
+
+    private static void ThrowModifiedByRandomSource() =>
+        throw new InvalidOperationException("The random source must not change the sampler that is drawing from it.");
 
     // Hand-written rather than an iterator block: a compiler-generated iterator goes terminal after
     // its first false and never re-enters its body, so it could not report a modification made
@@ -328,28 +345,88 @@ public class ReservoirSampler<T, TRng> : IReadOnlyList<T>
         }
     }
 
+    // The skip sequence starts from the item that fills the reservoir, so that one is the first to
+    // need a draw.
     private void ResetSkipState()
     {
         _logWeight = 0d;
-        _nextIndex = long.MaxValue;
+        _nextIndex = _items.Length - 1;
     }
 
     /// <summary>
-    /// Draws the log of the factor <c>U^(1/k)</c> that shrinks the acceptance window after each
-    /// replacement — <c>ln(U) / k</c>, which needs no exponential and so cannot round to zero.
+    /// Retains the item at <see cref="_nextIndex"/>, in the last free slot or in place of a random
+    /// item, and draws the stream position of the next one.
     /// </summary>
-    private double NextLogWeight() => Math.Log(NextUnitInterval()) / _items.Length;
+    /// <remarks>
+    /// The random source is a caller's code, so it can throw, or change this sampler. Nothing is
+    /// written until every draw has been made: a sampler that had moved past
+    /// <paramref name="position"/> without a new <see cref="_nextIndex"/> would never accept
+    /// another item.
+    /// </remarks>
+    /// <param name="item">The item to retain.</param>
+    /// <param name="position">The item's position in the stream.</param>
+    private void Enter(T item, long position)
+    {
+        int version = _version;
+        (int slot, double logWeight, long nextIndex) = Draw(position);
+        if (_version != version)
+        {
+            ThrowModifiedByRandomSource();
+        }
+
+        _items[slot] = item;
+        _filled = _items.Length;
+        _logWeight = logWeight;
+        _nextIndex = nextIndex;
+        _seen = position + 1;
+        _version = version + 1;
+    }
 
     /// <summary>
-    /// Draws the stream position of the next replacement: <paramref name="position"/> plus one,
+    /// Makes every draw for the item at <paramref name="position"/>, and changes nothing but the
+    /// random source.
+    /// </summary>
+    /// <param name="position">The position of the item being retained.</param>
+    /// <returns>
+    /// The slot the item goes to, the log of the acceptance weight that applies after it, and the
+    /// position of the next item to retain.
+    /// </returns>
+    // Never inlined: with the exception region in it, the loop that calls Add would slow down for every item.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private (int Slot, double LogWeight, long NextIndex) Draw(long position)
+    {
+        if (_drawing)
+        {
+            ThrowModifiedByRandomSource();
+        }
+
+        _drawing = true;
+        try
+        {
+            int slot = _filled < _items.Length ? _filled : _rng.NextInt(_items.Length);
+
+            // The acceptance weight shrinks by a factor U^(1/k). Its log, ln(U) / k, needs no
+            // exponential and so cannot round to zero.
+            double logWeight = _logWeight + (Math.Log(NextUnitInterval()) / _items.Length);
+            return (slot, logWeight, NextIndexAfter(position, logWeight));
+        }
+        finally
+        {
+            _drawing = false;
+        }
+    }
+
+    /// <summary>
+    /// Draws the stream position of the next item to retain: <paramref name="position"/> plus one,
     /// plus a geometric skip of <c>floor(ln(U) / ln(1 − w))</c>.
     /// </summary>
-    /// <param name="position">The position just consumed.</param>
+    /// <param name="position">The position of the item being retained.</param>
+    /// <param name="logWeight">The log of the acceptance weight <c>w</c>.</param>
     /// <returns>
-    /// The next position to replace at, or <see cref="ClosedIndex"/> when the drawn skip runs
-    /// past the end of the stream.
+    /// The next position to retain, or <see cref="ClosedIndex"/> when the drawn skip runs past the
+    /// end of the stream.
     /// </returns>
-    private long NextIndexAfter(long position)
+    private long NextIndexAfter(long position, double logWeight)
     {
         // log(1 - e^L) computed from the log-weight directly, so neither end of the range
         // has to be approximated by a representable weight. The naive form collapses to zero
@@ -357,7 +434,7 @@ public class ReservoirSampler<T, TRng> : IReadOnlyList<T>
         // acceptance probability would stop accepting while the real one is still positive,
         // which is reachable: the probability tracks k / n, so it passes 2^-54 at around
         // k · 2^54 items, a stream length TotalSeen can still count.
-        double denominator = LogOneMinusExp(_logWeight);
+        double denominator = LogOneMinusExp(logWeight);
         double skip = Math.Floor(Math.Log(NextUnitInterval()) / denominator);
 
         // Close the reservoir only when the skip runs past the last addressable position.
