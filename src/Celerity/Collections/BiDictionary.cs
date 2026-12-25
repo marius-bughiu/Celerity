@@ -118,6 +118,11 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
     // detect concurrent modification and throw, matching BCL semantics.
     private int _version;
 
+    // Incremented on every change that _version counts and also when a key is re-pointed, which leaves live
+    // enumerators valid but moves the entry to another value chain. An operation compares it to notice that its
+    // own callback, a hasher or the Equals of a key or value, changed the table (see CallbackGuard).
+    private int _changes;
+
     /// <summary>
     /// Initializes a new instance of the
     /// <see cref="BiDictionary{TKey, TValue, TKeyHasher, TValueHasher}"/> class using the specified
@@ -279,6 +284,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         {
             int keyHash = KeyHashOf(key);
             int valueHash = ValueHashOf(value);
+            int changes = _changes;
             int keyIndex = FindKey(key, keyHash);
             int valueIndex = FindValue(value, valueHash);
             if (valueIndex >= 0)
@@ -294,7 +300,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
             {
                 // Re-pointing an existing key leaves the entry array as it is, so _version is left
                 // untouched and active enumerators stay valid, matching BCL Dictionary<,>. See #233.
-                Rebind(keyIndex, ValueHashOf(_entries[keyIndex].Value), value, valueHash);
+                Rebind(keyIndex, ValueHashOf(_entries[keyIndex].Value), value, valueHash, changes);
                 return;
             }
 
@@ -403,6 +409,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
     public bool Remove(TKey key, [MaybeNullWhen(false)] out TValue value)
     {
         int keyHash = KeyHashOf(key);
+        int changes = _changes;
         int index = FindKey(key, keyHash);
         if (index < 0)
         {
@@ -411,7 +418,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         }
 
         value = _entries[index].Value;
-        RemoveAt(index, keyHash, ValueHashOf(value));
+        RemoveAt(index, keyHash, ValueHashOf(value), changes);
         return true;
     }
 
@@ -441,6 +448,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
     public bool RemoveValue(TValue value, [MaybeNullWhen(false)] out TKey key)
     {
         int valueHash = ValueHashOf(value);
+        int changes = _changes;
         int index = FindValue(value, valueHash);
         if (index < 0)
         {
@@ -449,7 +457,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         }
 
         key = _entries[index].Key;
-        RemoveAt(index, KeyHashOf(key), valueHash);
+        RemoveAt(index, KeyHashOf(key), valueHash, changes);
         return true;
     }
 
@@ -465,10 +473,13 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
     public void Add(TKey key, TValue value)
     {
         int keyHash = KeyHashOf(key);
+        int changes = _changes;
         if (FindKey(key, keyHash) >= 0)
             throw new ArgumentException($"An element with key {key} already exists.", nameof(key));
 
         int valueHash = ValueHashOf(value);
+        if (changes != _changes)
+            CallbackGuard.ThrowModified();
         if (FindValue(value, valueHash) >= 0)
             throw new ArgumentException($"The value {value} is already mapped to a different key.", nameof(value));
 
@@ -490,10 +501,13 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         // bump — so an active enumerator stays valid (mirrors the #92 ordering on the rest of the
         // family).
         int keyHash = KeyHashOf(key);
+        int changes = _changes;
         if (FindKey(key, keyHash) >= 0)
             return false;
 
         int valueHash = ValueHashOf(value);
+        if (changes != _changes)
+            CallbackGuard.ThrowModified();
         if (FindValue(value, valueHash) >= 0)
             return false;
 
@@ -516,6 +530,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
     {
         int keyHash = KeyHashOf(key);
         int valueHash = ValueHashOf(value);
+        int changes = _changes;
         int keyIndex = FindKey(key, keyHash);
         int valueIndex = FindValue(value, valueHash);
         if (valueIndex >= 0 && valueIndex == keyIndex)
@@ -525,10 +540,14 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         // leaves the dictionary unchanged. After an eviction AddNew never grows: the removal freed a
         // slot.
         int oldValueHash = keyIndex >= 0 ? ValueHashOf(_entries[keyIndex].Value) : 0;
+        if (changes != _changes)
+            CallbackGuard.ThrowModified();
+
         bool evicted = false;
         if (valueIndex >= 0)
         {
-            RemoveAt(valueIndex, KeyHashOf(_entries[valueIndex].Key), valueHash);
+            RemoveAt(valueIndex, KeyHashOf(_entries[valueIndex].Key), valueHash, changes);
+            changes = _changes;
             evicted = true;
 
             // RemoveAt filled the hole with the last entry, which was at the old Count - 1, now Count.
@@ -538,7 +557,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         }
 
         if (keyIndex >= 0)
-            Rebind(keyIndex, oldValueHash, value, valueHash);
+            Rebind(keyIndex, oldValueHash, value, valueHash, changes);
         else
             AddNew(key, value, keyHash, valueHash);
 
@@ -559,6 +578,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         Array.Clear(_entries, 0, _count);
         _count = 0;
         _version++;
+        _changes++;
     }
 
     /// <summary>
@@ -584,6 +604,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         {
             Resize(Math.Max(_keyBuckets.Length, CheckedBucketsFor(capacity)), capacity);
             _version++;
+            _changes++;
         }
 
         return _entries.Length;
@@ -617,6 +638,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         {
             Resize(buckets, entries);
             _version++;
+            _changes++;
         }
     }
 
@@ -1085,19 +1107,33 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         Add(item.Key, item.Value);
 
     bool ICollection<KeyValuePair<TKey, TValue>>.Contains(KeyValuePair<TKey, TValue> item) =>
-        TryGetValue(item.Key, out TValue? value) && EqualityComparer<TValue>.Default.Equals(value, item.Value);
+        FindPair(item, KeyHashOf(item.Key)) >= 0;
 
     bool ICollection<KeyValuePair<TKey, TValue>>.Remove(KeyValuePair<TKey, TValue> item)
     {
-        // ICollection<KVP> semantics: remove only when the *pair* matches, so a stale value must not
-        // delete the current entry.
         int keyHash = KeyHashOf(item.Key);
-        int index = FindKey(item.Key, keyHash);
-        if (index < 0 || !EqualityComparer<TValue>.Default.Equals(_entries[index].Value, item.Value))
+        int changes = _changes;
+        int index = FindPair(item, keyHash);
+        if (index < 0)
             return false;
 
-        RemoveAt(index, keyHash, ValueHashOf(item.Value));
+        RemoveAt(index, keyHash, ValueHashOf(item.Value), changes);
         return true;
+    }
+
+    // Returns the entry holding the *pair*, or Nil when its key is absent or maps to another value, so a stale
+    // value does not match the current entry. Throws like FindKey, for the value's Equals as well.
+    private int FindPair(KeyValuePair<TKey, TValue> item, int keyHash)
+    {
+        int changes = _changes;
+        int index = FindKey(item.Key, keyHash);
+        if (index < 0)
+            return Nil;
+
+        bool matches = EqualityComparer<TValue>.Default.Equals(_entries[index].Value, item.Value);
+        if (changes != _changes)
+            CallbackGuard.ThrowModified();
+        return matches ? index : Nil;
     }
 
     // The number of entries a table of `buckets` buckets holds before it grows. Never zero, so even a
@@ -1134,33 +1170,50 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
 
     // Returns the entry holding `key`, or Nil when it is absent. With no cached hash to pre-test, every
     // entry on the chain is compared; at the load factors the constructor admits a chain averages under
-    // one entry.
+    // one entry. Throws if a key's Equals changed the table, so the entry returned is still the key's. The
+    // check runs after every comparison, because a change can re-link the chain so that it never ends.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int FindKey(TKey key, int hash)
     {
+        int changes = _changes;
         Entry[] entries = _entries;
         int index = _keyBuckets[hash & _mask] - 1;
         while (index != Nil)
         {
             ref Entry entry = ref entries[index];
             if (EqualityComparer<TKey>.Default.Equals(entry.Key, key))
+            {
+                if (changes != _changes)
+                    CallbackGuard.ThrowModified();
                 return index;
+            }
+
+            if (changes != _changes)
+                CallbackGuard.ThrowModified();
             index = entry.KeyNext - 1;
         }
         return Nil;
     }
 
-    // Returns the entry holding `value`, or Nil when it is absent.
+    // Returns the entry holding `value`, or Nil when it is absent. Throws like FindKey.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int FindValue(TValue value, int hash)
     {
+        int changes = _changes;
         Entry[] entries = _entries;
         int index = _valueBuckets[hash & _mask] - 1;
         while (index != Nil)
         {
             ref Entry entry = ref entries[index];
             if (EqualityComparer<TValue>.Default.Equals(entry.Value, value))
+            {
+                if (changes != _changes)
+                    CallbackGuard.ThrowModified();
                 return index;
+            }
+
+            if (changes != _changes)
+                CallbackGuard.ThrowModified();
             index = entry.ValueNext - 1;
         }
         return Nil;
@@ -1207,13 +1260,18 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
 
         _count++;
         _version++;
+        _changes++;
     }
 
     // Re-points entry `index` at a value the caller has just found absent: moves the entry from its
     // old value chain to the new one. The key side and the entry's position are unchanged. The caller
-    // passes the current value's hash, so this calls no hasher and cannot fail part-way.
-    private void Rebind(int index, int oldValueHash, TValue value, int valueHash)
+    // passes the current value's hash, so this calls no hasher and cannot fail part-way, and `changes` as
+    // read before it searched, so a hasher that changed the table since then is noticed.
+    private void Rebind(int index, int oldValueHash, TValue value, int valueHash, int changes)
     {
+        if (changes != _changes)
+            CallbackGuard.ThrowModified();
+
         ref Entry entry = ref _entries[index];
         ValueLinkTo(index, oldValueHash) = entry.ValueNext;
 
@@ -1221,12 +1279,17 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         ref int valueBucket = ref _valueBuckets[valueHash & _mask];
         entry.ValueNext = valueBucket;
         valueBucket = index + 1;
+        _changes++;
     }
 
     // Removes entry `index`, whose key and value hash to `keyHash` and `valueHash`, from both chain
     // families and fills its slot with the last entry, so the live entries stay dense in [0, Count).
-    private void RemoveAt(int index, int keyHash, int valueHash)
+    // `changes` is as read before the caller searched, so a hasher that changed the table since then is noticed.
+    private void RemoveAt(int index, int keyHash, int valueHash, int changes)
     {
+        if (changes != _changes)
+            CallbackGuard.ThrowModified();
+
         Entry[] entries = _entries;
         int last = _count - 1;
 
@@ -1238,6 +1301,8 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         {
             movedKeyHash = KeyHashOf(entries[last].Key);
             movedValueHash = ValueHashOf(entries[last].Value);
+            if (changes != _changes)
+                CallbackGuard.ThrowModified();
         }
 
         KeyLinkTo(index, keyHash) = entries[index].KeyNext;
@@ -1255,6 +1320,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         entries[last] = default;
         _count = last;
         _version++;
+        _changes++;
     }
 
     // Doubles the entry array, adding buckets only when the load factor needs them, so a table sized
@@ -1271,11 +1337,13 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
     // key and value again, and otherwise the links are still valid and nothing is hashed. The caller
     // guarantees `entryCapacity` is at least Count and within the buckets' load-factor capacity.
     // Nothing is published until every hash has been computed, so a hasher that throws mid-rebuild
-    // leaves the old table installed and intact.
+    // leaves the old table installed and intact, and one that changes it leaves it as it made it.
     private void Resize(int buckets, int entryCapacity)
     {
+        int changes = _changes;
+        int count = _count;
         var entries = new Entry[entryCapacity];
-        Array.Copy(_entries, entries, _count);
+        Array.Copy(_entries, entries, count);
         if (buckets == _keyBuckets.Length)
         {
             _entries = entries;
@@ -1286,7 +1354,7 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
         var valueBuckets = new int[buckets];
         int mask = buckets - 1;
 
-        for (int i = 0; i < _count; i++)
+        for (int i = 0; i < count; i++)
         {
             ref Entry entry = ref entries[i];
 
@@ -1298,6 +1366,10 @@ public class BiDictionary<TKey, TValue, TKeyHasher, TValueHasher>
             entry.ValueNext = valueBucket;
             valueBucket = i + 1;
         }
+
+        // Once is enough: the loop works on its own copy, so a change cannot lead it astray.
+        if (changes != _changes)
+            CallbackGuard.ThrowModified();
 
         _entries = entries;
         _keyBuckets = keyBuckets;
