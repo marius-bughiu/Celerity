@@ -57,6 +57,7 @@ public class PackageSplitTests
         Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(SortedSpan)));
         Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(ValueListBuilder<int>)));
         Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(StreamVByte)));
+        Assert.Equal(PrimitivesAssembly, AssemblyOf(typeof(EditDistance)));
     }
 
     [Fact]

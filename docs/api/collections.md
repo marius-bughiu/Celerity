@@ -13073,7 +13073,7 @@ This is the one question none of the other text types answers. [`Trie<TValue>`](
 
 ### When to reach for it
 
-Spell-check suggestions and did-you-mean, fuzzy lookup of product names, commands, identifiers or SKUs typed by a person, OCR and transcription clean-up against a vocabulary, and near-duplicate detection over short keys. **Two things decide**: how many words there are, and how much memory the index may take. The query margin grows with the word count: the scan is `O(n)`, while a lookup's cost tracks the words that share a deletion variant with the query, which grows far more slowly. The memory cost grows with the word length and steeply with `MaxDistance`. Up to distance 2 over words, the trade is usually right; distance 3 over long strings is not what this is for.
+Spell-check suggestions and did-you-mean, fuzzy lookup of product names, commands, identifiers or SKUs typed by a person, OCR and transcription clean-up against a vocabulary, and near-duplicate detection over short keys. **Two things decide**: how many words there are, and how much memory the index may take. To compare just two strings, or a query with a handful of candidates, no index is needed: use [`EditDistance`](utilities.md#editdistance-levenshtein-distance-between-two-spans) in `Celerity.Primitives`. The query margin grows with the word count: the scan is `O(n)`, while a lookup's cost tracks the words that share a deletion variant with the query, which grows far more slowly. The memory cost grows with the word length and steeply with `MaxDistance`. Up to distance 2 over words, the trade is usually right; distance 3 over long strings is not what this is for.
 
 ### How it works
 
