@@ -124,6 +124,7 @@ internal class Program
         typeof(SortedSpanBenchmark),
         typeof(ValueListBuilderBenchmark),
         typeof(StreamVByteBenchmark),
+        typeof(EditDistanceBenchmark),
         typeof(DDSketchBenchmark),
         typeof(ReservoirSamplerBenchmark),
         typeof(WeightedReservoirSamplerBenchmark),

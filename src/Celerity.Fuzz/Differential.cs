@@ -110,6 +110,7 @@ internal static class Differential
         ("SortedSpan", SortedSpanCase),
         ("ValueListBuilder", ValueListBuilderCase),
         ("StreamVByte", StreamVByteCase),
+        ("EditDistance", EditDistanceCase),
         ("HyperLogLog", HyperLogLogCase),
         ("MinHashSketch", MinHashSketchCase),
         ("MinHashLshIndex", MinHashLshIndexCase),
@@ -6791,6 +6792,67 @@ internal static class Differential
             catch (ArgumentException) { threw = true; }
             Check(threw, "StreamVByte accepted a truncated block");
             Check(Array.TrueForAll(decoded, v => v == 0xDEADBEEFu), "StreamVByte wrote before rejecting a truncated block");
+        }
+    }
+
+    // ---- edit distance -------------------------------------------------------
+
+    // EditDistance against the textbook table. Lengths reach past several 64-row strips; the letters are 1 or 128
+    // apart, the latter putting them all in one slot of the pattern's table; and the second text is an edited copy
+    // of the first two times in three, since the band only matters when the distance is small for the length.
+    private static void EditDistanceCase(Random rng)
+    {
+        int alphabet = rng.Next(1, 30);
+        int spacing = rng.Next(2) == 0 ? 1 : 128;
+        int longest = rng.Next(4) == 0 ? 300 : 80;
+        char Letter() => (char)('a' + rng.Next(alphabet) * spacing);
+
+        var first = new List<char>();
+        for (int i = rng.Next(longest); i > 0; i--)
+            first.Add(Letter());
+
+        var second = new List<char>();
+        if (rng.Next(3) == 0)
+        {
+            for (int i = rng.Next(longest); i > 0; i--)
+                second.Add(Letter());
+        }
+        else
+        {
+            second.AddRange(first);
+            for (int edits = rng.Next(20); edits > 0; edits--)
+            {
+                int position = rng.Next(second.Count + 1);
+                if (position == second.Count || rng.Next(3) == 0)
+                    second.Insert(position, Letter());
+                else if (rng.Next(2) == 0)
+                    second.RemoveAt(position);
+                else
+                    second[position] = Letter();
+            }
+        }
+
+        string a = new(first.ToArray());
+        string b = new(second.ToArray());
+        int expected = Levenshtein(a, b);
+        Check(EditDistance.Levenshtein(a, b) == expected, "EditDistance.Levenshtein disagreed with the table");
+        Check(EditDistance.Levenshtein(b, a) == expected, "EditDistance.Levenshtein is not symmetric");
+
+        foreach (int limit in new[] { expected - 1, expected, rng.Next(longest) })
+        {
+            if (limit < 0)
+                continue;
+
+            bool within = EditDistance.TryLevenshtein(a, b, limit, out int distance);
+            Check(within == (expected <= limit), "EditDistance.TryLevenshtein judged the limit wrongly");
+            Check(distance == (within ? expected : -1), "EditDistance.TryLevenshtein reported the wrong distance");
+        }
+
+        if (spacing == 1)
+        {
+            byte[] aBytes = Array.ConvertAll(a.ToCharArray(), c => (byte)c);
+            byte[] bBytes = Array.ConvertAll(b.ToCharArray(), c => (byte)c);
+            Check(EditDistance.Levenshtein(aBytes, bBytes) == expected, "EditDistance.Levenshtein over bytes disagreed");
         }
     }
 

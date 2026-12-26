@@ -791,6 +791,10 @@ function escapeHtml(s) {
     // plain values below 200, and DecodeDelta a sorted sequence with small gaps. The span VarInt arms carry their own op names (EncodeVarInt,
     // DecodeVarInt, DecodeDeltaVarInt) so they stay in the report without displacing the BCL series.
     { key: 'StreamVByte',         title: 'StreamVByte (SIMD bulk integer codec)',    vs: 'BinaryReader / BinaryWriter 7-bit varint', ops: ['Decode', 'DecodeSmall', 'DecodeDelta', 'Encode'] },
+    // EditDistance is a pairwise Levenshtein distance (Celerity.Primitives) with no BCL counterpart, so the reference
+    // series is a careful two-row dynamic program, banded with an early exit on the two limited ops. The item count
+    // is the length of the strings. Reject gives up on unrelated strings, which the banded table does sooner on short ones.
+    { key: 'EditDistance',        title: 'EditDistance (Levenshtein, two spans)',    vs: 'a hand-rolled dynamic program over an int row', ops: ['Distance', 'Similar', 'Within', 'Reject'], items: [8, 64, 1024] },
     // The three Celerity.Statistics cards summarize a stream in bounded memory, and none of them has a
     // BCL counterpart — the baselines are the idioms that fill the gap, so the reference series are
     // List / Array / Linq rather than a type name.

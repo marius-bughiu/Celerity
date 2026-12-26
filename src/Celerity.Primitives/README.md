@@ -33,6 +33,12 @@ workload — Celerity deliberately does **not** reimplement what
   faster than a `VarInt` loop over the same data. `EncodeDelta` /
   `DecodeDelta` store differences for sorted data. Truncated input throws
   before anything is written.
+- **`EditDistance`** — the Levenshtein distance between two `char` or `byte`
+  spans, which the BCL does not have. Bit-parallel (Myers), 64 cells of the
+  table per step: on an Apple M4, 24x faster than a careful hand-rolled table on
+  unrelated 64-character strings and 58x at 1,024, with no allocation.
+  `TryLevenshtein` takes a limit and stops early. The hand-roll is faster on
+  unrelated strings of about 4 characters.
 - **`FastGuid` / `GuidV7Generator`** — fast non-crypto random GUID v4 and
   RFC 9562 **big-endian** v7 (sortable, DB-index-friendly). *Not* for security —
   use `Guid.NewGuid()` for unguessable IDs.

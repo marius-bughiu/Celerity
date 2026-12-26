@@ -336,6 +336,67 @@ Blocks of 32-bit values, measured with BenchmarkDotNet on an Apple M4 (.NET 10, 
 
 No arm allocates. On these inputs the encoding is also **smaller** than LEB128: about 2.75 bytes a value against 3.27 for the uniform widths (a value just past a byte boundary needs an extra LEB128 byte for its continuation bits), 1.25 against 1.36 for the values below 200, and 1.40 against 1.57 for the delta-coded gaps. On values that all sit below 128, LEB128 is one byte each and Stream VByte pays its quarter-byte of control on top, 25% more. The numbers are from one machine; x64 decodes through `PSHUFB` (from x86-64-v2 up) and is measured by the CI dashboard.
 
+## EditDistance (Levenshtein distance between two spans)
+
+```csharp
+public static class EditDistance
+{
+    public static int Levenshtein(ReadOnlySpan<char> first, ReadOnlySpan<char> second);
+    public static int Levenshtein(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second);
+
+    // false, with distance -1, when the distance is above maxDistance
+    public static bool TryLevenshtein(ReadOnlySpan<char> first, ReadOnlySpan<char> second, int maxDistance, out int distance);
+    public static bool TryLevenshtein(ReadOnlySpan<byte> first, ReadOnlySpan<byte> second, int maxDistance, out int distance);
+}
+```
+
+The **fewest insertions, deletions and substitutions** that turn one span into the other. The BCL has no edit distance, so callers hand-roll the two-row dynamic program, which costs one step per *pair* of elements. This is Myers' bit-parallel algorithm in Hyyrö's block form: it stores the differences between neighbouring cells as bits, so one step of about fifteen integer operations advances 64 cells of the table. It is plain integer code, with no SIMD requirement.
+
+**Workloads:** scoring how alike two strings are for record matching and de-duplication, did-you-mean over a handful of candidates, comparing a transcript or OCR output with a reference, and distances between short DNA or protein reads (the `byte` overloads).
+
+```csharp
+using Celerity.Primitives;
+
+int d = EditDistance.Levenshtein("kitten", "sitting");                        // 3
+
+if (EditDistance.TryLevenshtein("recieve", "receive", maxDistance: 2, out int typo))
+    Console.WriteLine($"did you mean 'receive'? ({typo} edits)");             // 2 edits
+
+bool near = EditDistance.TryLevenshtein("apple", "zebra", 2, out _);          // false
+
+int reads = EditDistance.Levenshtein("GATTACA"u8, "GCATGCT"u8);               // 4
+```
+
+### Semantics
+
+- **Prefer `TryLevenshtein` when only near matches matter.** The limit rules out most of the table on long inputs, and the call stops as soon as the limit is certain to be exceeded. A limit of zero is an equality test, and a negative limit throws `ArgumentOutOfRangeException`.
+- **Elements are compared by value.** The `char` overloads count UTF-16 code units, so replacing one emoji with another counts as one or two edits. The `byte` overloads count bytes, so over UTF-8 a non-ASCII character can count as several. Neither folds case nor normalizes; do that first if you need it.
+- **A swap is two edits.** `"teh"` is 2 from `"the"`. This is Levenshtein, not Damerau–Levenshtein.
+- **The order of the arguments does not matter.**
+- **No call allocates.** When the shorter span is still longer than 64 elements after the shared prefix and suffix are skipped, the call rents one byte per element of the longer one from `ArrayPool<byte>.Shared`.
+- **To search a fixed word list**, use [`EditDistanceIndex`](collections.md#editdistanceindex), which finds every word within a distance without comparing against each one.
+
+### The measured payoff
+
+Pairs of lowercase strings, measured with BenchmarkDotNet on an Apple M4 (.NET 10, `EditDistanceBenchmark`), each call taking the next pair of a large pool. The hand-roll is the careful version: it skips the shared ends, keeps one row on the stack, and for the limited rows computes only the band within the limit and stops when a whole row exceeds it. `Distance` compares unrelated strings; `Similar` a string and a copy with one random edit per 16 characters; `Within` is `Similar` under a limit of an eighth of the length (at least 2); `Reject` is unrelated strings under that limit.
+
+| Operation | Characters | Hand-roll | `EditDistance` | Ratio |
+|---|---:|---:|---:|---:|
+| Distance | 8 | 94.7 ns | **60.7 ns** | **1.6x** |
+| Distance | 64 | 8.13 µs | **332 ns** | **24x** |
+| Distance | 1,024 | 2,057 µs | **35.6 µs** | **58x** |
+| Similar | 8 | 25.7 ns | **20.3 ns** | **1.3x** |
+| Similar | 64 | 2.63 µs | **253 ns** | **10x** |
+| Similar | 1,024 | 1,246 µs | **34.9 µs** | **36x** |
+| Within | 8 | 27.3 ns | **20.9 ns** | **1.3x** |
+| Within | 64 | 1.33 µs | **255 ns** | **5.2x** |
+| Within | 1,024 | 415 µs | **10.5 µs** | **40x** |
+| Reject | 8 | **41.7 ns** | 45.3 ns | 0.92x |
+| Reject | 64 | 275 ns | **218 ns** | **1.3x** |
+| Reject | 1,024 | 62.9 µs | **1.89 µs** | **33x** |
+
+⚠️ **It loses on very short unrelated strings.** Building the lookup table costs about 15 ns, which a 4-by-4 table does not repay: a Stopwatch probe put random 4-character pairs 1.4x behind the hand-roll. Rejecting unrelated strings under a small limit also loses between about 8 and 32 characters, by up to 1.8x at 16, because the banded table gives up after a few cells.
+
 ## CountDigits / Log10 (base-10 digit count)
 
 ```csharp
