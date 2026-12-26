@@ -285,13 +285,14 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             return;
         }
 
-        int index = ProbeForInsert(element, out bool wasEmpty);
+        int index = ProbeForInsert(element, out int hash, out bool wasEmpty);
         if (wasEmpty)
         {
             if (_count >= _threshold)
             {
-                Resize();
-                index = ProbeForInsert(element, out _);
+                // Placed by the hash from above and without a compare, so that nothing that can throw runs once
+                // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
+                index = ResizeAndFindSlot(hash);
             }
 
             _elements[index] = element;
@@ -339,14 +340,19 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         if (index < 0)
             return false;
 
-        _counts[index]--;
-        _totalCount--;
-        if (_counts[index] == 0)
+        // Bump the version and remove the slot before touching the totals: if the hasher
+        // throws mid-shift, the element is still present with its full multiplicity.
+        _version++;
+        if (_counts[index] == 1)
         {
             BackwardShiftRemove(index);
             _count--;
         }
-        _version++;
+        else
+        {
+            _counts[index]--;
+        }
+        _totalCount--;
         return true;
     }
 
@@ -376,10 +382,11 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         if (index < 0)
             return false;
 
-        _totalCount -= _counts[index];
+        int removedCount = _counts[index];
+        _version++;
         BackwardShiftRemove(index);
         _count--;
-        _version++;
+        _totalCount -= removedCount;
         return true;
     }
 
@@ -426,35 +433,38 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             return previous;
         }
 
-        int index = ProbeForKey(element);
-        int prior = index < 0 ? 0 : _counts[index];
+        // Probed as for an add, because this may turn out to be one.
+        int index = ProbeForInsert(element, out int hash, out bool isNew);
+        int prior = isNew ? 0 : _counts[index];
         if (count == prior)
             return prior;
 
         if (count == 0)
         {
-            // index >= 0 here, because count != prior and count == 0 implies prior > 0.
+            // The element is present, because count != prior and count == 0 implies prior > 0. The version is raised
+            // before any write: the shift can move entries even when the hasher throws partway through it.
+            _version++;
             BackwardShiftRemove(index);
             _count--;
         }
-        else if (index < 0)
-        {
-            // The element is known absent (ProbeForKey returned -1 above), so a
-            // single probe-to-empty after any resize is sufficient.
-            if (_count >= _threshold)
-                Resize();
-            int insertIndex = ProbeForInsert(element, out _);
-            _elements[insertIndex] = element;
-            _counts[insertIndex] = count;
-            _count++;
-        }
         else
         {
+            if (isNew)
+            {
+                // After a resize, the first vacant slot is the element's own: it is found without comparing it again.
+                // If the hasher throws, nothing has changed yet, so the version is raised after it.
+                if (_count >= _threshold)
+                    index = ResizeAndFindSlot(hash);
+
+                _elements[index] = element;
+                _count++;
+            }
+
             _counts[index] = count;
+            _version++;
         }
 
         _totalCount += count - prior;
-        _version++;
         return prior;
     }
 
@@ -575,50 +585,107 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
         return current + add;
     }
 
+    // Both probes hash the element themselves, before they read the arrays, and write their version checks out: see
+    // CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(T element, out bool wasEmpty)
+    private int ProbeForInsert(T element, out int hash, out bool wasEmpty)
     {
+        var comparer = EqualityComparer<T>.Default;
+        hash = _hasher.Hash(element);
         T?[] elements = _elements;
+        int version = _version;
         ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
         int mask = elements.Length - 1;
-        var comparer = EqualityComparer<T>.Default;
-        int index = _hasher.Hash(element) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             T? slot = Unsafe.Add(ref elementsRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) { wasEmpty = true; return index; }
-            if (comparer.Equals(slot, element)) { wasEmpty = false; return index; }
+            if (EmptySlot.Is(slot))
+            {
+                if (typeof(T).IsValueType && version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = true;
+                return index;
+            }
+            if (comparer.Equals(slot, element))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+                wasEmpty = false;
+                return index;
+            }
+
+            if (version != _version)
+                CallbackGuard.ThrowModified();
             index = (index + 1) & mask;
         }
+    }
+
+    // Doubles the table and returns the slot for an element that is not in it: the first vacant one on the probe path
+    // of the element's hash. Nothing that can throw runs once the entries have moved: no element is compared, since
+    // none can match, and the vacancy test reads the slot's bits, where EmptySlot.Is would call a value-type
+    // element's Equals. Only an add that grows the table gets here, so this stays a call: inlined, it would take from
+    // the JIT's budget for the code every add runs.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int ResizeAndFindSlot(int hash)
+    {
+        Resize(FastUtils.DoubleCapacity(_elements.Length));
+        T?[] elements = _elements;
+        ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
+        int mask = elements.Length - 1;
+        int index = hash & mask;
+        while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref elementsRef, (nint)(uint)index)))
+            index = (index + 1) & mask;
+        return index;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int ProbeForKey(T element)
     {
+        var comparer = EqualityComparer<T>.Default;
+        int hash = _hasher.Hash(element);
         T?[] elements = _elements;
+        int version = _version;
         ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
         int mask = elements.Length - 1;
-        var comparer = EqualityComparer<T>.Default;
-        int index = _hasher.Hash(element) & mask;
+        int index = hash & mask;
 
         while (true)
         {
             T? slot = Unsafe.Add(ref elementsRef, (nint)(uint)index);
-            if (EmptySlot.Is(slot)) return -1;
-            if (comparer.Equals(slot, element)) return index;
+            if (EmptySlot.Is(slot))
+            {
+                if (typeof(T).IsValueType && version != _version)
+                    break;
+                return -1;
+            }
+
+            if (comparer.Equals(slot, element))
+            {
+                if (version == _version)
+                    return index;
+                break;
+            }
+
+            if (version != _version)
+                break;
             index = (index + 1) & mask;
         }
-    }
 
-    private void Resize() => Resize(FastUtils.DoubleCapacity(_elements.Length));
+        throw CallbackGuard.Modified();
+    }
 
     // Rehashes every live element (and its count) into a freshly allocated table of the given
     // power-of-two size. Shared by the doubling growth path and the EnsureCapacity / TrimExcess
     // re-sizers, which pass an explicit target. The caller guarantees newSize is a power of two
     // strictly greater than the in-table distinct-element count (so the probe loop terminates).
+    //
+    // Never inlined: the hasher needs the JIT's inlining budget of a whole method to itself.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         T?[] oldElements = _elements;
         int[] oldCounts = _counts;
@@ -634,12 +701,16 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
 
         for (int i = 0; i < oldElements.Length; i++)
         {
-            T? element = Unsafe.Add(ref oldElementsRef, (nint)(uint)i);
-            if (EmptySlot.Is(element))
+            // Vacancy is read from the slots' bits here, so the hasher is the only callback, and it is checked at once.
+            ref T? element = ref Unsafe.Add(ref oldElementsRef, (nint)(uint)i);
+            if (EmptySlot.IsZeroed(ref element))
                 continue;
 
             int index = _hasher.Hash(element!) & mask;
-            while (!EmptySlot.Is(Unsafe.Add(ref newElementsRef, (nint)(uint)index)))
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
+            while (!EmptySlot.IsZeroed(ref Unsafe.Add(ref newElementsRef, (nint)(uint)index)))
                 index = (index + 1) & mask;
 
             Unsafe.Add(ref newElementsRef, (nint)(uint)index) = element;
@@ -652,12 +723,14 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
     }
 
     // Backward-shift deletion (Knuth TAOCP Vol 3, §6.4 Algorithm R), mirroring
-    // CelerityDictionary but shifting the parallel count too. The caller has
-    // already emptied the element at startIndex; this helper closes the gap and
-    // clears the final emptied slot.
+    // CelerityDictionary but shifting the parallel count too. The caller leaves
+    // the removed element and its count at startIndex; each move swaps them
+    // forward, and the slot where they end up is cleared last, so a hasher that
+    // throws mid-shift leaves every element present with its count.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         T?[] elements = _elements;
         int[] counts = _counts;
         ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
@@ -673,6 +746,8 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
                 break;
 
             int k = _hasher.Hash(candidate!) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             bool bypassesGap = (i <= j)
                 ? (i < k && k <= j)
@@ -680,10 +755,20 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
             if (bypassesGap)
                 continue;
 
-            Unsafe.Add(ref elementsRef, (nint)(uint)i) = candidate;
-            counts[i] = counts[j];
+            // Swap rather than copy: the removed entry, which always sits in the gap, moves
+            // into the vacated slot instead of leaving a stale copy there. The table is then
+            // valid at every hasher call (the cluster stays contiguous and the removed entry
+            // stays reachable), so a hasher that throws mid-shift leaves it intact.
+            ref T? gap = ref Unsafe.Add(ref elementsRef, (nint)(uint)i);
+            Unsafe.Add(ref elementsRef, (nint)(uint)j) = gap;
+            gap = candidate;
+            (counts[i], counts[j]) = (counts[j], counts[i]);
             i = j;
         }
+
+        // For a value type, the last thing called was a stored item's Equals, on the vacant slot that ended the loop.
+        if (typeof(T).IsValueType)
+            CallbackGuard.ThrowIfModified<T>(version, _version);
 
         Unsafe.Add(ref elementsRef, (nint)(uint)i) = default;
         counts[i] = 0;
@@ -756,10 +841,10 @@ public class CelerityMultiSet<T, THasher> : IEnumerable<KeyValuePair<T, int>>
                 ref T? elementsRef = ref MemoryMarshal.GetArrayDataReference(elements);
                 while (++_index < length)
                 {
-                    T? element = Unsafe.Add(ref elementsRef, (nint)(uint)_index);
-                    if (!EmptySlot.Is(element))
+                    // Read from the slot's bits: a value type's Equals could change the table before the entry is read.
+                    if (!EmptySlot.IsZeroed(ref Unsafe.Add(ref elementsRef, (nint)(uint)_index)))
                     {
-                        _current = new KeyValuePair<T, int>(element!, counts[_index]);
+                        _current = new KeyValuePair<T, int>(Unsafe.Add(ref elementsRef, (nint)(uint)_index)!, counts[_index]);
                         return true;
                     }
                 }

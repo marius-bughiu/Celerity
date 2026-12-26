@@ -265,12 +265,15 @@ public class IntDictionary<TValue, THasher>
             // existing key never resizes: only a new entry can push Count over
             // the threshold. (Mirrors the TryAdd ordering fixed in #92, which
             // this parallel path had missed.) On a new-key-at-threshold insert
-            // we resize and re-probe in the doubled table.
-            int index = ProbeForInsert(key, out bool isNewEntry);
+            // we resize and place the key in the doubled table.
+            int hash = _hasher.Hash(key);
+            int index = ProbeForInsert(key, hash, out bool isNewEntry);
             if (isNewEntry && _count >= _threshold)
             {
+                // Placed by the hash from above and without a compare, so that nothing that can throw runs once
+                // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
                 Resize();
-                index = ProbeForInsert(key, out _);
+                index = VacantSlot(hash);
             }
 
             int[] keys = _keys;
@@ -420,10 +423,11 @@ public class IntDictionary<TValue, THasher>
         }
 
         value = Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(_values), (nint)(uint)index);
-        _count--;
-
-        BackwardShiftRemove(index);
+        // Bump the version before the shift and count the removal after it: if the
+        // hasher throws mid-shift the entry is still present, but entries may have moved.
         _version++;
+        BackwardShiftRemove(index);
+        _count--;
         return true;
     }
 
@@ -470,14 +474,17 @@ public class IntDictionary<TValue, THasher>
         // duplicate check so a duplicate-at-threshold call cannot silently
         // swap out the backing arrays under an active enumerator (see
         // issue #92).
-        int index = ProbeForInsert(key, out bool wasEmpty);
+        int hash = _hasher.Hash(key);
+        int index = ProbeForInsert(key, hash, out bool wasEmpty);
         if (!wasEmpty)
             return false;
 
         if (_count >= _threshold)
         {
+            // Placed by the hash from above and without a compare, so that nothing that can throw runs once
+            // the entries have moved: a failed add leaves the table, and live enumerators, as they were.
             Resize();
-            index = ProbeForInsert(key, out _);
+            index = VacantSlot(hash);
         }
 
         int[] keys = _keys;
@@ -966,12 +973,12 @@ public class IntDictionary<TValue, THasher>
     // gives the JIT the additional hint that `index` is non-negative, which
     // unlocks a zero-extending load on x64.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForInsert(int key, out bool wasEmpty)
+    private int ProbeForInsert(int key, int hash, out bool wasEmpty)
     {
         int[] keys = _keys;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
 
         while (true)
         {
@@ -982,13 +989,36 @@ public class IntDictionary<TValue, THasher>
         }
     }
 
+    // The first vacant slot on the probe path of a hash, for a key known to be absent: no key is compared,
+    // since none can match. A growing add finds its slot with this after the resize.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int ProbeForKey(int key)
+    private int VacantSlot(int hash)
     {
         int[] keys = _keys;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        int index = _hasher.Hash(key) & mask;
+        int index = hash & mask;
+        while (Unsafe.Add(ref keysRef, (nint)(uint)index) != EmptyKey)
+            index = (index + 1) & mask;
+        return index;
+    }
+
+    // Hashes the key first, so that a hasher that changes the table has done so before any array is read (see
+    // CallbackGuard). Nothing after that calls code outside this type.
+    //
+    // Two methods, for speed. If the search computed the hash itself, the JIT of .NET 10 would repeat the caller's null
+    // check and array offset in every iteration of a loop of lookups. If TryGetValue computed it, that would be too big
+    // to be inlined without a profile.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ProbeForKey(int key) => ProbeForKey(key, _hasher.Hash(key));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int ProbeForKey(int key, int hash)
+    {
+        int[] keys = _keys;
+        ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
+        int mask = keys.Length - 1;
+        int index = hash & mask;
 
         while (true)
         {
@@ -1007,6 +1037,7 @@ public class IntDictionary<TValue, THasher>
     // than the in-table live count (so the probe loop always finds a vacant slot).
     private void Resize(int newSize)
     {
+        int version = _version;
         int mask = newSize - 1;
         int[] oldKeys = _keys;
         TValue?[] oldValues = _values;
@@ -1038,6 +1069,9 @@ public class IntDictionary<TValue, THasher>
                 continue;
 
             int index = _hasher.Hash(key) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
+
             while (Unsafe.Add(ref newKeysRef, (nint)(uint)index) != EmptyKey)
                 index = (index + 1) & mask;
 
@@ -1060,6 +1094,7 @@ public class IntDictionary<TValue, THasher>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void BackwardShiftRemove(int startIndex)
     {
+        int version = _version;
         int[] keys = _keys;
         TValue?[] values = _values;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
@@ -1076,6 +1111,8 @@ public class IntDictionary<TValue, THasher>
                 break;
 
             int k = _hasher.Hash(candidateKey) & mask;
+            if (version != _version)
+                CallbackGuard.ThrowModified();
 
             // Shift keys[j] into the gap at i iff the probe chain from its
             // natural slot k to its current slot j passes through i (so
@@ -1089,8 +1126,18 @@ public class IntDictionary<TValue, THasher>
             if (bypassesGap)
                 continue;
 
-            Unsafe.Add(ref keysRef, (nint)(uint)i) = candidateKey;
-            Unsafe.Add(ref valuesRef, (nint)(uint)i) = Unsafe.Add(ref valuesRef, (nint)(uint)j);
+            // Swap rather than copy: the removed entry, which always sits in the gap, moves
+            // into the vacated slot instead of leaving a stale copy there. The table is then
+            // valid at every hasher call (the cluster stays contiguous and the removed entry
+            // stays reachable), so a hasher that throws mid-shift leaves it intact.
+            ref int gapKey = ref Unsafe.Add(ref keysRef, (nint)(uint)i);
+            ref TValue? gapValue = ref Unsafe.Add(ref valuesRef, (nint)(uint)i);
+            ref TValue? candidateValue = ref Unsafe.Add(ref valuesRef, (nint)(uint)j);
+            Unsafe.Add(ref keysRef, (nint)(uint)j) = gapKey;
+            gapKey = candidateKey;
+            TValue? removedValue = gapValue;
+            gapValue = candidateValue;
+            candidateValue = removedValue;
             i = j;
         }
 
