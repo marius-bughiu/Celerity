@@ -280,10 +280,19 @@ public class LinkedDictionary<TKey, TValue, THasher>
     {
         var valueComparer = EqualityComparer<TValue?>.Default;
         Entry[] entries = _entries;
+        int version = _version;
         for (int i = _head; i != Nil; i = entries[i].Next)
         {
+            // As in Find, but here it is the values' Equals that can change the links this loop follows.
             if (valueComparer.Equals(entries[i].Value, value))
+            {
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
                 return true;
+            }
+
+            if (version != _version)
+                CallbackGuard.ThrowModified();
         }
 
         return false;
@@ -339,19 +348,30 @@ public class LinkedDictionary<TKey, TValue, THasher>
     /// </returns>
     public bool Remove(TKey key, out TValue? value)
     {
+        // The same search as Find, which also keeps the entry before this one in the chain.
         int hash = HashOf(key);
         Entry[] entries = _entries;
+        int version = _version;
         int prev = Nil;
         int index = _buckets[hash & _mask] - 1;
         while (index != Nil)
         {
             ref Entry entry = ref entries[index];
-            if (Matches(ref entry, key, hash))
+            if (typeof(TKey).IsValueType || entry.Hash == hash)
             {
-                value = entry.Value;
-                RemoveEntry(index, prev);
-                return true;
+                if (EqualityComparer<TKey>.Default.Equals(entry.Key, key))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    value = entry.Value;
+                    RemoveEntry(index, prev);
+                    return true;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
             }
+
             prev = index;
             index = entry.ChainNext;
         }
@@ -905,14 +925,18 @@ public class LinkedDictionary<TKey, TValue, THasher>
     bool ICollection<KeyValuePair<TKey, TValue?>>.Remove(KeyValuePair<TKey, TValue?> item)
     {
         // ICollection<KVP> semantics: remove only when the *pair* matches, so a stale value must not
-        // delete the current entry.
-        if (!TryGetValue(item.Key, out TValue? value) ||
-            !EqualityComparer<TValue?>.Default.Equals(value, item.Value))
-        {
+        // delete the current entry. That is why this searches only once: the callbacks of a second search
+        // could replace the value that was just compared. The value's own Equals still can, unnoticed,
+        // because overwriting a value does not count as a change. See CallbackGuard.
+        int index = Find(item.Key, HashOf(item.Key));
+        if (index == Nil)
             return false;
-        }
 
-        return Remove(item.Key);
+        int version = _version;
+        bool matches = EqualityComparer<TValue?>.Default.Equals(_entries[index].Value, item.Value);
+        if (version != _version)
+            CallbackGuard.ThrowModified();
+        return matches && TryRemoveAt(index, out _, out _);
     }
 
     // The number of entries a table of `buckets` buckets holds before it grows. Never zero, so even a
@@ -947,26 +971,37 @@ public class LinkedDictionary<TKey, TValue, THasher>
         return default(THasher).Hash(key);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool Matches(ref Entry entry, TKey key, int hash) =>
-        // For a value-type key the comparer is a JIT intrinsic, as cheap as the stored-hash test, so
-        // the hash test only pays for itself on reference keys, whose Equals may be expensive.
-        // typeof(TKey).IsValueType is a JIT-time constant, so each instantiation keeps one form.
-        typeof(TKey).IsValueType
-            ? EqualityComparer<TKey>.Default.Equals(entry.Key, key)
-            : entry.Hash == hash && EqualityComparer<TKey>.Default.Equals(entry.Key, key);
-
     // Returns the entry holding `key`, or Nil when it is absent.
+    //
+    // For a value-type key the comparer is a JIT intrinsic, as cheap as the stored-hash test, so the hash
+    // test only pays for itself on reference keys, whose Equals may be expensive. typeof(TKey).IsValueType
+    // is a JIT-time constant, so each instantiation keeps one form.
+    //
+    // An Equals can change the dictionary. The entry found may then hold another key or none, and after a
+    // Clear every link leads to entry 0, its own included, so the search would never end. It throws as soon
+    // as the version has moved. See CallbackGuard.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find(TKey key, int hash)
     {
         Entry[] entries = _entries;
+        int version = _version;
         int index = _buckets[hash & _mask] - 1;
         while (index != Nil)
         {
             ref Entry entry = ref entries[index];
-            if (Matches(ref entry, key, hash))
-                return index;
+            if (typeof(TKey).IsValueType || entry.Hash == hash)
+            {
+                if (EqualityComparer<TKey>.Default.Equals(entry.Key, key))
+                {
+                    if (version != _version)
+                        CallbackGuard.ThrowModified();
+                    return index;
+                }
+
+                if (version != _version)
+                    CallbackGuard.ThrowModified();
+            }
+
             index = entry.ChainNext;
         }
         return Nil;

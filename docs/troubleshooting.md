@@ -83,7 +83,7 @@ When building from a source that may contain duplicates, de-duplicate first (e.g
 Collection was modified; enumeration operation may not execute.
 ```
 
-**Cause:** You mutated the dictionary/set (add, remove, `Clear`, indexer-insert of a new key) while enumerating it. The struct enumerator detects this on the next `MoveNext` / `Reset`, matching BCL semantics.
+**Cause:** You mutated the dictionary/set (add, remove, `Clear`, indexer-insert of a new key) while enumerating it. The struct enumerator detects this on the next `MoveNext` / `Reset`, matching BCL semantics. `IsSubsetOf`, `IsProperSubsetOf` and `SetEquals` enumerate the set they are called on, so they can throw this too, if an element's `Equals` or `GetHashCode` changes the set: see the next entry.
 
 **Fix:** Don't mutate during enumeration. Snapshot the keys to remove, then mutate after the loop:
 
@@ -96,7 +96,7 @@ foreach (var k in toRemove) dict.Remove(k);
 
 ### `InvalidOperationException: The collection was modified by its own hasher, or by the Equals of a key or value`
 
-**Cause:** The hasher, or the `Equals` of a key or value, added, removed, cleared or resized the very table that was calling it.
+**Cause:** The hasher, or the `Equals` of a key or value, added, removed, cleared or resized the very table that was calling it, or moved an entry in it.
 
 **Fix:** Keep `Equals` and the hasher free of side effects on the table. If a comparison has to update it, do that after the call returns. See [Callbacks must not change the table](api/collections.md#callbacks-must-not-change-the-table) for what each call does.
 
