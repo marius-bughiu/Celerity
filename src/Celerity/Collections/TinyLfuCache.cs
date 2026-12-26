@@ -92,7 +92,8 @@ public class TinyLfuCache<TKey, TValue, THasher>
     // Key -> node slot index, chained through the node slots themselves. A slot never moves while its
     // entry is resident, whichever segment it is in, so only inserts, evictions and removals touch it.
     // It owns each slot's key and records each slot's hash, which the sketch reuses.
-    private readonly CacheKeyIndex<TKey, THasher> _index;
+    // Not readonly: the index counts its own changes.
+    private CacheKeyIndex<TKey, THasher> _index;
     private readonly TKey[] _keys;
 
     // Fixed-size node storage (length == capacity), keys aside. Each resident node is in exactly one of
