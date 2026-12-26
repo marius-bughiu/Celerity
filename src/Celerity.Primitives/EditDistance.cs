@@ -191,7 +191,6 @@ public static class EditDistance
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(text.Length);
         Span<byte> carries = rented.AsSpan(0, text.Length);
-        carries.Fill(Increase);
 
         Span<ulong> masks = stackalloc ulong[TableSize];
         Span<T> keys = stackalloc T[TableSize];
@@ -199,6 +198,10 @@ public static class EditDistance
         int result;
         int top = 0;
         int start = 0;
+
+        // Columns before this one hold a carry; the rest hold whatever the buffer was returned with. Filled as the
+        // strips reach them, so a call that gives up early does not write to the whole buffer.
+        int filled = 0;
 
         // The cell above the strip and left of its first column.
         int corner = 0;
@@ -208,6 +211,10 @@ public static class EditDistance
             int rows = Math.Min(WordBits, pattern.Length - top);
             bool last = top + rows == pattern.Length;
             int end = (int)Math.Min(text.Length, (long)top + rows + gap + slack);
+
+            // A column the strip above did not cover grows by one per cell, as does the table's top row.
+            carries[filled..end].Fill(Increase);
+            filled = end;
 
             BuildMasks(pattern.Slice(top, rows), masks, keys);
 

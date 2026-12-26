@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -157,6 +158,42 @@ public class EditDistanceTests
         EditDistanceOracle.Check(first, reversed, 10, 63, 64);
         Assert.Equal(64, EditDistance.Levenshtein(first, absent));
         Assert.Equal(2, EditDistance.Levenshtein(new byte[] { 1, 129, 1 }, new byte[] { 129, 1, 129 }));
+    }
+
+    // The carries live in a pooled buffer, which comes back with whatever its last renter left in it. Each value a
+    // carry can hold is tried, and the lengths make every strip reach columns the one above it did not cover.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(255)]
+    public void BothForms_ShouldIgnoreWhatAPooledBufferHeld(byte stale)
+    {
+        var rng = new Random(stale);
+        for (int round = 0; round < 20; round++)
+        {
+            string first = "<" + EditDistanceOracle.Text(rng, 300, 4) + ">";
+            string second = "[" + EditDistanceOracle.Text(rng, 300 + round, 4) + "]";
+            int expected = EditDistanceOracle.Distance(first, second);
+
+            Dirty(second.Length);
+            Assert.Equal(expected, EditDistance.Levenshtein(first, second));
+
+            foreach (int limit in new[] { expected - 1, expected })
+            {
+                Dirty(second.Length);
+                Assert.Equal(limit == expected, EditDistance.TryLevenshtein(first, second, limit, out int distance));
+                Assert.Equal(limit == expected ? expected : -1, distance);
+            }
+        }
+
+        // The pool hands a thread back the buffer it returned last, so the next rental of this size is this one.
+        void Dirty(int length)
+        {
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+            Array.Fill(buffer, stale);
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     [Fact]
