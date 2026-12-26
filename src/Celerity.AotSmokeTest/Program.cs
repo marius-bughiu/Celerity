@@ -4400,6 +4400,23 @@ void Check(bool condition, string message)
     Check(truncatedThrows, "StreamVByte throws on a truncated source");
 }
 
+// EditDistance (#765) — bit-parallel Levenshtein. Compiles the generic kernels over char and byte, on both sides
+// of the 64-element strip, with and without a limit.
+{
+    string longer = new string('x', 100) + "kitten" + new string('y', 100);
+    string other = "a" + new string('x', 100) + "sitting" + new string('y', 99) + "z";
+    byte[] longerBytes = System.Text.Encoding.ASCII.GetBytes(longer);
+    byte[] otherBytes = System.Text.Encoding.ASCII.GetBytes(other);
+
+    Check(EditDistance.Levenshtein("kitten", "sitting") == 3, "EditDistance.Levenshtein over chars");
+    Check(EditDistance.Levenshtein("kitten"u8, "sitting"u8) == 3, "EditDistance.Levenshtein over bytes");
+    Check(EditDistance.Levenshtein(longer, other) == 5, "EditDistance.Levenshtein over several strips");
+    Check(EditDistance.TryLevenshtein(longerBytes, otherBytes, 5, out int within) && within == 5,
+        "EditDistance.TryLevenshtein within the limit");
+    Check(!EditDistance.TryLevenshtein(longer, other, 4, out int past) && past == -1,
+        "EditDistance.TryLevenshtein past the limit");
+}
+
 // IHashProvider64 (#304) — the 64-bit hasher surface and the sketch dispatch that selects it.
 // The dispatch is a JIT/ILC-folded type test plus a once-boxed interface reference held in a
 // static generic field, so this forces ILC to compile both the folded constant and the boxed

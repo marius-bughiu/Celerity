@@ -4,6 +4,10 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **`EditDistance`** (in `Celerity.Primitives`), the Levenshtein distance between two `char` or `byte` spans, which .NET does not have. `TryLevenshtein` takes a limit and stops early. Against a careful hand-rolled table on an Apple M4 it is 24x faster on unrelated 64-character strings and 58x at 1,024, and it does not allocate. ⚠️ The hand-roll is faster on unrelated strings of about 4 characters, and when rejecting unrelated strings of 8 to 32 characters under a small limit. Closes #765.
+
 ### Fixed
 
 - Hash tables no longer read or write outside their arrays when a key's `Equals`, or the hasher, changes the table that is calling it, for example by trimming it. Lookups could return unrelated memory, adds and removals could corrupt the heap and crash the process, and a trim could hang. The call now throws, normally `InvalidOperationException`, lookups included. The pooled types also no longer read, write or return a buffer they have already given back to `ArrayPool`. Affects `CelerityDictionary`, `CeleritySet`, their `Pooled`, `Swiss`, `RobinHood` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, and the `Int` and `Long` tables. Once a program is warm, lookups on number and `Guid` keys are as fast as before, filling a growing table with number keys takes a few percent longer, and operations on string keys take about 1% longer on average (1.3x in the slowest loop measured). Closes #743.
