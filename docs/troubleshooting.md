@@ -37,13 +37,13 @@ struct MyHasher : IHashProvider<string>          // struct, not class
 
 ### Nullable warnings: `Converting null literal or possible null value` after `TryGetValue`
 
-**Cause:** The interface is `IReadOnlyDictionary<TKey, TValue?>`, so `TryGetValue(key, out TValue? value)` and the indexer getter yield `TValue?`.
+**Cause:** A key can exist with a stored `null`. For example, the `IDictionary<int, string?>` view of `IntDictionary<string>` allows a caller to store one.
 
-**Fix:** This is expected. Once the `bool` from `TryGetValue` is `true` you've established presence — use `value!` or a null check:
+**Fix:** If you only need non-null results, check both conditions. To handle a stored null separately from a missing key, use the [three-way lookup example](migration.md#1-missing-keys-and-stored-nulls).
 
 ```csharp
-if (dict.TryGetValue(key, out string? value))
-    Use(value!);
+if (dict.TryGetValue(key, out string? value) && value is not null)
+    Use(value);
 ```
 
 ## Runtime exceptions
