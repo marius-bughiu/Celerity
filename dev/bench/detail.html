@@ -470,6 +470,8 @@
     { key: 'ValueListBuilder',    title: 'ValueListBuilder<int> (stack-then-pooled list)', vs: 'new List<int>()', items: [16, 1000, 100000] },
     // StreamVByte is a bulk integer codec (Celerity.Primitives), not a collection.
     { key: 'StreamVByte',         title: 'StreamVByte (SIMD bulk integer codec)', vs: 'BinaryReader / BinaryWriter 7-bit varint' },
+    // EditDistance is a pairwise Levenshtein distance (Celerity.Primitives), not a collection; items are string lengths.
+    { key: 'EditDistance',        title: 'EditDistance (Levenshtein, two spans)', vs: 'a hand-rolled dynamic program over an int row', items: [8, 64, 1024] },
     // Celerity.Statistics: streaming summaries with no BCL counterpart, so the reference series are the
     // idioms a caller writes instead (List / Array / Linq) rather than a type name.
     { key: 'DDSketch',            title: 'DDSketch (relative-error quantiles)',   vs: 'List<double> sort + index' },
