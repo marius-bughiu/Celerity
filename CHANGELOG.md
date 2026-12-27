@@ -4,6 +4,8 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-27
+
 ### Added
 
 - **`EditDistance`** (in `Celerity.Primitives`), the Levenshtein distance between two `char` or `byte` spans, which .NET does not have. `TryLevenshtein` takes a limit and stops early. Against a careful hand-rolled table on an Apple M4 it is 24x faster on unrelated 64-character strings and 58x at 1,024, and it does not allocate. ⚠️ The hand-roll is faster on unrelated strings of about 4 characters, and when rejecting unrelated strings of 8 to 32 characters under a small limit. Closes #765.
@@ -1000,7 +1002,8 @@ First successful 1.1.x publish. Tags `v1.1.0` and `v1.1.1` exist on the reposito
 
 Initial public versions, including `CelerityDictionary<TKey, TValue, THasher>`, `IntDictionary<TValue>`, the `Int32WangNaiveHasher`, `Int64Murmur3Hasher`, and `StringFnV1AHasher` hash providers, and the BenchmarkDotNet benchmark suite comparing `CelerityDictionary` against the BCL `Dictionary<int, int>`. See the git history under tags `v0.1.*` for specifics.
 
-[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.4.0...HEAD
+[Unreleased]: https://github.com/marius-bughiu/Celerity/compare/v4.5.0...HEAD
+[4.5.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.5.0
 [4.4.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.4.0
 [4.3.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.3.0
 [4.2.0]: https://github.com/marius-bughiu/Celerity/releases/tag/v4.2.0
