@@ -44,7 +44,7 @@ if (byName.TryGetValue("bob", out int id))
 | [Range aggregates](docs/collections.md#range-aggregates) | `FenwickTree`, `SegmentTree`, `LazySegmentTree`, `SparseTable`, `AggregatingQueue`, `WaveletTree` |
 | [Spatial & interval indexes](docs/collections.md#spatial--interval-indexes) | `KdTree`, `SpatialGrid`, `RTree`, `HnswIndex`, `HammingIndex`, `IntervalTree`, `RangeMap`, `IpPrefixTable` |
 | [Graphs](docs/collections.md#graphs) | `CompressedGraph`, `IncrementalTopologicalOrder`, `AncestryIndex` |
-| [Text](docs/collections.md#text) | `SuffixArray`, `AhoCorasick`, `EditDistanceIndex`, `Rope` |
+| [Text](docs/collections.md#text) | `SuffixArray`, `AhoCorasick`, `EditDistanceIndex`, `SequenceDiff`, `Rope` |
 | [Timers](docs/collections.md#timers) | `TimerWheel` |
 | [Probabilistic & bit-level](docs/collections.md#probabilistic--bit-level) | `BloomFilter`, `CuckooFilter`, `XorFilter`, `BinaryFuseFilter`, `RangeFilter`, `MinimalPerfectHash`, `HyperLogLog`, `SlidingHyperLogLog`, `MinHashSketch`, `MinHashLshIndex`, `ThetaSketch`, `InvertibleBloomFilter`, `CountMinSketch`, `TopKSketch`, `BitSet`, `BitPackedArray`, `RankSelectBitVector`, `EliasFanoSequence`, `CompressedTimeSeries` |
 

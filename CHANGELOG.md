@@ -7,6 +7,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 ### Added
 
 - **`EditDistance`** (in `Celerity.Primitives`), the Levenshtein distance between two `char` or `byte` spans, which .NET does not have. `TryLevenshtein` takes a limit and stops early. Against a careful hand-rolled table on an Apple M4 it is 24x faster on unrelated 64-character strings and 58x at 1,024, and it does not allocate. ⚠️ The hand-roll is faster on unrelated strings of about 4 characters, and when rejecting unrelated strings of 8 to 32 characters under a small limit. Closes #765.
+- **`SequenceDiff`**, the fewest deletions and insertions that turn one span into another, for any element type: a diff, which .NET does not have. At 1,000 lines a side on an Apple M4 it is 215x faster than the usual hand-rolled table when about 2% of the lines changed and 13.8x when the sides are unrelated, and its working memory is linear in the input. ⚠️ On about 10 elements with little in common the table is faster. Closes #767.
 
 ### Fixed
 

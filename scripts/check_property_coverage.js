@@ -111,6 +111,7 @@ const SUPPORTING_TYPES = new Map([
   ['GraphEdge', 'result struct — one edge returned by CompressedGraph'],
   ['PatternMatch', 'result struct — one match returned by AhoCorasick'],
   ['FuzzyMatch', 'result struct — one match returned by EditDistanceIndex'],
+  ['SequenceChange', 'result struct — one change returned by SequenceDiff'],
   ['TopKEntry', 'result struct — one ranked entry returned by TopKSketch'],
 ]);
 

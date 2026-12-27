@@ -375,6 +375,7 @@ int reads = EditDistance.Levenshtein("GATTACA"u8, "GCATGCT"u8);               //
 - **The order of the arguments does not matter.**
 - **No call allocates.** When the shorter span is still longer than 64 elements after the shared prefix and suffix are skipped, the call rents one byte per element of the longer one from `ArrayPool<byte>.Shared`.
 - **To search a fixed word list**, use [`EditDistanceIndex`](collections.md#editdistanceindex), which finds every word within a distance without comparing against each one.
+- **To get the edits rather than their number**, use [`SequenceDiff`](collections.md#sequencediff), which reports what to delete and insert and has no substitutions.
 
 ### The measured payoff
 
