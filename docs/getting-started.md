@@ -1,16 +1,34 @@
 # Getting started
 
-Celerity is a .NET library of specialized, high-performance collections — drop-in alternatives to the BCL that trade flexibility for speed or memory on specific workloads. Hashers are structs supplied as generic constraints (so the JIT inlines them), load factors are configurable, and you can plug in your own hash functions.
+The guides on `main` track development and can include unreleased APIs. Already installed Celerity? [Find the docs for your version](#docs-for-your-version).
 
 ## Install
+
+Check `TargetFramework` in your `.csproj` file and run the matching command in the project directory.
+
+**.NET 10 (`net10.0`)**
 
 ```bash
 dotnet add package Celerity.Collections
 ```
 
+**.NET 8 or 9 (`net8.0` or `net9.0`)** — [stay on 3.6.x](migration.md#net80--net90--net100--after-36x) with `--version '3.6.*'`.
+
+```bash
+dotnet add package Celerity.Collections --version '3.6.*'
+```
+
+In 4.x, all eight packages (including the [showcase packages](README.md#built-with-celerity)) target `net10.0`. Security fixes for 3.6.x ship from [`support/net8`](https://github.com/marius-bughiu/Celerity/tree/support/net8).
+
+## Docs for your version
+
+After restore, run `dotnet list package` and look for the **Resolved** version of `Celerity.Collections` under your target framework.
+
+In the [repository](https://github.com/marius-bughiu/Celerity), open the branch selector, choose **Tags** and select `v` followed by that version. Start with the tagged README. For example, see the [v3.6.0 quick start](https://github.com/marius-bughiu/Celerity/blob/v3.6.0/README.md#quick-start) or [v4.4.0 first steps](https://github.com/marius-bughiu/Celerity/blob/v4.4.0/docs/getting-started.md#first-steps). Keep the install command above even if an older README omits the version.
+
 ## Packages
 
-Celerity's core ships as layered NuGet packages. **`Celerity.Collections` pulls in the hashing and primitives packages transitively, so a single `dotnet add package Celerity.Collections` still gives you everything on that line** — add the lower packages directly only if you want the hashers or primitives *without* the collections. `Celerity.Sorting` and `Celerity.Statistics` are siblings rather than dependencies of the collections: add them when you want the sorts or the streaming summaries.
+**`Celerity.Collections` pulls in `Celerity.Hashing` and `Celerity.Primitives` transitively.** Add the lower packages directly only if you want the hashers or primitives *without* the collections. `Celerity.Sorting` and `Celerity.Statistics` are siblings rather than dependencies of the collections: add them when you want the sorts or the streaming summaries.
 
 | Package | What it adds | Depends on |
 |---|---|---|
@@ -21,8 +39,6 @@ Celerity's core ships as layered NuGet packages. **`Celerity.Collections` pulls 
 | [`Celerity.Statistics`](https://www.nuget.org/packages/Celerity.Statistics/) | `DDSketch`, `KllSketch`, `ReservoirSampler`, `WeightedReservoirSampler`, `RunningStatistics`, `RunningCovariance`, `RollingQuantile`, `AliasTable`, `DynamicWeightedSampler` — streaming quantiles (relative-error and rank-error), uniform and weighted sampling, moments and two-variable correlation / regression in bounded memory, exact sliding-window quantiles, `O(1)` weighted random sampling from fixed weights and `O(log n)` from weights that change | `Celerity.Primitives` |
 
 > **Upgrading from 1.x?** Namespaces are unchanged except `FastUtils`, which moved from `Celerity` to `Celerity.Primitives`. See the [migration guide](migration.md#200--the-package-split).
-
-All eight packages — these five and the three [showcase packages](README.md#built-with-celerity) — **target `net10.0`** (LTS). On .NET 8 or 9, stay on the 3.6.x line: 3.6.0 is the last release built for those runtimes, and security fixes for it ship from the [`support/net8`](https://github.com/marius-bughiu/Celerity/tree/support/net8) branch.
 
 ## First steps
 
@@ -69,6 +85,9 @@ The hasher is a `struct` generic constraint, so the JIT devirtualizes and inline
 The dictionaries accept any `IEnumerable<KeyValuePair<TKey, TValue>>`; an `ICollection<T>` source is used to pre-size the backing storage so the bulk fill avoids resizes. Duplicate keys (including duplicate `default(TKey)`) throw `ArgumentException`, matching BCL `Dictionary<,>`.
 
 ```csharp
+using Celerity.Collections;
+using Celerity.Hashing;
+
 var bcl = new Dictionary<int, string> { [1] = "a", [2] = "b", [3] = "c" };
 var fast = new IntDictionary<string>(bcl);
 

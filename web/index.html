@@ -54,7 +54,7 @@
     header.site nav a { color: var(--fg-muted); }
     header.site nav a:hover { color: var(--fg); text-decoration: none; }
     @media (max-width: 640px) {
-      header.site nav { gap: 12px; font-size: 13px; }
+      header.site nav { flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
     }
 
     /* Hero */
@@ -81,14 +81,13 @@
 
     /* Install block */
     .install {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
+      display: grid;
+      justify-items: start;
+      gap: 6px;
       margin-bottom: 28px;
     }
     .install pre {
-      margin: 0;
+      margin: 0 0 8px;
       padding: 12px 16px;
       background: var(--bg-alt);
       border: 1px solid var(--border);
@@ -96,9 +95,9 @@
       font-family: var(--mono);
       font-size: 14px;
       color: var(--fg);
-      overflow-x: auto;
+      white-space: pre-wrap;
     }
-    .install .copy-hint { font-size: 13px; color: var(--fg-faint); }
+    .install pre span { white-space: nowrap; }
 
     /* CTAs */
     .ctas {
@@ -186,7 +185,7 @@
       gap: 14px;
       margin-top: 12px;
     }
-    @media (max-width: 720px) { .ships { grid-template-columns: 1fr; } }
+    @media (max-width: 720px) { .ships { grid-template-columns: 1fr; overflow-wrap: anywhere; } }
     .ship {
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -246,7 +245,12 @@
     <p class="lead">Celerity ships specialised dictionaries and sets with struct-based hashers, zero-cost generic dispatch, and continuous performance tracking on every commit. If a type doesn't outperform its <code>System.Collections.Generic</code> counterpart on a real benchmark, it doesn't ship.</p>
 
     <div class="install">
+      <strong>Project target <code>net10.0</code></strong>
       <pre>dotnet add package Celerity.Collections</pre>
+      <strong>Project target <code>net8.0</code> or <code>net9.0</code></strong>
+      <pre>dotnet add package Celerity.Collections <span>--version '3.6.*'</span></pre>
+      <a href="https://github.com/marius-bughiu/Celerity/blob/main/docs/migration.md#net80--net90--net100--after-36x">Why use 3.6.x for .NET 8 and 9?</a>
+      <a href="https://github.com/marius-bughiu/Celerity/blob/main/docs/getting-started.md#docs-for-your-version">Examples for your installed version</a>
     </div>
 
     <div class="ctas">

@@ -3,11 +3,23 @@
 
 Celerity is a .NET library of specialized, high-performance collections — drop-in alternatives to the BCL that trade flexibility for speed or memory on specific workloads. Hashers are structs supplied as generic constraints (so the JIT inlines them), load factors are configurable, and you can plug in your own hash functions.
 
+## Quick start
+
+Check `TargetFramework` in your `.csproj` file and run the matching command in the project directory.
+
+**.NET 10 (`net10.0`)**
+
 ```bash
 dotnet add package Celerity.Collections
 ```
 
-## Quick start
+**.NET 8 or 9 (`net8.0` or `net9.0`)** — [stay on 3.6.x](docs/migration.md#net80--net90--net100--after-36x) with `--version '3.6.*'`.
+
+```bash
+dotnet add package Celerity.Collections --version '3.6.*'
+```
+
+In a new console project, replace `Program.cs` with this example. `dotnet run` prints `1`.
 
 ```csharp
 using Celerity.Collections;
@@ -26,7 +38,7 @@ if (byName.TryGetValue("bob", out int id))
     Console.WriteLine(id); // 1
 ```
 
-[Getting started](docs/getting-started.md) covers the rest of the surface, and the [collections guide](docs/collections.md) walks through each family.
+The [getting started](docs/getting-started.md) and [collections](docs/collections.md) guides on `main` can include unreleased APIs. [Find the docs for your installed version](docs/getting-started.md#docs-for-your-version).
 
 ## Collections
 
@@ -64,7 +76,7 @@ The [decision table](docs/choosing-a-collection.md) maps a workload to a type in
 | [`Celerity.Sorting`](https://www.nuget.org/packages/Celerity.Sorting/) | `RadixSort`, `CountingSort`, `PartialSort`, `StringSort`, `KWayMerge`, `StableSort` — [API](docs/api/sorting.md) |
 | [`Celerity.Statistics`](https://www.nuget.org/packages/Celerity.Statistics/) | `DDSketch`, `KllSketch`, `ReservoirSampler`, `WeightedReservoirSampler`, `RunningStatistics`, `RunningCovariance`, `RollingQuantile`, `AliasTable`, `DynamicWeightedSampler` — [API](docs/api/statistics.md) |
 
-Every package targets `net10.0` and is [Native AOT and trimming compatible](docs/aot.md). On .NET 8 or 9, stay on the [3.6.x line](docs/migration.md#net80--net90--net100--after-36x). Upgrading from 1.x? See the [migration guide](docs/migration.md#200--the-package-split).
+Every package is [Native AOT and trimming compatible](docs/aot.md). Upgrading from 1.x? See the [migration guide](docs/migration.md#200--the-package-split).
 
 ## Benchmarks
 

@@ -23,7 +23,7 @@ if (byName.TryGetValue("bob", out int id))
     Console.WriteLine(id); // 1
 ```
 
-[Getting started](https://github.com/marius-bughiu/Celerity/blob/main/docs/getting-started.md) covers the rest of the surface, and the [collections guide](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md) walks through each family.
+The [getting started](https://github.com/marius-bughiu/Celerity/blob/main/docs/getting-started.md) and [collections](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md) guides on `main` track development and can include unreleased APIs. [Find the docs for your installed version](https://github.com/marius-bughiu/Celerity/blob/main/docs/getting-started.md#docs-for-your-version).
 
 ## Collections
 
