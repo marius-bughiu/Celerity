@@ -65,29 +65,83 @@ Keep hot loops on the concrete type. Reach for the interface only at API boundar
 
 ## 3. Pre-size the table (capacity)
 
-Celerity dictionaries use open addressing with **power-of-two** sizing. The `capacity` constructor argument is rounded up to the next power of two, and the table resizes (reallocating and re-probing every entry) once `Count` exceeds `capacity * loadFactor`.
+`IntDictionary<TValue>` takes a **slot count** in its `capacity` constructor and rounds it up to a power of two. At the default load factor of 0.75, `capacity: 1024` holds 768 entries before the next insertion grows the table.
 
-If you know the final size, pass it. A dictionary that will hold 1,000 entries should not start at the default 16 and resize ~7 times on the way up:
+If you expect `n` **distinct keys**, call `EnsureCapacity(n)` before filling. Setup can allocate and rehash. The returned number is how many entries the table can hold without growing again. Read it back with `EnsureCapacity(0)` to check for growth.
 
-```csharp
-// Bad: starts at 16, resizes repeatedly as it fills to 1000.
-var d = new IntDictionary<string>();
-for (int i = 0; i < 1000; i++) d[i] = Work(i);
+### Count visits by integer ID
 
-// Good: one allocation, no resizes.
-var d = new IntDictionary<string>(capacity: 1024);
-for (int i = 0; i < 1000; i++) d[i] = Work(i);
-```
-
-Account for the load factor when sizing: at the default `0.75`, a `capacity` of 1024 resizes once you pass 768 entries. To hold 1,000 entries without any resize, you need `capacity` ≥ ~1365 (which rounds to 2048), or a higher load factor.
-
-**Building from an existing collection sizes itself.** The `IEnumerable<KeyValuePair<TKey, TValue>>` constructor reads `ICollection<T>.Count` when the source exposes it and pre-sizes the backing storage — **including the load-factor headroom** — so bulk-filling from a `List<>`, array, or BCL `Dictionary<,>` avoids resize work for free. Unlike the plain `capacity` constructor (where you account for the load factor yourself, per the note above), the source constructor scales the count up by `1 / loadFactor` for you, so the whole source lands below the resize threshold in a single allocation:
+This single-threaded .NET 10 console example counts the same shuffled IDs twice in both dictionaries. It checks every count, including key zero, then compares both the presence flag and the result for a mix of hits and misses. It never relies on iteration order.
 
 ```csharp
-var fast = new IntDictionary<string>(existingList);   // pre-sized from Count, no resize
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Celerity.Collections;
+
+foreach (int n in new[] { 1_000, 100_000 })
+{
+    int[] ids = Enumerable.Range(0, n).ToArray();
+    new Random(42).Shuffle(ids);
+
+    var baseline = new Dictionary<int, int>(n);
+    var counts = new IntDictionary<int>();
+    int reserved = counts.EnsureCapacity(n);
+
+    // Count two visits per ID. Both dictionaries return zero on a miss.
+    for (int pass = 0; pass < 2; pass++)
+    {
+        foreach (int id in ids)
+        {
+            baseline.TryGetValue(id, out int expected);
+            baseline[id] = expected + 1;
+
+            counts.TryGetValue(id, out int count);
+            counts[id] = count + 1;
+        }
+    }
+
+    if (reserved < n || counts.EnsureCapacity(0) != reserved)
+        throw new InvalidOperationException("Expected room for all IDs without growth.");
+    if (counts.Count != n || baseline.Count != n)
+        throw new InvalidOperationException("Unexpected number of distinct IDs.");
+
+    foreach (int id in ids)
+    {
+        int expected = baseline[id];
+        if (expected != 2 || counts[id] != expected)
+            throw new InvalidOperationException($"Wrong count for {id}.");
+    }
+
+    // Shift every fifth probe outside the original ID range.
+    int hits = 0, sum = 0;
+    for (int i = 0; i < ids.Length; i++)
+    {
+        int key = (i + 1) % 5 == 0 ? ids[i] + n : ids[i];
+        bool expectedHit = baseline.TryGetValue(key, out int expected);
+        bool hit = counts.TryGetValue(key, out int count);
+        if (hit != expectedHit || count != expected)
+            throw new InvalidOperationException($"Different lookup for {key}.");
+
+        if (hit)
+        {
+            hits++;
+            sum += count;
+        }
+    }
+
+    Console.WriteLine($"{n} IDs, {hits} hits, sum {sum}");
+}
 ```
 
-For a non-`ICollection` enumerable (a LINQ query, a generator), `Count` is unknown — pass an explicit `capacity` if you can estimate the size.
+```text
+1000 IDs, 800 hits, sum 1600
+100000 IDs, 80000 hits, sum 160000
+```
+
+This checks correctness. To assess performance, measure construction and queries separately on your own keys, then compare the full workload. Keep `Dictionary<int, int>` if switching offers no useful benefit.
+
+**Already have key-value pairs?** When the source exposes `ICollection<T>.Count`, the `IntDictionary<TValue>` source constructor reserves space for the count, including load-factor headroom. For a generator with an unknown count, use `EnsureCapacity` before inserting if you can estimate how many distinct keys it will produce.
 
 ## 4. Tune the load factor
 
@@ -242,7 +296,7 @@ In CI, the extended suite runs **weekly** (and on demand via *Run workflow*) thr
 ## Checklist
 
 1. ☐ Using the type that matches the key (`IntDictionary` for `int`, etc.)?
-2. ☐ Pre-sized `capacity` to the known final count (accounting for load factor)?
+2. ☐ Reserved space for the expected number of distinct keys with `EnsureCapacity` where available?
 3. ☐ Building from an `ICollection` source so it self-sizes?
 4. ☐ Hot loops on the concrete struct type, not the boxed interface or LINQ?
 5. ☐ Default hasher confirmed (or escalated) against a real key sample via `HashQualityEvaluator`?
