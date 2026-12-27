@@ -9,14 +9,14 @@ If you only read one section, read [Pick the right collection](#1-pick-the-right
 | Knob | Default | When to change it |
 |---|---|---|
 | Collection type | — | Match the key type and access pattern — see the [decision table](choosing-a-collection.md). |
-| `capacity` | `16` | Set it to (or above) the final element count when you know the size up front. |
+| `capacity` | `16` | For `IntDictionary`, reserve the expected number of distinct keys with [`EnsureCapacity`](#3-pre-size-the-table-capacity). The constructor counts slots. |
 | `loadFactor` | `0.75f` | Lower (e.g. `0.6`) to trade memory for fewer collisions; raise (e.g. `0.85`) to trade speed for density. |
 | Hasher | per-type default | Escalate only when profiling shows clustering or you face adversarial keys. |
 | Enumeration | struct `foreach` | Avoid the boxed `IReadOnlyDictionary<,>`/LINQ path on hot loops. |
 
 ## 1. Pick the right collection
 
-The single biggest win is using the type whose layout matches your key. The specialized integer types (`IntDictionary`, `LongDictionary`, `IntSet`, `LongSet`) work directly on `int` / `long` keys with `==` comparisons and no `EqualityComparer<T>` dispatch — that is where the headline "up to 2.4× faster than `Dictionary<int,int>`" comes from. `CelerityDictionary<TKey, TValue, THasher>` is the generic fallback for every other key type.
+For integer keys, start with the [`IntDictionary<int>` and `Dictionary<int, int>` comparison](https://marius-bughiu.github.io/Celerity/dev/bench/#intdictionary). Each lookup hits a key already in the map. The insert batch builds a new map, including growth. Measure your mix of reads, misses and writes before deciding. For other key types, see `CelerityDictionary<TKey, TValue, THasher>`.
 
 | Access pattern | Use |
 |---|---|

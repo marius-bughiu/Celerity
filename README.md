@@ -68,7 +68,7 @@ Every package targets `net10.0` and is [Native AOT and trimming compatible](docs
 
 ## Benchmarks
 
-**Up to 2.4&times; faster than `Dictionary<int, int>`** on lookups, with zero allocations — a *collection-layout* win (open addressing with direct `==` key comparison and no per-call `EqualityComparer<T>` dispatch), independent of the hasher. The [live dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) tracks every shipped collection against its BCL counterpart on each merge to `main` that can move a number, and [Benchmarks](docs/benchmarks.md) covers what the suites measure and how to run them locally.
+[Compare `IntDictionary<int>` with `Dictionary<int, int>`](https://marius-bughiu.github.io/Celerity/dev/bench/#intdictionary) over 100,000 operations. A map that handles lookups faster can take longer to build. Check the lookup, insert and remove histories for the measured source revision and [see what each batch measures](docs/benchmarks.md).
 
 ## Built with Celerity
 

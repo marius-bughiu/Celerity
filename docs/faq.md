@@ -10,7 +10,7 @@ A .NET library of specialized high-performance collections that beat the BCL on 
 
 ### Is it really faster than `Dictionary<,>`?
 
-On the shapes it targets, yes — **up to 2.4× faster than `Dictionary<int, int>`** on lookups, with zero allocations, tracked on the [live benchmark dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) against the BCL on each merge to `main` that can move a number. It is **not** universally faster: used through the boxed interface, mis-sized, or paired with a clustering hasher, it can be slower. See the [performance guide](performance.md).
+It depends on the operation, keys and runtime. [Compare `IntDictionary<int>` with `Dictionary<int, int>`](https://marius-bughiu.github.io/Celerity/dev/bench/#intdictionary) on the same input. Lookup reads keys already present. Insert includes building and growing a new map. If your application spends most of its time building maps or looking up missing keys, [measure that workload](performance.md) before switching.
 
 ### Is Celerity a drop-in replacement for `Dictionary<,>`?
 

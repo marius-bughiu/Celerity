@@ -80,34 +80,36 @@
     }
 
     /* Stat cards */
+    .comparison { margin: 0 0 14px; color: var(--fg-muted); font-size: 14px; }
+    .comparison strong { font-size: 16px; color: var(--fg); }
     .stats {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
-      margin: 0 0 8px;
+      margin-bottom: 8px;
     }
     @media (max-width: 720px) { .stats { grid-template-columns: 1fr; } }
     .stat {
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 16px 18px;
-      background: var(--bg);
+      color: var(--fg);
     }
+    .stat:hover, .stat:focus-visible { text-decoration: none; border-color: var(--accent); }
     .stat .label {
+      display: block;
       font-size: 12px;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: var(--fg-muted);
+      color: var(--accent);
       margin-bottom: 6px;
     }
-    .stat .value {
-      font-size: 28px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--fg);
-    }
-    .stat .value .unit { font-size: 16px; color: var(--fg-muted); font-weight: 500; margin-left: 4px; }
-    .stat .sub { font-size: 13px; color: var(--fg-faint); margin-top: 4px; }
+    .stat .value { display: block; font-size: 27px; font-weight: 600; letter-spacing: -0.01em; }
+    .stat .value.win { color: var(--win); }
+    .stat .value.loss { color: var(--loss); }
+    .stat .value.tie, .stat .sub { color: var(--fg-muted); }
+    .stat .outcome { font-size: 15px; font-weight: 600; }
+    .stat .sub { display: block; font-size: 13px; margin-top: 4px; }
 
     /* Section heads */
     .section-head {
@@ -348,12 +350,27 @@
 <main class="wrap">
   <section class="hero">
     <h1>Benchmarks</h1>
-    <p class="lead">Live BenchmarkDotNet results for every collection in Celerity, measured on each <code>main</code> commit and compared against its .NET BCL counterpart. Hosted CI runners are noisy &mdash; treat trends as the signal, individual points as noise.</p>
+    <p class="lead">Compare the latest measured source revision with the .NET BCL. Hosted runners vary. Check the history for each operation before drawing conclusions from one run.</p>
 
+    <p class="comparison" id="intdictionary"><strong>IntDictionary&lt;int&gt; vs Dictionary&lt;int, int&gt;</strong>
+      <br>100,000 operations per batch &middot; <a id="benchmark-source">Source unavailable</a>
+    </p>
     <div class="stats" id="stats">
-      <div class="stat"><div class="label">Lookup</div><div class="value">&mdash;</div><div class="sub">vs Dictionary / HashSet</div></div>
-      <div class="stat"><div class="label">Insert</div><div class="value">&mdash;</div><div class="sub">vs Dictionary / HashSet</div></div>
-      <div class="stat"><div class="label">Remove</div><div class="value">&mdash;</div><div class="sub">vs Dictionary / HashSet</div></div>
+      <a class="stat" data-op="Lookup" href="detail.html?c=IntDictionary&amp;op=Lookup&amp;n=100000">
+        <span class="label">Lookup history &rarr;</span>
+        <span class="value tie">Unavailable</span> <span class="outcome"></span>
+        <span class="sub">Indexer reads, all hits</span>
+      </a>
+      <a class="stat" data-op="Insert" href="detail.html?c=IntDictionary&amp;op=Insert&amp;n=100000">
+        <span class="label">Insert history &rarr;</span>
+        <span class="value tie">Unavailable</span> <span class="outcome"></span>
+        <span class="sub">Build a new map, including growth</span>
+      </a>
+      <a class="stat" data-op="Remove" href="detail.html?c=IntDictionary&amp;op=Remove&amp;n=100000">
+        <span class="label">Remove history &rarr;</span>
+        <span class="value tie">Unavailable</span> <span class="outcome"></span>
+        <span class="sub">Remove from a prefilled map</span>
+      </a>
     </div>
 
     <div class="legend">
@@ -366,7 +383,9 @@
     <h2>Methodology</h2>
   </div>
   <div class="about">
-    <strong>What you're looking at.</strong> Each chart plots one operation (e.g. <em>Lookup</em>) on one collection, with the BCL baseline and Celerity's implementation over time at 100,000 items. Y-axis is milliseconds per invocation, lower is better &mdash; <strong>click any chart for a full-size view with nanosecond precision</strong>. Numbers come from <a href="https://benchmarkdotnet.org/">BenchmarkDotNet</a> running in GitHub Actions on <code>ubuntu-latest</code> with <code>WarmupCount=3</code>, <code>IterationCount=5</code>. The full source is in <a href="https://github.com/marius-bughiu/Celerity/tree/main/src/Celerity.Benchmarks"><code>src/Celerity.Benchmarks</code></a>. Local Release runs use the default BenchmarkDotNet job and produce more stable numbers &mdash; this dashboard exists to catch regressions and surface trends, not as a precision instrument.
+    The dictionary cards divide the longer batch time by the shorter one and name the faster map. They use only complete pairs from the latest run. A small difference may be noise. The charts below group results within about 5% as parity.
+    Each chart shows an operation at its labelled size over time. Lower times are better. Open a chart to see its measurements in nanoseconds.
+    The current <a href="https://github.com/marius-bughiu/Celerity/blob/main/src/Celerity.Benchmarks/CiConfig.cs">BenchmarkDotNet job</a> runs on .NET 10 with two process launches on GitHub Actions. See <a href="https://github.com/marius-bughiu/Celerity/blob/main/docs/benchmarks.md">the benchmark guide</a> for workload definitions and changes across runs.
   </div>
 
   <div class="section-head">
@@ -376,7 +395,7 @@
   <div id="collections"></div>
 
   <div id="empty-state" class="notice" style="display:none">
-    No benchmark data yet. The first measurement lands here after the next push to <code>main</code>.
+    No benchmark data available. Check the <a href="https://github.com/marius-bughiu/Celerity/actions/workflows/benchmarks.yml">latest benchmark runs</a>.
   </div>
 
   <section id="hasher-section" style="display:none">
@@ -403,6 +422,46 @@
 </footer>
 
 <script src="data.js"></script>
+<script id="dictionary-headlines">
+// Pages publishes standalone HTML files. scripts/check_dictionary_headlines.js
+// exercises both copies with the same fixture.
+(function () {
+  'use strict';
+  var entries = window.BENCHMARK_DATA && window.BENCHMARK_DATA.entries;
+  var runs = entries && entries['Celerity Benchmarks'];
+  var latest = Array.isArray(runs) && runs[runs.length - 1];
+  var sha = latest && latest.commit && latest.commit.id;
+  if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/i.test(sha) || !Array.isArray(latest.benches)) return;
+
+  var source = document.getElementById('benchmark-source');
+  source.href = 'https://github.com/marius-bughiu/Celerity/blob/' + sha + '/src/Celerity.Benchmarks/IntDictionaryBenchmark.cs';
+  source.textContent = 'Measured commit ' + sha.slice(0, 8);
+
+  // Partial runs can omit a whole shard. Neither a different size nor a
+  // previous run supplies the missing arm. Reject duplicate measurements too.
+  function time(arm, op) {
+    var name = 'IntDictionaryBenchmark.' + arm + '_' + op + '(ItemCount: 100000)';
+    var rows = latest.benches.filter(function (row) { return row && row.name === name; });
+    if (rows.length !== 1 || rows[0].unit !== 'ns') return null;
+    var ns = rows[0].value;
+    return Number.isFinite(ns) && ns > 0 ? ns : null;
+  }
+
+  document.querySelectorAll('#stats .stat').forEach(function (card) {
+    var bcl = time('Dictionary', card.dataset.op);
+    var cel = time('IntDictionary', card.dataset.op);
+    if (bcl == null || cel == null) return;
+    var ratio = Math.max(bcl, cel) / Math.min(bcl, cel);
+    if (!Number.isFinite(ratio)) return;
+    var value = card.querySelector('.value');
+    var rounded = ratio.toFixed(2);
+    value.textContent = (cel !== bcl && rounded === '1.00' ? '<1.01' : rounded) + '×';
+    value.className = 'value ' + (cel === bcl ? 'tie' : cel < bcl ? 'win' : 'loss');
+    card.querySelector('.outcome').textContent =
+      cel === bcl ? 'Equal time' : cel < bcl ? 'IntDictionary faster' : 'Dictionary faster';
+  });
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 <script>
 // Shared by both scripts on this page. The labels in the tables below are markup-shaped
@@ -845,7 +904,6 @@ function escapeHtml(s) {
   // 'Array' is the plain-array reference the FenwickTree benchmark measures against — the BCL has no
   // prefix-sum type, so a raw long[] is the honest baseline there.
   var BCL_TYPES = new Set(['Dictionary', 'OrderedDictionary', 'HashSet', 'FrozenDictionary', 'FrozenSet', 'BitArray', 'LinkedList', 'PriorityQueue', 'Queue', 'Array', 'List', 'SortedDictionary', 'SortedList', 'SortedSet', 'Linq', 'String', 'StringBuilder', 'Regex', 'ImmutableList', 'ImmutableArray', 'ImmutableDictionary', 'ImmutableSortedDictionary', 'ImmutableSortedSet', 'ImmutableHashSet', 'BinaryReader', 'BinaryWriter']);
-  var ITEM_COUNT_FOR_HEADLINE = 100000;
 
   var data = window.BENCHMARK_DATA;
   if (!data || !data.entries || !data.entries['Celerity Benchmarks'] || data.entries['Celerity Benchmarks'].length === 0) {
@@ -895,51 +953,6 @@ function escapeHtml(s) {
     return idx;
   }
   var latestIdx = indexBenches(latest.benches);
-
-  // ---- Headline stats: best speedup per logical op category, at 100k items ----
-  // Categories: Lookup (Lookup + Contains), Insert (Insert + Add), Remove.
-  function headlineFor(opAliases) {
-    var best = null;
-    Object.keys(latestIdx).forEach(function (key) {
-      var parts = key.split('|');
-      var op = parts[1];
-      if (opAliases.indexOf(op) === -1) return;
-      // Unparameterized benchmarks have no item count and are excluded outright,
-      // rather than bucketed at 0 and compared against the 100k headline sweep.
-      if (parts[2] === '') return;
-      if (parseInt(parts[2], 10) !== ITEM_COUNT_FOR_HEADLINE) return;
-      var pair = latestIdx[key];
-      if (pair.bcl == null || pair.celerity == null) return;
-      var ratio = pair.bcl / pair.celerity;
-      if (best == null || ratio > best.ratio) {
-        best = { ratio: ratio, collection: parts[0], op: op };
-      }
-    });
-    return best;
-  }
-
-  function fmtSpeedup(stat) {
-    if (!stat) return { value: '&mdash;', sub: 'no data' };
-    var r = stat.ratio;
-    var label, cls;
-    if (r >= 1.05) { label = r.toFixed(2) + '<span class="unit">&times; faster</span>'; cls = 'win'; }
-    else if (r <= 0.95) { label = (1 / r).toFixed(2) + '<span class="unit">&times; slower</span>'; cls = 'loss'; }
-    else { label = '~ parity'; cls = 'tie'; }
-    return { value: label, sub: 'best result: ' + stat.collection + ' &middot; ' + stat.op + ' &middot; ' + (ITEM_COUNT_FOR_HEADLINE / 1000) + 'k items', cls: cls };
-  }
-
-  var statDefs = [
-    { selector: 0, aliases: ['Lookup', 'Contains'] },
-    { selector: 1, aliases: ['Insert', 'Add'] },
-    { selector: 2, aliases: ['Remove'] }
-  ];
-  var statEls = document.querySelectorAll('#stats .stat');
-  statDefs.forEach(function (d) {
-    var s = fmtSpeedup(headlineFor(d.aliases));
-    var el = statEls[d.selector];
-    el.querySelector('.value').innerHTML = s.value;
-    el.querySelector('.sub').innerHTML = s.sub;
-  });
 
   // ---- Charts per collection ----
   function ratioFor(collection, op, itemCount) {

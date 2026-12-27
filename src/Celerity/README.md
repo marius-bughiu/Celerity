@@ -51,7 +51,7 @@ The [decision table](https://github.com/marius-bughiu/Celerity/blob/main/docs/ch
 
 ## Benchmarks
 
-**Up to 2.4× faster than `Dictionary<int, int>`** on lookups, with zero allocations — a *collection-layout* win (open addressing with direct `==` key comparison and no per-call `EqualityComparer<T>` dispatch), independent of the hasher. The [live dashboard](https://marius-bughiu.github.io/Celerity/dev/bench/) tracks every shipped collection against its BCL counterpart, and [Benchmarks](https://github.com/marius-bughiu/Celerity/blob/main/docs/benchmarks.md) covers what the suites measure.
+[Compare `IntDictionary<int>` with `Dictionary<int, int>`](https://marius-bughiu.github.io/Celerity/dev/bench/#intdictionary) over 100,000 operations. A map that handles lookups faster can take longer to build. Check the lookup, insert and remove histories for the measured source revision and [see what each batch measures](https://github.com/marius-bughiu/Celerity/blob/main/docs/benchmarks.md).
 
 ## Related packages
 
