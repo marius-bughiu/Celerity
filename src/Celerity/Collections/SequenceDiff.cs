@@ -15,12 +15,12 @@ namespace Celerity.Collections;
 /// and keeps one <see cref="int"/> per pair: 400 MB for two files of 10,000 lines.
 /// </para>
 /// <para>
-/// <b>How it works.</b> A shared prefix and suffix are skipped. Every remaining element is hashed once and replaced
-/// by a small number, so from there on comparing two elements compares two integers, and an element that only one
-/// side has is known to be a change and drops out. What is left is solved with Myers' linear-space algorithm, whose
-/// cost grows with the number of <i>differences</i> rather than with the product of the lengths. Where the two
-/// sides turn out to have little in common, a bit-parallel table that advances 64 pairs per step takes over, so
-/// unrelated inputs do not run into that algorithm's quadratic worst case.
+/// <b>How it works.</b> A shared prefix and suffix are skipped, and Myers' algorithm, whose cost grows with the
+/// number of <i>differences</i> rather than with the product of the lengths, compares the rest directly. If there
+/// turn out to be more than a few differences, every remaining element is hashed once and replaced by a small
+/// number, so comparing two elements compares two integers, and an element that only one side has is known to be a
+/// change and drops out. Where the two sides have little in common, a bit-parallel table that advances 64 pairs per
+/// step takes over, so unrelated inputs do not run into Myers' quadratic worst case.
 /// </para>
 /// <para>
 /// <b>The result is always minimal</b>: no script with fewer deleted plus inserted elements exists. Several
@@ -28,8 +28,8 @@ namespace Celerity.Collections;
 /// </para>
 /// <para>
 /// Working memory is proportional to the combined length of the two inputs plus a fixed 512 KB at most, and is
-/// rented from <see cref="ArrayPool{T}.Shared"/>. The returned array and one small object are all that is
-/// allocated.
+/// rented from <see cref="ArrayPool{T}.Shared"/>. The returned array, and one small object when
+/// elements are hashed, are all that is allocated.
 /// </para>
 /// <para>
 /// Elements are equal when <see cref="EqualityComparer{T}.Default"/> says so; <c>null</c> elements are allowed and
@@ -95,7 +95,7 @@ public static class SequenceDiff
     /// <paramref name="second"/>, hashing elements with <typeparamref name="THasher"/>.
     /// </summary>
     /// <typeparam name="T">The element type.</typeparam>
-    /// <typeparam name="THasher">The hasher. It is not called for <c>null</c> elements.</typeparam>
+    /// <typeparam name="THasher">The hasher. It is called only when there are more than a few differences, and never for <c>null</c> elements.</typeparam>
     /// <param name="first">The original sequence.</param>
     /// <param name="second">The sequence to turn it into.</param>
     /// <param name="hasher">The hasher to use. It must give equal elements equal hashes.</param>
