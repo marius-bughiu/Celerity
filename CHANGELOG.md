@@ -6,7 +6,7 @@ All notable changes to Celerity are documented here. This project follows [Keep 
 
 ### Fixed
 
-- `IntDictionary<TValue>`, `IntSet`, `LongDictionary<TValue>` and `LongSet`: looking up an absent key among sequential ids no longer walks the table. On an Apple M4 it took 8.5 µs at 100,000 ids and 60 µs at 1,000,000; it now takes under 10 ns. With ids packed from two parts, such as `tenant << 16 | local`, hits and adds could be as slow, and are fixed too. ⚠️ Lookups of random keys take up to 11% longer when they hit and up to 25% longer when they miss, and with 1,000,000 sequential ids hits take 3–4x as long and filling takes about twice as long. Name `Int32IdentityHasher` or `Int64IdentityHasher` to keep the old placement ([details](docs/api/collections.md#key-placement)). Hash codes and every other hasher are unchanged; the enumeration order, which was never specified, changes. Closes #773.
+- `IntDictionary<TValue>`, `IntSet`, `LongDictionary<TValue>` and `LongSet`: looking up an absent key among sequential ids no longer walks the table. On an Apple M4 it took 8.5 µs at 100,000 ids and 60 µs at 1,000,000; it now takes under 10 ns. With ids packed from two parts, such as `tenant << 16 | local`, hits and adds could be as slow, and are fixed too. ⚠️ Lookups of random keys take up to 15% longer when they hit and up to 25% longer when they miss, and with 1,000,000 sequential ids hits take 3–4x as long and filling takes about twice as long. Name `Int32IdentityHasher` or `Int64IdentityHasher` to keep the old placement ([details](docs/api/collections.md#key-placement)). Hash codes and every other hasher are unchanged; the enumeration order, which was never specified, changes. Closes #773.
 
 ## [4.5.0] - 2026-12-27
 

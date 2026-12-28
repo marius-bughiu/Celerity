@@ -778,8 +778,8 @@ Measured on an Apple M4 with .NET 10, against the direct placement used up to 4.
 
 The spreading has a price where the direct placement did well:
 
-- **Random keys**: lookups that hit take up to 11% longer, and those that miss 6–25% longer, `IntSet` the most.
-- **Large tables of sequential IDs**: neighbouring IDs no longer share a cache line, so at 1,000,000 IDs a hit takes 3–4x as long as before (still less than in `Dictionary`), and filling a dictionary in ID order takes about twice as long. From 100,000 IDs on, that fill is slower than in `Dictionary`.
+- **Random keys**: lookups that hit take 1–15% longer, and those that miss 4–25% longer.
+- **Large tables of sequential IDs**: neighbouring IDs no longer share a cache line, so at 1,000,000 IDs a hit takes 3–4x as long as before (still less than in `Dictionary`), and filling a table in ID order takes 1.5–2.3x as long. From 100,000 IDs on, filling a dictionary that way is slower than filling a `Dictionary`.
 
 **To keep the direct placement**, name the identity hasher: `IntDictionary<TValue, Int32IdentityHasher>`, `IntSet<Int32IdentityHasher>`, `LongDictionary<TValue, Int64IdentityHasher>` or `LongSet<Int64IdentityHasher>`. It suits dense IDs when nearly every lookup finds its key. Every other hasher but the default is also used as it is: one that mixes, such as `Int32Murmur3Hasher`, needs no help. The spreading is a fixed function, so it is no defence against keys chosen to collide.
 
