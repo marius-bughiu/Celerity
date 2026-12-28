@@ -138,7 +138,7 @@ Compare two candidate hashers on the same key sample and pick the one with the b
 
 ### Measure probe length, not just `Hash()` speed
 
-`HashQualityEvaluator` scores the *distribution* of the codes; `ProbeStatisticsEvaluator` goes one step further and reports what a lookup actually pays inside Celerity's **open-addressed, linearly-probed** tables ([which ones](api/hashing.md#end-to-end-probe-analysis)) — the **average and worst-case probe length** — by replaying the real placement (`index = hash & mask`, then linear probe on a collision):
+`HashQualityEvaluator` scores the *distribution* of the codes; `ProbeStatisticsEvaluator` goes one step further and reports what a lookup actually pays inside Celerity's **open-addressed, linearly-probed** tables ([which ones](api/hashing.md#end-to-end-probe-analysis)) — the **average and worst-case probe length** — by replaying the real placement (`index = hash & mask`, then linear probe on a collision). `IntDictionary`, `IntSet`, `LongDictionary` and `LongSet` [spread the codes of their default hasher](api/collections.md#key-placement) first, so there it does not describe the default:
 
 ```csharp
 using Celerity.Hashing;
@@ -171,7 +171,7 @@ The probe table is deterministic (it does not depend on timing or CI hardware), 
 The story the numbers tell:
 
 - On **uniform** keys every hasher behaves the same (~1.78 avg) — the input already carries entropy, so mixing changes nothing. Pick the cheapest.
-- On **sequential** keys `Int32IdentityHasher` and `Int32WangNaiveHasher` are *perfect* (1.00 avg, 1 max — contiguous keys map to contiguous slots), while the strong finalizers **scatter** them and *add* collisions. Here mixing actively hurts: drop to identity/naive. The Swiss tables are the exception: they [need a hasher that mixes](api/hashing.md#end-to-end-probe-analysis) for sequential keys too.
+- On **sequential** keys `Int32IdentityHasher` and `Int32WangNaiveHasher` are *perfect* (1.00 avg, 1 max — contiguous keys map to contiguous slots), while the strong finalizers **scatter** them and *add* collisions. These are the probes of a **hit**, so identity/naive is the right choice only when lookups rarely miss: the keys also form one solid run, which [a miss walks to its end](api/hashing.md#hits-and-misses). The Swiss tables [need a hasher that mixes](api/hashing.md#end-to-end-probe-analysis) for sequential keys in any case.
 - On **clustered** keys the cheap hashers fall apart (the naive fold to a 103-avg / 374-max chain, identity to a catastrophic 4891-avg) while `Int32WangHasher` / `Int32Murmur3Hasher` stay near 1.75 — this is where escalating earns its cost.
 - On **adversarial** keys the naive fold collapses completely (5000 avg, the whole table walked) and only the full finalizers survive.
 
@@ -219,8 +219,8 @@ The CI dashboard runs a deliberately **lean core suite** on each merge to `main`
 
 | Benchmark | Filter | What it measures |
 |---|---|---|
-| `DistributionBenchmark` | `*Distribution*` | Insert/Lookup across **uniform / sequential / clustered** key shapes (1k + 100k). The cheap XOR-fold hashers win on uniform/sequential keys; this is where you confirm that for *your* shape. |
-| `AdversarialHasherBenchmark` | `*Adversarial*` | Keys engineered to collide under the naive hasher. Shows the probe chain degrading toward **O(n)** with `Int32WangNaiveHasher` and snapping back to O(1) with `Int32Murmur3Hasher` — the empirical case for choosing the right hasher. |
+| `DistributionBenchmark` | `*Distribution*` | Insert, lookup and **lookup of absent keys** across **uniform / sequential / clustered** key shapes (1k + 100k). A shape can be ideal for hits and bad for misses; this is where you check *your* shape. |
+| `AdversarialHasherBenchmark` | `*Adversarial*` | Keys engineered to collide under the naive hasher. Shows the probe chain degrading toward **O(n)** in `CelerityDictionary` with `Int32WangNaiveHasher` and snapping back to O(1) with `Int32Murmur3Hasher` — the empirical case for choosing the right hasher. |
 | `HasherEndToEndBenchmark` | `*HasherEndToEnd*` | Each integer hasher (identity / naive / Wang / Murmur3) driven **through the dictionary** for insert + lookup across **all four** key shapes (uniform / sequential / clustered / adversarial), vs the BCL `Dictionary<int,int>`. The honest companion to the isolated-`Hash()` `IntegerHasherBenchmark`: it measures what users feel (probe length + cache behaviour), so the cheap hashers win on uniform/sequential keys while only the strong finalizers survive the adversarial shape. |
 | `LargeDatasetBenchmark` | `*LargeDataset*` | 1M and 5M items, where the working set spills out of cache and memory traffic dominates. |
 | `MemoryAllocationBenchmark` | `*MemoryAllocation*` | Allocated bytes + GC counts for **grow-from-empty** vs **pre-sized** construction — the cost of *not* passing a capacity. |

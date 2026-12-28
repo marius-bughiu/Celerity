@@ -764,6 +764,25 @@ Same semantics and validation as `CelerityDictionary`.
 
 `IntDictionary<TValue>` exposes the same public surface as `IntDictionary<TValue, THasher>` (see below).
 
+### Key placement
+
+`IntDictionary<TValue>`, `IntSet`, `LongDictionary<TValue>` and `LongSet` spread the hash code of their default hasher over the table: they multiply it by a 64-bit constant and take the slot from the upper half of the product. The default hashers leave small integers as they are, so without this step sequential IDs would fill one solid run of slots, and IDs packed as `tenant << 16 | local` would pile up on a few of them. A lookup for an absent key, and with packed IDs every lookup, would then take `O(n)`.
+
+Measured on an Apple M4 with .NET 10, against the direct placement used up to 4.5.0. Each cell is the time per operation in ns, for `IntDictionary<int>` holding IDs `1..n`; hits are looked up in random order, and absent keys are drawn from the whole `int` range:
+
+| n | Hit, direct | Hit, spread | Hit, `Dictionary` | Absent key, direct | Absent key, spread | Absent key, `Dictionary` |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 1.2 | 1.7 | 5.8 | 116 | 6.5 | 10 |
+| 100,000 | 1.3 | 1.5 | 5.9 | 8,523 | 6.6 | 10 |
+| 1,000,000 | 1.6 | 4.6 | 9.2 | 60,230 | 7.7 | 11 |
+
+The spreading has a price where the direct placement did well:
+
+- **Random keys**: lookups that hit take up to 11% longer, and those that miss 6–25% longer, `IntSet` the most.
+- **Large tables of sequential IDs**: neighbouring IDs no longer share a cache line, so at 1,000,000 IDs a hit takes 3–4x as long as before (still less than in `Dictionary`), and filling a dictionary in ID order takes about twice as long. From 100,000 IDs on, that fill is slower than in `Dictionary`.
+
+**To keep the direct placement**, name the identity hasher: `IntDictionary<TValue, Int32IdentityHasher>`, `IntSet<Int32IdentityHasher>`, `LongDictionary<TValue, Int64IdentityHasher>` or `LongSet<Int64IdentityHasher>`. It suits dense IDs when nearly every lookup finds its key. Every other hasher you name is also used as it is: one that mixes, such as `Int32Murmur3Hasher`, needs no help. The spreading is a fixed function, so it is no defence against keys chosen to collide.
+
 ---
 
 ## IntDictionary&lt;TValue, THasher&gt;
@@ -866,7 +885,7 @@ public LongDictionary(
     float loadFactor = 0.75f)
 ```
 
-Same semantics and validation as `IntDictionary`.
+Same semantics and validation as `IntDictionary`, and the same [key placement](#key-placement).
 
 ---
 
@@ -1431,7 +1450,7 @@ public IntSet(
     float loadFactor = 0.75f)
 ```
 
-Same semantics and validation as `IntSet<THasher>` (see below).
+Same semantics and validation as `IntSet<THasher>` (see below). Elements are placed like the keys of `IntDictionary<TValue>` (see [key placement](#key-placement)).
 
 ---
 
@@ -1517,7 +1536,7 @@ public LongSet(
     float loadFactor = 0.75f)
 ```
 
-Same semantics and validation as `LongSet<THasher>` (see below).
+Same semantics and validation as `LongSet<THasher>` (see below). Elements are placed like the keys of `IntDictionary<TValue>` (see [key placement](#key-placement)).
 
 ---
 

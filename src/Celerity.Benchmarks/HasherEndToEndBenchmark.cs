@@ -5,7 +5,7 @@ using Celerity.Hashing;
 
 /// <summary>
 /// Drives each integer hasher <em>through the open-addressed table</em> (insert + lookup on
-/// <see cref="IntDictionary{TValue, THasher}"/>) across all four key
+/// <see cref="CelerityDictionary{TKey, TValue, THasher}"/>, which masks the hash code as it is) across all four key
 /// <see cref="Distribution"/> shapes, against the BCL <see cref="Dictionary{TKey, TValue}"/>
 /// baseline. This is the honest companion to <see cref="IntegerHasherBenchmark"/>, which times an
 /// isolated <c>Hash()</c> loop.
@@ -22,7 +22,7 @@ using Celerity.Hashing;
 /// <para>
 /// That is exactly the contrast this benchmark makes visible: on <see cref="Distribution.Uniform"/>
 /// and <see cref="Distribution.Sequential"/> keys the cheap <see cref="Int32IdentityHasher"/> /
-/// <see cref="Int32WangNaiveHasher"/> win (any mixing is pure overhead), while on
+/// <see cref="Int32WangNaiveHasher"/> win these hits and inserts (mixing is overhead), while on
 /// <see cref="Distribution.Adversarial"/> keys the naive fold degrades toward O(n) and only the full
 /// <see cref="Int32Murmur3Hasher"/> / <see cref="Int32WangHasher"/> avalanche keeps lookups O(1).
 /// The deterministic probe-length / collision numbers behind these timings are reported by
@@ -44,10 +44,10 @@ public class HasherEndToEndBenchmark
     private int[] keys = null!;
 
     private Dictionary<int, int> dictionary = null!;
-    private IntDictionary<int, Int32IdentityHasher> identity = null!;
-    private IntDictionary<int, Int32WangNaiveHasher> naive = null!;
-    private IntDictionary<int, Int32WangHasher> wang = null!;
-    private IntDictionary<int, Int32Murmur3Hasher> murmur = null!;
+    private CelerityDictionary<int, int, Int32IdentityHasher> identity = null!;
+    private CelerityDictionary<int, int, Int32WangNaiveHasher> naive = null!;
+    private CelerityDictionary<int, int, Int32WangHasher> wang = null!;
+    private CelerityDictionary<int, int, Int32Murmur3Hasher> murmur = null!;
 
     [Params(Distribution.Uniform, Distribution.Sequential, Distribution.Clustered, Distribution.Adversarial)]
     public Distribution Distribution;
@@ -62,10 +62,10 @@ public class HasherEndToEndBenchmark
         keys = KeyDistributions.Int32(Distribution, ItemCount);
 
         dictionary = new Dictionary<int, int>(ItemCount);
-        identity = new IntDictionary<int, Int32IdentityHasher>(ItemCount);
-        naive = new IntDictionary<int, Int32WangNaiveHasher>(ItemCount);
-        wang = new IntDictionary<int, Int32WangHasher>(ItemCount);
-        murmur = new IntDictionary<int, Int32Murmur3Hasher>(ItemCount);
+        identity = new CelerityDictionary<int, int, Int32IdentityHasher>(ItemCount);
+        naive = new CelerityDictionary<int, int, Int32WangNaiveHasher>(ItemCount);
+        wang = new CelerityDictionary<int, int, Int32WangHasher>(ItemCount);
+        murmur = new CelerityDictionary<int, int, Int32Murmur3Hasher>(ItemCount);
         foreach (int key in keys)
         {
             dictionary[key] = key;
@@ -93,7 +93,7 @@ public class HasherEndToEndBenchmark
     [BenchmarkCategory("Insert")]
     public void Identity_Insert()
     {
-        var map = new IntDictionary<int, Int32IdentityHasher>(ItemCount);
+        var map = new CelerityDictionary<int, int, Int32IdentityHasher>(ItemCount);
         foreach (int key in keys)
         {
             map[key] = key;
@@ -104,7 +104,7 @@ public class HasherEndToEndBenchmark
     [BenchmarkCategory("Insert")]
     public void Naive_Insert()
     {
-        var map = new IntDictionary<int, Int32WangNaiveHasher>(ItemCount);
+        var map = new CelerityDictionary<int, int, Int32WangNaiveHasher>(ItemCount);
         foreach (int key in keys)
         {
             map[key] = key;
@@ -115,7 +115,7 @@ public class HasherEndToEndBenchmark
     [BenchmarkCategory("Insert")]
     public void Wang_Insert()
     {
-        var map = new IntDictionary<int, Int32WangHasher>(ItemCount);
+        var map = new CelerityDictionary<int, int, Int32WangHasher>(ItemCount);
         foreach (int key in keys)
         {
             map[key] = key;
@@ -126,7 +126,7 @@ public class HasherEndToEndBenchmark
     [BenchmarkCategory("Insert")]
     public void Murmur3_Insert()
     {
-        var map = new IntDictionary<int, Int32Murmur3Hasher>(ItemCount);
+        var map = new CelerityDictionary<int, int, Int32Murmur3Hasher>(ItemCount);
         foreach (int key in keys)
         {
             map[key] = key;

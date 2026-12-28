@@ -38,6 +38,10 @@ namespace Celerity.Hashing;
 /// mixes even for sequential keys.
 /// </para>
 /// <para>
+/// Sequential IDs suit this hasher only when nearly every lookup finds its key. They fill one solid run of
+/// slots, and a lookup for an absent key walks that run to its end, which takes <c>O(n)</c>.
+/// </para>
+/// <para>
 /// A fixed identity (or any fixed-seed) hasher is <strong>not</strong> a HashDoS defence: an
 /// attacker who can choose keys can force collisions. For untrusted integer keys, prefer a strong
 /// mixer; keyed PRF hashers are only provided for <see cref="string"/> keys.
