@@ -11,7 +11,7 @@ Once the [collection is settled](choosing-a-collection.md), pick a hasher for yo
 | `Guid` | `GuidHasher` | — |
 | Any other type | `DefaultHasher<T>` (delegates to `EqualityComparer<T>.Default`) | Replace with a hand-written struct hasher if profiling shows `Hash` on the hot path. |
 
-> **Sequential ids in `CelerityDictionary`, `CeleritySet` or another linear-probing table?** Under an identity or `WangNaive` hasher they fill one solid run of slots, and a lookup for an absent key walks it to the end. If lookups can miss, use a hasher that mixes, such as `Int32Murmur3Hasher`. `IntDictionary`, `IntSet`, `LongDictionary` and `LongSet` do not have this problem with their default hasher: they [spread its codes](api/collections.md#key-placement).
+> **Sequential ids in `CelerityDictionary`, `CeleritySet` or one of their `Pooled` or `HashCaching` relatives?** Under an identity or `WangNaive` hasher they fill one solid run of slots, and a lookup for an absent key walks it to the end. If lookups can miss, use a hasher that mixes, such as `Int32Murmur3Hasher`. `IntDictionary`, `IntSet`, `LongDictionary` and `LongSet` do not have this problem with their default hasher: they [spread its codes](api/collections.md#key-placement).
 
 > **`SwissDictionary` or `SwissSet`? Always pick a hasher that mixes**, such as `Int32Murmur3Hasher`, even for sequential ids. These two crowd each block of 128 consecutive hash codes into the same 16-slot group, so an identity or `WangNaive` hasher makes lookups slower the more sequential ids the table holds.
 

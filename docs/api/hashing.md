@@ -911,7 +911,7 @@ The score is no guide for `SwissDictionary` and `SwissSet`, which place keys dif
 
 `ProbeStatisticsEvaluator` answers the question users actually feel — *how many slots does a lookup read on average and in the worst case?* — by replaying the **exact** open-addressed, power-of-two, linear-probing placement those tables use (`index = hash & (TableSize - 1)`, then `(index + 1) & mask` on a collision).
 
-`CelerityDictionary`, `CeleritySet`, their `Pooled` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, `StringInternTable`, and the `Int` and `Long` dictionaries and sets with a hasher you name place keys this way. The other tables differ:
+`CelerityDictionary`, `CeleritySet`, their `Pooled` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, `StringInternTable`, and the `Int` and `Long` dictionaries and sets with any hasher but their default place keys this way. The other tables differ:
 
 - `IntDictionary<TValue>`, `IntSet`, `LongDictionary<TValue>` and `LongSet` spread the codes of their default hasher before they mask them (see [key placement](collections.md#key-placement)).
 - `RobinHoodDictionary` and `RobinHoodSet` read as many slots on average and usually fewer in the worst case, never more, because an insert evens out the probe lengths.
@@ -923,7 +923,7 @@ The score is no guide for `SwissDictionary` and `SwissSet`, which place keys dif
 
 A probe length describes a **hit**, or an insert. A **miss** cannot stop at a match: it reads on until it finds an empty slot, so it pays for the whole run of occupied slots it lands in. For most key sets the two costs move together. For sequential IDs under a hasher that does not mix, such as `Int32IdentityHasher` or `Int32WangNaiveHasher`, they are opposites: every ID sits in its own slot, so a hit reads one, but the IDs form one solid run, and a miss reads half of it on average when it lands there. That is `O(n)`.
 
-So for sequential IDs in `CelerityDictionary`, `CeleritySet` and the other tables that place keys this way, use a hasher that mixes, such as `Int32Murmur3Hasher`, unless you only look up IDs you stored.
+So for sequential IDs in `CelerityDictionary`, `CeleritySet` and the other tables listed above as placing keys this way, use a hasher that mixes, such as `Int32Murmur3Hasher`, unless you only look up IDs you stored. The `RobinHood` tables can stop a miss early and do not need it.
 
 ### ProbeStatisticsEvaluator
 

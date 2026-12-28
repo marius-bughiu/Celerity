@@ -13,7 +13,7 @@ namespace Celerity.Collections;
 /// </summary>
 /// <remarks>
 /// The table spreads the default hasher's codes before it picks a slot, so sequential ids, multiples of a power of two
-/// and ids packed from two parts do not cluster. A hasher named through the generic overload is used as it is.
+/// and ids packed from two parts do not cluster. Any other hasher, named through the generic overload, is used as it is.
 /// </remarks>
 /// <typeparam name="TValue">The type of the stored values.</typeparam>
 public class IntDictionary<TValue> : IntDictionary<TValue, Int32WangNaiveHasher>

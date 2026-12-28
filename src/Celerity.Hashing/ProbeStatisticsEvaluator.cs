@@ -24,7 +24,7 @@ namespace Celerity.Hashing;
 /// the same average and a maximum that is usually lower, never higher. The <c>Frozen</c> types mix the hash code
 /// again before they mask it, and so do the <c>Int</c> and <c>Long</c> dictionaries and sets with their default
 /// hasher. The <c>Swiss</c> types probe groups of 16 slots, and the chained types do not probe. The numbers do not
-/// describe any of these.
+/// describe these last four.
 /// </para>
 /// <para>
 /// The average is over the keys in the table, so it says what a hit costs. A miss reads to the end of the run of
