@@ -19,11 +19,17 @@ namespace Celerity.Hashing;
 /// allocates a table-sized working buffer, so call it offline (in tests, benchmarks, or a one-off
 /// analysis) to compare candidate hashers for a given key shape. The placement uses
 /// <c>index = hash &amp; (TableSize - 1)</c> and linear <c>(index + 1) &amp; mask</c> probing, byte-for-byte
-/// the scheme in <c>Celerity.Collections.IntDictionary&lt;TValue&gt;</c> and friends, so the reported numbers
-/// are the probe lengths a real table of that size would exhibit. The <c>RobinHood</c> types have the same
-/// average and a maximum that is usually lower, never higher. The <c>Frozen</c> types mix the hash code again
-/// before they mask it, the <c>Swiss</c> types probe groups of 16 slots, and the chained types do not probe, so
-/// the numbers do not describe them.
+/// the scheme in <c>Celerity.Collections.CelerityDictionary&lt;TKey, TValue, THasher&gt;</c> and friends, so the
+/// reported numbers are the probe lengths a real table of that size would exhibit. The <c>RobinHood</c> types have
+/// the same average and a maximum that is usually lower, never higher. The <c>Frozen</c> types mix the hash code
+/// again before they mask it, and so do the <c>Int</c> and <c>Long</c> dictionaries and sets with their default
+/// hasher. The <c>Swiss</c> types probe groups of 16 slots, and the chained types do not probe. The numbers do not
+/// describe these last four.
+/// </para>
+/// <para>
+/// The average is over the keys in the table, so it says what a hit costs. A miss reads to the end of the run of
+/// occupied slots it lands in, which can be far longer: sequential keys under a hasher that does not mix score a
+/// perfect <c>1.0</c> and still form one run as long as the table is full.
 /// </para>
 /// </remarks>
 public static class ProbeStatisticsEvaluator

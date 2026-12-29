@@ -9,8 +9,12 @@ namespace Celerity.Collections;
 /// A high-performance set of <see cref="int"/> values, using
 /// <see cref="Int32WangNaiveHasher"/> by default. Switch to
 /// <see cref="Int32WangHasher"/> or <see cref="Int32Murmur3Hasher"/> via the
-/// generic overload when elements are adversarial or clustered.
+/// generic overload when elements are adversarial.
 /// </summary>
+/// <remarks>
+/// The table spreads the default hasher's codes before it picks a slot, so sequential ids, multiples of a power of two
+/// and ids packed from two parts do not cluster. Any other hasher, named through the generic overload, is used as it is.
+/// </remarks>
 public class IntSet : IntSet<Int32WangNaiveHasher>
 {
     /// <summary>
@@ -252,7 +256,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
         int[] slots = _slots;
         ref int slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = hash & mask;
+        int index = HomeSlot.Of<THasher>(hash, mask);
 
         while (true)
         {
@@ -270,7 +274,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
             slots = _slots;
             slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
             mask = slots.Length - 1;
-            index = hash & mask;
+            index = HomeSlot.Of<THasher>(hash, mask);
             while (Unsafe.Add(ref slotsRef, (nint)(uint)index) != EmptySlot)
                 index = (index + 1) & mask;
         }
@@ -640,7 +644,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
         int[] slots = _slots;
         ref int slotsRef = ref MemoryMarshal.GetArrayDataReference(slots);
         int mask = slots.Length - 1;
-        int index = hash & mask;
+        int index = HomeSlot.Of<THasher>(hash, mask);
 
         while (true)
         {
@@ -676,7 +680,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
         // through Unsafe.Add against a base reference grabbed at the top of the
         // method, so every per-iteration bounds check disappears. The bounds
         // are structural: `i < oldSlots.Length` is the for-loop condition, and
-        // `index = ... & mask` keeps `index ∈ [0, newSize)`.
+        // `HomeSlot.Of` and `... & mask` keep `index ∈ [0, newSize)`.
         int[] newSlots = new int[newSize];
         ref int oldSlotsRef = ref MemoryMarshal.GetArrayDataReference(oldSlots);
         ref int newSlotsRef = ref MemoryMarshal.GetArrayDataReference(newSlots);
@@ -687,7 +691,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
             if (item == EmptySlot)
                 continue;
 
-            int index = _hasher.Hash(item) & mask;
+            int index = HomeSlot.Of<THasher>(_hasher.Hash(item), mask);
             if (version != _version)
                 CallbackGuard.ThrowModified();
 
@@ -725,7 +729,7 @@ public class IntSet<THasher> : ISet<int>, IReadOnlySet<int> where THasher : stru
             if (candidate == EmptySlot)
                 break;
 
-            int k = _hasher.Hash(candidate) & mask;
+            int k = HomeSlot.Of<THasher>(_hasher.Hash(candidate), mask);
             if (version != _version)
                 CallbackGuard.ThrowModified();
 

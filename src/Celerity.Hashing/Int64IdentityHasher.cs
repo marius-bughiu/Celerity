@@ -29,7 +29,9 @@ namespace Celerity.Hashing;
 /// open-addressed, power-of-two-masked tables are <em>more</em> sensitive to a weak integer hash
 /// than the prime-bucketed BCL <see cref="System.Collections.Generic.Dictionary{TKey, TValue}"/>,
 /// <c>SwissDictionary</c> and <c>SwissSet</c> need a hasher that mixes even for sequential keys, and
-/// a fixed identity hash is <strong>not</strong> a HashDoS defence.
+/// a fixed identity hash is <strong>not</strong> a HashDoS defence. Sequential IDs suit this hasher only
+/// when nearly every lookup finds its key: a lookup for an absent key walks the solid run of slots they
+/// fill, which takes <c>O(n)</c>.
 /// </para>
 /// </remarks>
 public struct Int64IdentityHasher : IHashProvider<long>

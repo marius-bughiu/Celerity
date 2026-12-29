@@ -9,8 +9,12 @@ namespace Celerity.Collections;
 /// A high-performance dictionary keyed by <see cref="int"/>, using
 /// <see cref="Int32WangNaiveHasher"/> by default. Switch to
 /// <see cref="Int32WangHasher"/> or <see cref="Int32Murmur3Hasher"/> via the
-/// generic overload when keys are adversarial or clustered.
+/// generic overload when keys are adversarial.
 /// </summary>
+/// <remarks>
+/// The table spreads the default hasher's codes before it picks a slot, so sequential ids, multiples of a power of two
+/// and ids packed from two parts do not cluster. Any other hasher, named through the generic overload, is used as it is.
+/// </remarks>
 /// <typeparam name="TValue">The type of the stored values.</typeparam>
 public class IntDictionary<TValue> : IntDictionary<TValue, Int32WangNaiveHasher>
 {
@@ -968,8 +972,8 @@ public class IntDictionary<TValue, THasher>
     //
     // The probe walks `_keys` via `Unsafe.Add` against a single base reference
     // grabbed at the top, so per-iteration bounds checks disappear. The
-    // bound is structural: `mask = keys.Length - 1` and `index = ... & mask`
-    // keep `index ∈ [0, keys.Length)` for every iteration. `(nint)(uint)index`
+    // bound is structural: `mask = keys.Length - 1`, and both `HomeSlot.Of` and
+    // `... & mask` keep `index ∈ [0, keys.Length)` for every iteration. `(nint)(uint)index`
     // gives the JIT the additional hint that `index` is non-negative, which
     // unlocks a zero-extending load on x64.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -978,7 +982,7 @@ public class IntDictionary<TValue, THasher>
         int[] keys = _keys;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        int index = hash & mask;
+        int index = HomeSlot.Of<THasher>(hash, mask);
 
         while (true)
         {
@@ -997,7 +1001,7 @@ public class IntDictionary<TValue, THasher>
         int[] keys = _keys;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        int index = hash & mask;
+        int index = HomeSlot.Of<THasher>(hash, mask);
         while (Unsafe.Add(ref keysRef, (nint)(uint)index) != EmptyKey)
             index = (index + 1) & mask;
         return index;
@@ -1011,7 +1015,7 @@ public class IntDictionary<TValue, THasher>
         int[] keys = _keys;
         ref int keysRef = ref MemoryMarshal.GetArrayDataReference(keys);
         int mask = keys.Length - 1;
-        int index = hash & mask;
+        int index = HomeSlot.Of<THasher>(hash, mask);
 
         while (true)
         {
@@ -1047,7 +1051,7 @@ public class IntDictionary<TValue, THasher>
         // through Unsafe.Add against a base reference grabbed at the top of the
         // method, so every per-iteration bounds check disappears. The bounds
         // are structural: `i < oldKeys.Length` is the for-loop condition, and
-        // `index = ... & mask` keeps `index ∈ [0, newSize)`.
+        // `HomeSlot.Of` and `... & mask` keep `index ∈ [0, newSize)`.
         int[] newKeys = new int[newSize];
         TValue?[] newValues = new TValue?[newSize];
         ref int oldKeysRef = ref MemoryMarshal.GetArrayDataReference(oldKeys);
@@ -1061,7 +1065,7 @@ public class IntDictionary<TValue, THasher>
             if (key == EmptyKey)
                 continue;
 
-            int index = _hasher.Hash(key) & mask;
+            int index = HomeSlot.Of<THasher>(_hasher.Hash(key), mask);
             if (version != _version)
                 CallbackGuard.ThrowModified();
 
@@ -1103,7 +1107,7 @@ public class IntDictionary<TValue, THasher>
             if (candidateKey == EmptyKey)
                 break;
 
-            int k = _hasher.Hash(candidateKey) & mask;
+            int k = HomeSlot.Of<THasher>(_hasher.Hash(candidateKey), mask);
             if (version != _version)
                 CallbackGuard.ThrowModified();
 

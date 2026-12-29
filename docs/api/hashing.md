@@ -221,7 +221,7 @@ The **zero-work floor** of the `int` family: a pass-through that returns the key
 
 **Algorithm:** `key` (identity)
 
-**Decision rule:** uniform / trusted keys (dense sequential IDs, contiguous indices) → *skip* mixing with this hasher; clustered or adversarial keys → *mix* with `Int32WangHasher` (full Thomas-Wang finalizer) or `Int32Murmur3Hasher`. Celerity's open-addressed, power-of-two-masked tables are **more** sensitive to a weak integer hash than the prime-bucketed BCL `Dictionary<,>` — because the table masks off the low bits, keys whose low bits collide (e.g. all multiples of the capacity) cluster into long probe chains. Identity is the right call only when the *low bits* of the keys are themselves well distributed (which they are for `0, 1, 2, …`). It is never the right call for `SwissDictionary` or `SwissSet`, which [need a hasher that mixes](#end-to-end-probe-analysis).
+**Decision rule:** uniform / trusted keys (dense sequential IDs, contiguous indices) → *skip* mixing with this hasher; clustered or adversarial keys → *mix* with `Int32WangHasher` (full Thomas-Wang finalizer) or `Int32Murmur3Hasher`. Celerity's open-addressed, power-of-two-masked tables are **more** sensitive to a weak integer hash than the prime-bucketed BCL `Dictionary<,>` — because the table masks off the low bits, keys whose low bits collide (e.g. all multiples of the capacity) cluster into long probe chains. Identity is the right call only when the *low bits* of the keys are themselves well distributed (which they are for `0, 1, 2, …`), and for sequential IDs only when nearly every lookup finds its key: they fill one solid run of slots, and [a lookup for an absent key walks that run to its end](#hits-and-misses). It is never the right call for `SwissDictionary` or `SwissSet`, which [need a hasher that mixes](#end-to-end-probe-analysis).
 
 **Not a HashDoS defence:** a fixed identity (or any fixed-seed) hasher lets an attacker who can choose keys force collisions. For untrusted integer keys, prefer a strong mixer.
 
@@ -243,7 +243,7 @@ Because it keeps only the low half, two keys that differ **only** in their upper
 public struct Int32WangNaiveHasher : IHashProvider<int>
 ```
 
-A lightweight 32-bit integer hash that XORs the key with its upper 16 bits shifted down. Fast and sufficient for uniformly distributed integer keys. This is the default hasher used by `IntDictionary<TValue>`.
+A lightweight 32-bit integer hash that XORs the key with its upper 16 bits shifted down. Fast and sufficient for uniformly distributed integer keys. This is the default hasher used by `IntDictionary<TValue>` and `IntSet`, which also spread its codes over the table (see [key placement](collections.md#key-placement)). Other tables do not.
 
 **Algorithm:** `key ^ (key >> 16)`
 
@@ -253,7 +253,7 @@ A lightweight 32-bit integer hash that XORs the key with its upper 16 bits shift
 public struct Int64WangNaiveHasher : IHashProvider<long>
 ```
 
-The 64-bit counterpart to `Int32WangNaiveHasher`: an extremely cheap XOR-fold over the upper 32 bits and the middle 16 bits of the key. Modest avalanche but very low latency — the cheapest hasher in the `long` family. This is the default hasher used by `LongDictionary<TValue>` and `LongSet`.
+The 64-bit counterpart to `Int32WangNaiveHasher`: an extremely cheap XOR-fold over the upper 32 bits and the middle 16 bits of the key. Modest avalanche but very low latency — the cheapest hasher in the `long` family. This is the default hasher used by `LongDictionary<TValue>` and `LongSet`, which also spread its codes over the table (see [key placement](collections.md#key-placement)). Other tables do not.
 
 **Algorithm:** `(int)key ^ (int)((ulong)key >> 32) ^ (int)((ulong)key >> 16)`
 
@@ -812,7 +812,7 @@ var d64 = new CelerityDictionary<ulong, string, UInt64Murmur3Hasher>();
 
 The decision reduces to a **speed-vs-quality curve**, the same tradeoff F14 / ahash / FxHash document:
 
-- **Trusted, uniform keys** (dense sequential IDs, already-random hashes): a cheap, weak hash is fine — the input already carries entropy, so mixing only adds cost. *Drop* to the cheapest option (identity / XOR-fold).
+- **Trusted, uniform keys** (dense sequential IDs, already-random hashes): a cheap, weak hash is fine — the input already carries entropy, so mixing only adds cost to a hit. *Drop* to the cheapest option (identity / XOR-fold). Sequential IDs are the exception when lookups often miss: with a hasher that does not mix, [a miss walks the whole run](#hits-and-misses). `IntDictionary`, `IntSet`, `LongDictionary` and `LongSet` handle that themselves with their default hasher.
 - **Clustered keys** (low-entropy, structured, or shared-prefix): a weak hash leaves the clustering in place, so probe chains lengthen and lookups pay it on every read. Escalate to a strong-avalanche mixer (Wang finalizer → Murmur3 / xxHash). This is the case where a hasher that "loses" the speed microbench *wins* end-to-end — see [end-to-end probe analysis](#end-to-end-probe-analysis).
 - **Untrusted / adversarial input**: see the HashDoS caveat below.
 
@@ -822,9 +822,9 @@ The decision reduces to a **speed-vs-quality curve**, the same tradeoff F14 / ah
 
 | Key type | Default | Alternative |
 |---|---|---|
-| `int` | `Int32WangNaiveHasher` (used by `IntDictionary` / `IntSet`) | `Int32IdentityHasher` (the zero-work floor — *drop* to it for uniform/trusted keys like dense sequential IDs, where any mixing is pure overhead); `Int32WangHasher` (full Thomas-Wang finalizer) or `Int32Murmur3Hasher` for clustered or adversarial keys |
-| `long` | `Int64WangNaiveHasher` (used by `LongDictionary` / `LongSet`) | `Int64IdentityHasher` (the zero-work floor — *drop* to it for keys whose low 32 bits are well distributed, e.g. dense sequential IDs; note it ignores the upper 32 bits); `Int64WangHasher` (full Thomas-Wang finalizer) or `Int64Murmur3Hasher` for clustered, high-half-distinct, or adversarial keys |
-| `uint` | `UInt32WangNaiveHasher` | `UInt32IdentityHasher` (the zero-work floor — *drop* to it for uniform/trusted keys like dense sequential IDs, where any mixing is pure overhead); `UInt32WangHasher` (full Thomas-Wang finalizer) or `UInt32Murmur3Hasher` (Murmur3 `fmix32`) for clustered or adversarial keys |
+| `int` | `Int32WangNaiveHasher` (used by `IntDictionary` / `IntSet`) | `Int32IdentityHasher` (the zero-work floor — *drop* to it for uniform/trusted keys, and for dense sequential IDs when [lookups rarely miss](#hits-and-misses)); `Int32WangHasher` (full Thomas-Wang finalizer) or `Int32Murmur3Hasher` for clustered or adversarial keys |
+| `long` | `Int64WangNaiveHasher` (used by `LongDictionary` / `LongSet`) | `Int64IdentityHasher` (the zero-work floor — *drop* to it for keys whose low 32 bits are well distributed, and for dense sequential IDs when [lookups rarely miss](#hits-and-misses); note it ignores the upper 32 bits); `Int64WangHasher` (full Thomas-Wang finalizer) or `Int64Murmur3Hasher` for clustered, high-half-distinct, or adversarial keys |
+| `uint` | `UInt32WangNaiveHasher` | `UInt32IdentityHasher` (the zero-work floor — *drop* to it for uniform/trusted keys, and for dense sequential IDs when [lookups rarely miss](#hits-and-misses)); `UInt32WangHasher` (full Thomas-Wang finalizer) or `UInt32Murmur3Hasher` (Murmur3 `fmix32`) for clustered or adversarial keys |
 | `ulong` | `UInt64Murmur3Hasher` (Murmur3 `fmix64`) | `UInt64IdentityHasher` (the zero-work floor — *drop* to it for keys whose low 32 bits are well distributed; note it ignores the upper 32 bits); `UInt64WangHasher` (full Thomas-Wang finalizer) when the two `fmix64` multiplies are a hot-path cost and keys are already reasonably uniform; `UInt64WangNaiveHasher` (XOR-fold) for the cheapest option on already-uniform keys |
 | `Guid` | `GuidHasher` | `DefaultHasher<Guid>` (slower but BCL-equivalent) |
 | `string` | `StringFnV1AHasher` | `StringDjb2Hasher` (Bernstein's djb2 — the simplest, cheapest classic, shift-and-add with no real multiply, full-character fold) when you want a familiar minimal hash on short ASCII identifiers and djb2's weaker avalanche is acceptable; `StringDjb2AHasher` (the djb2a XOR-folding variant — same `* 33` cost, but XORs the byte instead of adding it, mirroring the FNV-1/FNV-1a split; avoids djb2's low-bit carry bias for slightly cleaner diffusion at the same cheapest cost class); `StringSdbmHasher` (the sdbm classic — same cheapest cost class, `* 65599` via two shifts and a subtract, full-character fold; its larger multiplier tends to distribute slightly better than djb2 on short keys, with the same weak avalanche); `StringElfHasher` (the PJW / ELF symbol-table hash — same cheapest cost class, a shift-and-add with a top-nibble fold-back that recirculates high-order bits, full-character fold, 28-bit non-negative result; **but the [measured distribution report](#measured-distribution-quality) shows it clusters badly on ASCII keys — prefer djb2 / sdbm over it there**); `StringCrc32Hasher` (the standard CRC-32 / zlib / IEEE 802.3 checksum — the family's only table-driven member, full-character fold; a linear checksum with weaker avalanche than the designed mixers, provided primarily to reproduce a CRC-32-based key distribution exactly when matching an external system); `StringAdler32Hasher` (the standard Adler-32 / zlib / RFC 1950 checksum — table-free running 16-bit sums, full-character fold; even weaker than CRC-32 as a hash because its low 16 bits are just the byte-sum so short keys cluster, provided purely to reproduce an Adler-32-based key distribution exactly, e.g. zlib / PNG / rsync); `StringFnV1Hasher` (the original FNV-1 multiply-then-XOR ordering, full-character fold) when you specifically need FNV-1 rather than the generally preferred FNV-1a, or `StringFnV164Hasher` for that same FNV-1 ordering folded into a 64-bit accumulator when keys are long or numerous enough to cluster the 32-bit state; `StringFnV1AFullHasher` (same FNV-1a cost, folds the full character) for non-ASCII content the low-byte fold would collide; `StringFnV1A64Hasher` (full-character fold into a 64-bit accumulator) when keys are long or numerous enough to cluster the 32-bit state; `StringJenkinsOaatHasher` (Bob Jenkins' one-at-a-time hash — multiply-free, with stronger per-bit avalanche than FNV-1a at the same cheap cost class) when FNV-1a's single-multiply mixing clusters keys but a block hash is more than you want to pay; `StringMurmur3Hasher` (the `fmix32`-finalized MurmurHash3, with `StringMurmur2Hasher` as its older same-family sibling for MurmurHash2 compatibility), `StringXxHash32Hasher`, `StringXxHash64Hasher`, `StringMetroHash64Hasher`, `StringCityHash64Hasher`, or `StringXxHash3Hasher` (the throughput-oriented strong-avalanche options for longer keys — XXH64 widens the accumulators and stripe further for longer keys on 64-bit platforms, MetroHash64 is a peer worth profiling against on mid-length keys, CityHash64 is length-classed so it often edges ahead on short keys, and XXH3 is the third-generation xxHash, also length-classed; in [raw hashing](#stringxxhash3hasher) on an Apple M4, an AMD EPYC 7763 and an Intel Xeon 6975P-C, CityHash64 led or tied at 8, 16 and 32 characters, and XXH3 led at 33, 48 and 64 and again at 121, 256 and 512, where it runs its eight-lane loop on SIMD vectors) for clustered / adversarial keys that need strong avalanche; `StringHalfSipHash24Hasher` (HalfSipHash-2-4, keyed — the cheaper 32-bit-word variant for short keys / 32-bit targets, with a native 32-bit output and no fold), `StringSipHash13Hasher` (SipHash-1-3, keyed — the faster reduced-round 64-bit variant Rust's `HashMap` uses by default), `StringSipHash24Hasher` (SipHash-2-4, keyed — the conservative variant), or `StringHighwayHash64Hasher` (HighwayHash64, keyed — the SIMD-oriented alternative, scalar today) when the keys are untrusted and you need hash-flooding resistance rather than maximum throughput; `DefaultHasher<string>` (uses the BCL string hasher) |
@@ -911,12 +911,19 @@ The score is no guide for `SwissDictionary` and `SwissSet`, which place keys dif
 
 `ProbeStatisticsEvaluator` answers the question users actually feel — *how many slots does a lookup read on average and in the worst case?* — by replaying the **exact** open-addressed, power-of-two, linear-probing placement those tables use (`index = hash & (TableSize - 1)`, then `(index + 1) & mask` on a collision).
 
-`CelerityDictionary`, `CeleritySet`, their `Pooled` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, `StringInternTable`, and the `Int` and `Long` dictionaries and sets place keys this way. The other tables differ:
+`CelerityDictionary`, `CeleritySet`, their `Pooled` and `HashCaching` relatives, `CelerityMultiMap`, `CelerityMultiSet`, `StringInternTable`, and the `Int` and `Long` dictionaries and sets with any hasher but their default place keys this way. The other tables differ:
 
+- `IntDictionary<TValue>`, `IntSet`, `LongDictionary<TValue>` and `LongSet` spread the codes of their default hasher before they mask them (see [key placement](collections.md#key-placement)).
 - `RobinHoodDictionary` and `RobinHoodSet` read as many slots on average and usually fewer in the worst case, never more, because an insert evens out the probe lengths.
 - `FrozenCelerityDictionary` and `FrozenCeleritySet` mix the hash code again before they mask it, so close hash codes do not end up in neighbouring slots.
 - `SwissDictionary` and `SwissSet` probe groups of 16 slots, and each block of 128 consecutive hash codes starts at the same group. A hasher can score well here and still cluster there, as `Int32IdentityHasher` and `Int32WangNaiveHasher` do on sequential ids. Give these two tables a hasher that mixes, such as `Int32Murmur3Hasher`.
 - The chained tables do not probe.
+
+### Hits and misses
+
+A probe length describes a **hit**, or an insert. A **miss** cannot stop at a match: it reads on until it finds an empty slot, so it pays for the whole run of occupied slots it lands in. For most key sets the two costs move together. For sequential IDs under a hasher that does not mix, such as `Int32IdentityHasher` or `Int32WangNaiveHasher`, they are opposites: every ID sits in its own slot, so a hit reads one, but the IDs form one solid run, and a miss reads half of it on average when it lands there. That is `O(n)`.
+
+So for sequential IDs in `CelerityDictionary`, `CeleritySet` and the other tables listed above as placing keys this way, use a hasher that mixes, such as `Int32Murmur3Hasher`, unless you only look up IDs you stored. The `RobinHood` tables can stop a miss early and do not need it.
 
 ### ProbeStatisticsEvaluator
 
@@ -955,7 +962,7 @@ An immutable bag of metrics returned by `Evaluate`. Its `ToString()` renders a o
 | `CollisionCount` | Entries that did **not** land in their natural slot (probe length > 1) — the open-addressing notion of a collision, which accounts for primary clustering. |
 | `CollisionRate` | `CollisionCount / EntryCount`, in `[0, 1]`. |
 | `TotalProbeLength` | Sum of every entry's probe length. |
-| `AverageProbeLength` | Mean probes for a successful lookup, `TotalProbeLength / EntryCount`. **`1.0` = every entry in its natural slot**; higher is worse. |
+| `AverageProbeLength` | Mean probes for a successful lookup, `TotalProbeLength / EntryCount`. **`1.0` = every entry in its natural slot**; higher is worse. It says nothing about [misses](#hits-and-misses). |
 | `MaxProbeLength` | Worst-case probe length — the longest run a single lookup walks, i.e. the tail-latency driver an adversarial key set inflates. |
 
 ### Example
