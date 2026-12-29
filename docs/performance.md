@@ -16,7 +16,7 @@ If you only read one section, read [Pick the right collection](#1-pick-the-right
 
 ## 1. Pick the right collection
 
-The single biggest win is using the type whose layout matches your key. The specialized integer types (`IntDictionary`, `LongDictionary`, `IntSet`, `LongSet`) work directly on `int` / `long` keys with `==` comparisons and no `EqualityComparer<T>` dispatch — that is where the headline "up to 2.4× faster than `Dictionary<int,int>`" comes from. `CelerityDictionary<TKey, TValue, THasher>` is the generic fallback for every other key type.
+Match the collection to your keys and access pattern. For integer keys, consider `IntDictionary`, `LongDictionary`, `IntSet` or `LongSet`. The [latest 100,000-item comparison](https://marius-bughiu.github.io/Celerity/dev/bench/#int-dictionary) pairs `IntDictionary<int>` with `Dictionary<int, int>` in one run. Lookup measures hits on prefilled maps, while Insert includes construction and growth. If you know the final size, also measure with [pre-sized maps](#3-pre-size-the-table-capacity).
 
 | Access pattern | Use |
 |---|---|
