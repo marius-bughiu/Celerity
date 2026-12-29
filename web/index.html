@@ -54,7 +54,8 @@
     header.site nav a { color: var(--fg-muted); }
     header.site nav a:hover { color: var(--fg); text-decoration: none; }
     @media (max-width: 640px) {
-      header.site nav { gap: 12px; font-size: 13px; }
+      header.site .wrap { flex-wrap: wrap; gap: 8px 24px; }
+      header.site nav { flex-wrap: wrap; gap: 6px 12px; margin-left: 0; font-size: 13px; }
     }
 
     /* Hero */
@@ -81,12 +82,15 @@
 
     /* Install block */
     .install {
-      display: flex;
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
       align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 28px;
+      gap: 10px 18px;
+      max-width: 760px;
+      margin: 0 0 12px;
     }
+    .install dt { font: 600 14px var(--mono); }
+    .install dd { min-width: 0; margin: 0; }
     .install pre {
       margin: 0;
       padding: 12px 16px;
@@ -96,9 +100,14 @@
       font-family: var(--mono);
       font-size: 14px;
       color: var(--fg);
-      overflow-x: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
-    .install .copy-hint { font-size: 13px; color: var(--fg-faint); }
+    .install-note { font-size: 14px; color: var(--fg-muted); margin: 0 0 28px; }
+    @media (max-width: 720px) {
+      .install { grid-template-columns: 1fr; gap: 6px; }
+      .install dd + dt { margin-top: 8px; }
+    }
 
     /* CTAs */
     .ctas {
@@ -188,6 +197,7 @@
     }
     @media (max-width: 720px) { .ships { grid-template-columns: 1fr; } }
     .ship {
+      overflow-wrap: anywhere;
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 16px 18px;
@@ -245,9 +255,13 @@
     <h1>High-performance .NET collections that <span class="accent">beat the BCL</span> on documented workloads.</h1>
     <p class="lead">Celerity ships specialised dictionaries and sets with struct-based hashers, zero-cost generic dispatch, and continuous performance tracking on every commit. If a type doesn't outperform its <code>System.Collections.Generic</code> counterpart on a real benchmark, it doesn't ship.</p>
 
-    <div class="install">
-      <pre>dotnet add package Celerity.Collections</pre>
-    </div>
+    <dl class="install" aria-label="Install by project target framework">
+      <dt>net10.0</dt>
+      <dd><pre>dotnet add package Celerity.Collections</pre></dd>
+      <dt>net8.0 or net9.0</dt>
+      <dd><pre>dotnet add package Celerity.Collections --version '3.6.*'</pre></dd>
+    </dl>
+    <p class="install-note">Match the command to the target in your <code>.csproj</code> file. <a href="https://github.com/marius-bughiu/Celerity/blob/main/docs/migration.md#net80--net90--net100--after-36x">Why .NET 8 and 9 use 3.6.x</a></p>
 
     <div class="ctas">
       <a class="btn primary" href="dev/bench/">View live benchmarks &rarr;</a>
