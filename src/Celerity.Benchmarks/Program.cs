@@ -85,6 +85,7 @@ internal class Program
         typeof(SuffixArrayBenchmark),
         typeof(AhoCorasickBenchmark),
         typeof(EditDistanceIndexBenchmark),
+        typeof(SequenceDiffBenchmark),
         typeof(RopeBenchmark),
         typeof(FenwickTreeBenchmark),
         typeof(SegmentTreeBenchmark),

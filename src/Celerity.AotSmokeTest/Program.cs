@@ -2146,6 +2146,24 @@ void Check(bool condition, string message)
         "EditDistanceIndex verifies a word past the stack limit");
 }
 
+// SequenceDiff (#767) — a minimal edit script between two spans. Generic over the element and the hasher, so ILC needs
+// an instantiation per pair; exercise a reference and a value element, the direct search, and an input different
+// enough to reach the hashed path with its bit matrix.
+{
+    string[] before = ["a", "b", "c", "d"];
+    string[] after = ["a", "x", "c", "d", "e"];
+    SequenceChange[] changes = SequenceDiff.Compute<string>(before, after);
+    Check(changes.Length == 2 && changes[0] == new SequenceChange(1, 1, 1, 1) && changes[1] == new SequenceChange(4, 0, 4, 1),
+        "SequenceDiff reports a replacement and an insertion");
+
+    int[] odd = Enumerable.Range(0, 400).Select(i => 2 * i + 1).ToArray();
+    int[] sparse = Enumerable.Range(0, 400).Select(i => i % 8 == 0 ? 2 * i + 1 : -i).ToArray();
+    int touched = 0;
+    foreach (SequenceChange change in SequenceDiff.Compute(odd, sparse, default(Int32WangNaiveHasher)))
+        touched += change.FirstLength + change.SecondLength;
+    Check(touched == 700, "SequenceDiff is minimal on the hashed path");
+}
+
 // Rope — the mutable text tree. What is ILC-specific here is the node graph plus the two struct enumerators:
 // a rope is a class-per-node structure whose leaves each own a char[], and its chunk enumerator hands out
 // ReadOnlySpan<char> slices over those buffers, which is the shape a trimmed, JIT-less runtime is most likely

@@ -13218,6 +13218,79 @@ var suggestions = new FuzzyMatch[5];
 int written = index.CopyWithin("aple", 2, suggestions);
 ```
 
+## SequenceDiff
+
+```csharp
+public static class SequenceDiff
+{
+    public static SequenceChange[] Compute<T>(ReadOnlySpan<T> first, ReadOnlySpan<T> second);
+    public static SequenceChange[] Compute<T, THasher>(ReadOnlySpan<T> first, ReadOnlySpan<T> second, THasher hasher)
+        where THasher : struct, IHashProvider<T>;
+}
+
+public readonly record struct SequenceChange(int FirstStart, int FirstLength, int SecondStart, int SecondLength);
+```
+
+The **fewest deletions and insertions** that turn one sequence into another: a diff. The BCL can say whether two sequences are equal and not how they differ, so callers hand-roll the longest-common-subsequence table, which costs one step and one `int` per *pair* of elements. That is 400 MB for two 10,000-line files.
+
+### When to reach for it
+
+Line diffs of files, configuration or snapshots, the "expected and actual differ here" part of an assertion message, turning a refreshed list into the inserts and removes a UI or a store needs, and comparing token or event streams. Any element type works. If you only need to know **how many** edits separate two strings, with substitutions counted as one, use [`EditDistance`](utilities.md#editdistance-levenshtein-distance-between-two-spans).
+
+### How it works
+
+A shared prefix and suffix are skipped. Myers' algorithm, whose cost grows with the number of *differences*, then compares the elements directly. If there are more than a few differences (about twice the square root of the combined length), it gives up. Every remaining element is then hashed once and replaced by a small integer, and an element only one side has drops out as a certain change. What is left is solved with the linear-space form of Myers' algorithm. Where the sides have little in common, a bit-parallel table that advances 64 pairs per step takes over, so unrelated inputs avoid the quadratic worst case of a plain Myers diff.
+
+### Semantics
+
+- **The result is minimal.** No script with fewer deleted plus inserted elements exists.
+- **Which minimal script comes back is not specified.** Several can be equally short, and the choice may change between versions. Do not store results and expect a later version to reproduce them.
+- **Changes are in ascending order, with at least one unchanged element between any two.** `FirstLength` of 0 is an insertion, `SecondLength` of 0 is a deletion, and both non-zero is a replacement. Equal sequences give an empty array.
+- **A moved element is a deletion and an insertion.** Moves are not detected.
+- **Elements are equal when `EqualityComparer<T>.Default` says so**, and `null` elements are allowed. To ignore case or trailing white space, normalize the lines first.
+- **The hasher affects speed, not the result**, as long as equal elements hash equally. It is not called for `null`, nor at all when there are few differences.
+- **Working memory** is proportional to the combined length plus at most 512 KB, rented from `ArrayPool<T>.Shared`.
+
+### The measured payoff
+
+BenchmarkDotNet on an Apple M4 (.NET 10, `SequenceDiffBenchmark`), each call taking the next pair of a pool. The table is the careful version: it skips the shared ends and is one flat array. The last column is the better hand-roll, a greedy Myers search that saves one row per difference. `Edited lines` compares source-like lines with a copy in which about one line in 50 (at least two) changed; `Unrelated lines` two sets of lines drawn from the same names; `Letters` two random texts over four letters. The rows below 1,000 elements give the range over two runs: calls that short depend on how well the processor's branch predictor happens to do, and vary by 20% or more.
+
+| Workload | Elements a side | Table | `SequenceDiff` | Ratio | Greedy Myers |
+|---|---:|---:|---:|---:|---:|
+| Edited lines | 10 | 204–553 ns | **148–221 ns** | **1.4–2.5x** | 149–357 ns |
+| Edited lines | 100 | 7.0–9.7 µs | **0.54–0.72 µs** | **10–18x** | 0.53–0.90 µs |
+| Edited lines | 1,000 | 1,740 µs | **8.08 µs** | **215x** | 6.79 µs |
+| Unrelated lines | 10 | **677–799 ns** | 1,059–1,579 ns | 0.5–0.6x | 1,382–1,457 ns |
+| Unrelated lines | 100 | 24.8–25.9 µs | **12.0–12.3 µs** | **2.1x** | 63.7–66.7 µs |
+| Unrelated lines | 1,000 | 1,922 µs | **140 µs** | **13.8x** | 7,558 µs |
+| Letters | 10 | 765–866 ns | 622–915 ns | 0.8–1.4x | 414–846 ns |
+| Letters | 100 | 23.7–24.5 µs | **5.2–5.3 µs** | **4.6x** | 17.0–17.4 µs |
+| Letters | 1,000 | 1,928 µs | **78.4 µs** | **24.6x** | 1,404 µs |
+
+At 1,000 elements the table allocates 3.4–4.0 MB a call and `SequenceDiff` 0.3–6.3 KB, nearly all of it the result.
+
+⚠️ **It loses on very short sequences with little in common**, where the table has only about a hundred cells to fill. **When there are few differences, a greedy Myers search you write yourself is about as fast** and up to 1.2x faster at 1,000 lines. It falls behind as the differences grow.
+
+### Example
+
+```csharp
+using Celerity.Collections;
+
+string[] before = ["a", "b", "c", "d"];
+string[] after = ["a", "x", "c", "d", "e"];
+
+foreach (SequenceChange change in SequenceDiff.Compute<string>(before, after))
+{
+    foreach (string line in before.AsSpan(change.FirstStart, change.FirstLength))
+        Console.WriteLine($"- {line}");
+    foreach (string line in after.AsSpan(change.SecondStart, change.SecondLength))
+        Console.WriteLine($"+ {line}");
+}
+// - b
+// + x
+// + e
+```
+
 ## TimerWheel&lt;TValue&gt;
 
 ```csharp

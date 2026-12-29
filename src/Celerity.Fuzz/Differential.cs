@@ -101,6 +101,7 @@ internal static class Differential
         ("SuffixArray", SuffixArrayCase),
         ("AhoCorasick", AhoCorasickCase),
         ("EditDistanceIndex", EditDistanceIndexCase),
+        ("SequenceDiff", SequenceDiffCase),
         ("Rope", RopeCase),
         ("BTreeList", BTreeListCase),
         ("GapBuffer", GapBufferCase),
@@ -6854,6 +6855,79 @@ internal static class Differential
             byte[] bBytes = Array.ConvertAll(b.ToCharArray(), c => (byte)c);
             Check(EditDistance.Levenshtein(aBytes, bBytes) == expected, "EditDistance.Levenshtein over bytes disagreed");
         }
+    }
+
+    // ---- sequence diff ------------------------------------------------------
+
+    // SequenceDiff against the longest-common-subsequence table: the changes must turn one sequence into the other
+    // and touch no more elements than the table says are needed. Which of several equally short scripts comes back is
+    // unspecified. One case in twenty is long enough to pass the direct search and the smallest matrix, and the
+    // second sequence is an edited copy of the first two times in three.
+    private static void SequenceDiffCase(Random rng)
+    {
+        int longest = rng.Next(20) == 0 ? 900 : 60;
+        int alphabet = 1 << rng.Next(0, 9);
+
+        var first = new List<int>();
+        for (int i = rng.Next(longest); i > 0; i--)
+            first.Add(rng.Next(alphabet));
+
+        var second = new List<int>();
+        if (rng.Next(3) == 0)
+        {
+            for (int i = rng.Next(longest); i > 0; i--)
+                second.Add(rng.Next(alphabet));
+        }
+        else
+        {
+            second.AddRange(first);
+            for (int edits = rng.Next(longest / 3); edits > 0; edits--)
+            {
+                int position = rng.Next(second.Count + 1);
+                if (position == second.Count || rng.Next(3) == 0)
+                    second.Insert(position, rng.Next(alphabet));
+                else if (rng.Next(2) == 0)
+                    second.RemoveAt(position);
+                else
+                    second[position] = rng.Next(alphabet);
+            }
+        }
+
+        int[] a = [.. first];
+        int[] b = [.. second];
+        SequenceChange[] changes = SequenceDiff.Compute<int>(a, b);
+
+        var rebuilt = new List<int>();
+        int x = 0;
+        int touched = 0;
+        for (int c = 0; c < changes.Length; c++)
+        {
+            SequenceChange change = changes[c];
+            Check(change.FirstLength + change.SecondLength > 0, "SequenceDiff reported an empty change");
+            Check(change.FirstStart >= (c == 0 ? 0 : x + 1), "SequenceDiff's changes overlap or touch");
+            rebuilt.AddRange(a[x..change.FirstStart]);
+            Check(rebuilt.Count == change.SecondStart, "SequenceDiff reported the wrong SecondStart");
+            rebuilt.AddRange(b.AsSpan(change.SecondStart, change.SecondLength));
+            x = change.FirstStart + change.FirstLength;
+            touched += change.FirstLength + change.SecondLength;
+        }
+
+        rebuilt.AddRange(a[x..]);
+        Check(rebuilt.SequenceEqual(b), "SequenceDiff's changes do not turn the first sequence into the second");
+
+        var row = new int[b.Length + 1];
+        foreach (int item in a)
+        {
+            int diagonal = 0;
+            for (int j = 0; j < b.Length; j++)
+            {
+                int above = row[j + 1];
+                row[j + 1] = item == b[j] ? diagonal + 1 : Math.Max(above, row[j]);
+                diagonal = above;
+            }
+        }
+
+        Check(touched == a.Length + b.Length - 2 * row[b.Length], "SequenceDiff's changes are not minimal");
     }
 
     // ---- sorted-span set algebra --------------------------------------------
