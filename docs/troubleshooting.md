@@ -37,13 +37,13 @@ struct MyHasher : IHashProvider<string>          // struct, not class
 
 ### Nullable warnings: `Converting null literal or possible null value` after `TryGetValue`
 
-**Cause:** The interface is `IReadOnlyDictionary<TKey, TValue?>`, so `TryGetValue(key, out TValue? value)` and the indexer getter yield `TValue?`.
+**Cause:** A key can exist with a stored `null`. For example, the `IDictionary<int, string?>` view of `IntDictionary<string>` allows a caller to store one.
 
-**Fix:** This is expected. Once the `bool` from `TryGetValue` is `true` you've established presence — use `value!` or a null check:
+**Fix:** If you only need non-null results, check both conditions. To handle a stored null separately from a missing key, use the [three-way lookup example](migration.md#1-missing-keys-and-stored-nulls).
 
 ```csharp
-if (dict.TryGetValue(key, out string? value))
-    Use(value!);
+if (dict.TryGetValue(key, out string? value) && value is not null)
+    Use(value);
 ```
 
 ## Runtime exceptions
@@ -56,10 +56,11 @@ var v = dict[missingKey];   // throws KeyNotFoundException
 
 **Cause:** The indexer **getter** throws on a missing key, matching BCL `Dictionary<,>`.
 
-**Fix:** Use `TryGetValue` (or `ContainsKey` first) when the key may be absent:
+**Fix:** Use `TryGetValue` when the key may be absent. If `Use` requires a non-null string, also check the value.
 
 ```csharp
-if (dict.TryGetValue(key, out var v)) Use(v);
+if (dict.TryGetValue(key, out string? v) && v is not null)
+    Use(v);
 ```
 
 Note `CelerityMultiMap`'s indexer is the exception — it returns an **empty group** for an absent key and never throws.

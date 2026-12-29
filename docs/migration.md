@@ -20,20 +20,52 @@ Celerity is designed to be a near drop-in for the parts of the BCL collection AP
 
 ## The two differences that affect every migration
 
-These apply to **all** Celerity dictionaries and sets. Internalize them once.
+The mutable dictionaries implement both `IDictionary<TKey, TValue?>` and `IReadOnlyDictionary<TKey, TValue?>`, with the few exceptions listed under [Dictionaries](collections.md#dictionaries). The mutable sets implement both `ISet<T>` and `IReadOnlySet<T>`. Check how your code handles dictionary values and iteration order before switching.
 
-The interfaces are not one of them. The mutable dictionaries implement both `IDictionary<TKey, TValue?>` and `IReadOnlyDictionary<TKey, TValue?>`, with the few exceptions listed under [Dictionaries](collections.md#dictionaries), and the mutable sets implement both `ISet<T>` and `IReadOnlySet<T>`. Code that passes a collection around as any of those interfaces keeps compiling after the swap.
+<a id="1-values-are-nullable-tvalue"></a>
 
-### 1. Values are nullable (`TValue?`)
+### 1. Missing keys and stored nulls
 
-The dictionary interfaces are `IDictionary<TKey, TValue?>` and `IReadOnlyDictionary<TKey, TValue?>`, and `TryGetValue`, the indexer getter, and enumeration all surface `TValue?`. For reference types under nullable-aware code this means an extra null check (or `!`) at the call site:
+`TryGetValue` returns `true` when the key exists, even if the stored value is `null`. Check the Boolean first, then check the value before dereferencing it.
+
+The concrete `IntDictionary<string>` indexer is declared as `string`. Its `IDictionary<int, string?>` view accepts `null`, and both views read the same storage. A concrete indexer read can therefore return `null` for a present key. A missing key throws `KeyNotFoundException` on either indexer.
+
+If your console project already references `Celerity.Collections`, use `dotnet list package` to check the resolved version. Otherwise [install the package for your target framework](getting-started.md#install).
+
+Replace `Program.cs` with this example and run `dotnet run`. If you're adding it to the [ID counter](performance.md#3-pre-size-the-table-capacity), append only the lines from `var map` onward.
 
 ```csharp
-if (dict.TryGetValue(key, out string? value))   // note: string?, not string
-    Use(value!);                                  // you asserted presence via the bool
+#nullable enable
+using System;
+using System.Collections.Generic;
+using Celerity.Collections;
+
+var map = new IntDictionary<string>();
+IDictionary<int, string?> writable = map;
+writable[42] = null;
+map[7] = "ok";
+
+foreach (int key in new[] { 42, 7, 9 })
+{
+    if (!map.TryGetValue(key, out string? value))
+        Console.WriteLine($"{key} is missing");
+    else if (value is null)
+        Console.WriteLine($"{key} stores null");
+    else
+        Console.WriteLine($"{key} stores {value} (length {value.Length})");
+}
+
+var scores = new IntDictionary<int> { [7] = 0 };
+foreach (int key in new[] { 7, 9 })
+{
+    bool found = scores.TryGetValue(key, out int count);
+    Console.WriteLine($"{key} found={found}, count={count}");
+}
 ```
 
-For value types this is just `Nullable<T>` ergonomics and usually needs no change.
+For `IntDictionary<int>`, the output is an `int`. The `TValue?` annotation on the unconstrained type parameter does not wrap it in `Nullable<int>`. Key 7 returns `true` with a stored zero. Key 9 returns `false` with the same zero because a miss sets the output to `default(int)`.
+
+Use `value!` only after a hit and only if you know independently that every write path excludes nulls. The operator suppresses a compiler warning without checking the value at runtime.
 
 ### 2. No guaranteed iteration order — except `LinkedDictionary` and `LinkedSet`
 
@@ -185,10 +217,10 @@ Keep the BCL type when any of these hold — Celerity explicitly does not target
 
 1. ☐ Confirm the workload is a shape Celerity wins on (see the [decision table](choosing-a-collection.md)).
 2. ☐ Swap the type; for non-`int`/`long` keys, choose a struct hasher.
-3. ☐ Add `?`/null handling where `TryGetValue` / the indexer / enumeration now yield `TValue?`.
+3. ☐ Check key presence separately from the value. Handle stored nulls on lookup and enumeration.
 4. ☐ Replace any reliance on iteration order with an explicit sort, or with `LinkedDictionary` / `LinkedSet` if it is insertion order.
 5. ☐ For sets, switch first-insertion checks from `Add` to `TryAdd`, and materialize a lazy view of the set before passing it to its own `ExceptWith`.
-6. ☐ Pre-size `capacity` and validate the swap with a benchmark — see the [performance guide](performance.md).
+6. ☐ For `IntDictionary<TValue>`, [reserve space for the expected number of distinct keys](performance.md#3-pre-size-the-table-capacity) with `EnsureCapacity`. Validate the swap on your workload.
 
 ## 2.0.0 — the package split
 

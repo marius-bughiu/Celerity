@@ -14,7 +14,7 @@ On the shapes it targets, yes — **up to 2.4× faster than `Dictionary<int, int
 
 ### Is Celerity a drop-in replacement for `Dictionary<,>`?
 
-Almost, for the common API surface (indexer, `TryGetValue`, `Add`, `TryAdd`, `Remove`, `Clear`, `Count`, `Keys`, `Values`, enumeration). It implements both `IDictionary<TKey, TValue?>` and `IReadOnlyDictionary<TKey, TValue?>`. The differences that bite: values surface as `TValue?`, and iteration order is unspecified (except on `LinkedDictionary`, which keeps insertion order). The [migration guide](migration.md) covers each.
+Almost, for the common API surface (indexer, `TryGetValue`, `Add`, `TryAdd`, `Remove`, `Clear`, `Count`, `Keys`, `Values`, enumeration). Check how your code handles nullable values through the dictionary interfaces. Iteration order is unspecified for hash dictionaries except `LinkedDictionary`, which keeps insertion order. The [migration guide](migration.md) covers both.
 
 ### Which collection should I use?
 
@@ -38,7 +38,7 @@ On the hash collections, order reflects the probe layout, so it differs from the
 
 ### Why are values typed `TValue?` everywhere?
 
-Because the public dictionary interfaces are `IDictionary<TKey, TValue?>` and `IReadOnlyDictionary<TKey, TValue?>`. `TryGetValue` returns `default` (i.e. `null` for reference types) on a miss, and the nullable annotation makes that explicit. Once `TryGetValue` returns `true`, the value is present — assert with `!` or a null check.
+The `IDictionary<TKey, TValue?>` and `IReadOnlyDictionary<TKey, TValue?>` interfaces allow nullable reference values. `TryGetValue` returns `false` and sets the output to `default` on a miss. A hit can also yield `null` for a string or `0` for an `int`. Check the Boolean for presence and guard a nullable value before using it. See [missing keys and stored nulls](migration.md#1-missing-keys-and-stored-nulls).
 
 ### Does the zero key / `null` key / `Guid.Empty` work?
 
