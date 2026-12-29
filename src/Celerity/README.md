@@ -23,6 +23,8 @@ if (byName.TryGetValue("bob", out int id))
     Console.WriteLine(id); // 1
 ```
 
+The guides on `main` follow development. To match the package you installed, find its resolved version with `dotnet list package`, then open the matching `v<version>` in [GitHub Tags](https://github.com/marius-bughiu/Celerity/tags).
+
 [Getting started](https://github.com/marius-bughiu/Celerity/blob/main/docs/getting-started.md) covers the rest of the surface, and the [collections guide](https://github.com/marius-bughiu/Celerity/blob/main/docs/collections.md) walks through each family.
 
 ## Collections
