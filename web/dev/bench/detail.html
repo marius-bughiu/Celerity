@@ -178,6 +178,10 @@
       font-family: var(--mono);
       font-feature-settings: "tnum" 1;
     }
+    .dictionary .headline .big { font-size: clamp(20px, 4vw, 28px); text-wrap: balance; }
+    .dictionary .values { flex-wrap: wrap; gap: 12px 28px; }
+    .dictionary .history { overflow-x: auto; }
+    .dictionary.empty .history, .dictionary.empty .chart-wrap { display: none; }
 
     /* Chart container */
     .chart-wrap {
@@ -537,13 +541,17 @@
     return;
   }
 
+  // The three headline links and their item-count toggle compare these exact
+  // methods. Other collections have their own baselines and last-pair summaries.
+  var dictionaryHeadline = collection.key === 'IntDictionary' && ['Lookup', 'Insert', 'Remove'].includes(params.op);
+
   // ---- Data ----
   var data = window.BENCHMARK_DATA;
-  if (!data || !data.entries || !data.entries['Celerity Benchmarks'] || data.entries['Celerity Benchmarks'].length === 0) {
+  var runs = (data && data.entries && data.entries['Celerity Benchmarks']) || [];
+  if (!runs.length && !dictionaryHeadline) {
     showError('No benchmark data yet.');
     return;
   }
-  var runs = data.entries['Celerity Benchmarks'];
 
   // Keep in sync with the parser in index.html: the ItemCount suffix is optional, so a
   // class that declares no [Params] parses with itemCount === NO_SWEEP instead of being
@@ -561,24 +569,50 @@
     };
   }
 
+  // Match the headline cards. A second occurrence invalidates that arm for
+  // this run, even if the first value was invalid. Keep a valid lone point.
+  function dictionaryPair(benches, op, n) {
+    var pair = {};
+    if (!Array.isArray(benches)) return pair;
+    benches.forEach(function (b) {
+      if (!b || typeof b.name !== 'string') return;
+      var m = /^IntDictionaryBenchmark\.(IntDictionary|Dictionary)_(Lookup|Insert|Remove)\(ItemCount:\s*(\d+)\)$/.exec(b.name);
+      if (!m || m[2] !== op || m[3] !== String(n)) return;
+      var arm = m[1] === 'Dictionary' ? 'bcl' : 'celerity';
+      pair[arm] = arm in pair || !Number.isFinite(b.value) || b.value <= 0 ? null : b.value;
+    });
+    return pair;
+  }
+
+  function commitUrl(sha) {
+    return 'https://github.com/marius-bughiu/Celerity/commit/' + encodeURIComponent(sha);
+  }
+
   // Build time series for the current (collection, op, itemCount).
   function seriesFor(col, op, n) {
     var labels = [];
     var bcl = [];
     var celerity = [];
     runs.forEach(function (run) {
+      run = run || {};
       var pair = {};
-      run.benches.forEach(function (b) {
-        var p = parseName(b.name);
-        if (!p) return;
-        if (p.collection !== col || p.op !== op || p.itemCount !== n) return;
-        pair[p.isBcl ? 'bcl' : 'celerity'] = b.value;
-      });
+      if (dictionaryHeadline) {
+        pair = dictionaryPair(run.benches, op, n);
+      } else {
+        run.benches.forEach(function (b) {
+          var p = parseName(b.name);
+          if (!p) return;
+          if (p.collection !== col || p.op !== op || p.itemCount !== n) return;
+          pair[p.isBcl ? 'bcl' : 'celerity'] = b.value;
+        });
+      }
+      var commit = run.commit || {};
+      var date = new Date(run.date);
       labels.push({
-        date: new Date(run.date),
-        sha: run.commit.id,
-        url: run.commit.url,
-        message: run.commit.message.split('\n')[0]
+        date: run.date == null || isNaN(date) ? '—' : date.toISOString().slice(0, 10),
+        sha: typeof commit.id === 'string' ? commit.id : '',
+        url: dictionaryHeadline ? commitUrl(commit.id) : commit.url,
+        message: (commit.message || '').split('\n')[0]
       });
       bcl.push(pair.bcl == null ? null : pair.bcl);
       celerity.push(pair.celerity == null ? null : pair.celerity);
@@ -600,11 +634,37 @@
     var d = decimals != null ? decimals : (v >= 100 ? 0 : v >= 10 ? 1 : 2);
     return v.toFixed(d) + ' ' + unit.symbol;
   }
-  // Returns { html, plain, cls }. The html version wraps × in a unit-mark
-  // span; the plain version is used for fallback / no-data states.
+  function fmtMeasurement(ns, unit, inTable) {
+    if (ns == null) return '—';
+    // A slow historical run can set a millisecond axis even for nanosecond readings.
+    if (dictionaryHeadline) {
+      if (ns < 1000) return ns + ' ns';
+      unit = pickUnit(ns);
+    }
+    var raw = '(' + Math.round(ns).toLocaleString() + ' ns)';
+    if (!inTable) return fmtInUnit(ns, unit) + ' ' + raw;
+    return fmtInUnit(ns, unit, unit.scale === 1 ? 0 : 3) +
+      ' <span style="color:var(--fg-faint);font-size:11px">' + raw + '</span>';
+  }
+  // The headline uses html, the measurements table uses plain.
   function fmtRatio(bclNs, celNs) {
-    if (bclNs == null || celNs == null) return { html: '—', plain: '—', cls: 'tie' };
-    var r = bclNs / celNs;
+    var r = bclNs == null || celNs == null ? null : bclNs / celNs;
+    if (dictionaryHeadline) {
+      var text = 'No paired data', cls = 'tie';
+      if (Number.isFinite(r) && Number.isFinite(1 / r)) {
+        if (r >= 1.05) {
+          text = 'IntDictionary is ' + r.toFixed(2) + '× faster';
+          cls = 'win';
+        } else if (r <= 0.95) {
+          text = 'BCL Dictionary is ' + (1 / r).toFixed(2) + '× faster';
+          cls = 'loss';
+        } else {
+          text = r === 1 ? 'Tie' : 'Near tie (within 5%)';
+        }
+      }
+      return { html: text, plain: text, cls: cls };
+    }
+    if (r == null) return { html: '—', plain: '—', cls: 'tie' };
     if (r >= 1.05) {
       var num = r.toFixed(2);
       return {
@@ -630,6 +690,7 @@
       '<div class="title-block">' +
         '<h1 class="detail-title">' + escapeHtml(collection.title) + ' &middot; <span id="op-label"></span></h1>' +
         '<div class="detail-sub">vs <code id="vs-label">' + escapeHtml(collection.vs) + '</code> &middot; <span id="n-label"></span></div>' +
+        (dictionaryHeadline ? '<div class="detail-sub">' + source + '</div>' : '') +
         '<div class="toggle" id="n-toggle"></div>' +
       '</div>' +
       '<div class="headline">' +
@@ -649,6 +710,7 @@
         '</div>' +
         '<canvas id="big-chart"></canvas>' +
       '</div>' +
+      (dictionaryHeadline ? '<div class="history">' : '') +
       '<div class="section-head"><h2>Recent measurements</h2><span class="meta" id="run-meta"></span></div>' +
       '<table class="measurements" id="measurements">' +
         '<thead><tr>' +
@@ -660,7 +722,7 @@
           '<th style="text-align:right">Ratio</th>' +
         '</tr></thead>' +
         '<tbody></tbody>' +
-      '</table>';
+      '</table>' + (dictionaryHeadline ? '</div>' : '');
 
     // Build the toggle buttons. An unparameterized benchmark has a single bucket and
     // nothing to toggle between, so the control is left empty (and hidden by CSS).
@@ -698,7 +760,10 @@
     var s = seriesFor(collection.key, params.op, params.n);
     var hasData = s.labels.length > 0 && (s.bcl.some(function (v) { return v != null; }) || s.celerity.some(function (v) { return v != null; }));
 
-    if (!hasData) {
+    if (dictionaryHeadline) {
+      // Keep the summary and controls in place even when this size has no history.
+      contentEl.classList.toggle('empty', !hasData);
+    } else if (!hasData) {
       // Replace the dynamic region with a notice but keep the header.
       var notice = document.createElement('div');
       notice.className = 'notice';
@@ -721,13 +786,15 @@
       return;
     }
 
-    // ---- Headline (from latest run with both values) ----
-    var latestPairIdx = -1;
-    for (var i = s.bcl.length - 1; i >= 0; i--) {
-      if (s.bcl[i] != null && s.celerity[i] != null) { latestPairIdx = i; break; }
+    // The dictionary cards and source link always refer to the final run.
+    var summaryIdx = s.labels.length - 1;
+    if (!dictionaryHeadline) {
+      while (summaryIdx >= 0 && (s.bcl[summaryIdx] == null || s.celerity[summaryIdx] == null)) {
+        summaryIdx--;
+      }
     }
-    var latestBcl = latestPairIdx >= 0 ? s.bcl[latestPairIdx] : null;
-    var latestCel = latestPairIdx >= 0 ? s.celerity[latestPairIdx] : null;
+    var latestBcl = s.bcl[summaryIdx];
+    var latestCel = s.celerity[summaryIdx];
 
     var maxNs = Math.max.apply(null,
       s.bcl.concat(s.celerity).filter(function (v) { return v != null; })
@@ -739,13 +806,21 @@
     bigEl.className = 'big ' + ratio.cls;
     bigEl.innerHTML = ratio.html;
 
-    document.getElementById('bcl-num').textContent = latestBcl != null ? fmtInUnit(latestBcl, unit) + ' (' + Math.round(latestBcl).toLocaleString() + ' ns)' : '—';
-    document.getElementById('cel-num').textContent = latestCel != null ? fmtInUnit(latestCel, unit) + ' (' + Math.round(latestCel).toLocaleString() + ' ns)' : '—';
+    document.getElementById('bcl-num').textContent = fmtMeasurement(latestBcl, unit);
+    document.getElementById('cel-num').textContent = fmtMeasurement(latestCel, unit);
 
     document.getElementById('y-unit-label').textContent = unit.symbol;
 
-    // ---- Chart ----
+    // Discard the previous size's history even if this size has no points.
     if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
+    var tbody = document.querySelector('#measurements tbody');
+    tbody.innerHTML = '';
+    if (!hasData) {
+      document.getElementById('run-meta').textContent = '';
+      return;
+    }
+
+    // ---- Chart ----
     var ctx = document.getElementById('big-chart').getContext('2d');
     chartInstance = new Chart(ctx, {
       type: 'line',
@@ -757,7 +832,7 @@
             data: s.bcl.map(function (v) { return v == null ? null : v / unit.scale; }),
             borderColor: '#8a9296',
             backgroundColor: 'transparent',
-            spanGaps: true,
+            spanGaps: !dictionaryHeadline,
             pointRadius: 3,
             pointHoverRadius: 5,
             tension: 0.18,
@@ -768,7 +843,7 @@
             data: s.celerity.map(function (v) { return v == null ? null : v / unit.scale; }),
             borderColor: '#0d6e6e',
             backgroundColor: 'transparent',
-            spanGaps: true,
+            spanGaps: !dictionaryHeadline,
             pointRadius: 3,
             pointHoverRadius: 5,
             tension: 0.18,
@@ -792,11 +867,12 @@
             callbacks: {
               title: function (items) {
                 var lbl = s.labels[items[0].dataIndex];
-                return lbl.date.toISOString().slice(0, 10) + ' · ' + lbl.sha.slice(0, 7);
+                return lbl.date + ' · ' + (lbl.sha.slice(0, 7) || 'Commit unavailable');
               },
               label: function (item) {
                 var i = item.dataIndex;
                 var rawNs = item.dataset.label === '.NET BCL' ? s.bcl[i] : s.celerity[i];
+                if (dictionaryHeadline) return item.dataset.label + ': ' + fmtMeasurement(rawNs, unit);
                 return item.dataset.label + ': ' + Math.round(rawNs).toLocaleString() + ' ns (' + fmtInUnit(rawNs, unit) + ')';
               },
               footer: function (items) {
@@ -823,8 +899,6 @@
     });
 
     // ---- Recent measurements table (last 10, newest first) ----
-    var tbody = document.querySelector('#measurements tbody');
-    tbody.innerHTML = '';
     var rows = [];
     for (var j = s.labels.length - 1; j >= 0 && rows.length < 10; j--) {
       rows.push({ label: s.labels[j], bcl: s.bcl[j], celerity: s.celerity[j] });
@@ -833,11 +907,11 @@
       var rowRatio = fmtRatio(r.bcl, r.celerity);
       var tr = document.createElement('tr');
       tr.innerHTML =
-        '<td>' + r.label.date.toISOString().slice(0, 10) + '</td>' +
-        '<td class="commit"><a href="' + r.label.url + '">' + r.label.sha.slice(0, 7) + '</a></td>' +
+        '<td>' + r.label.date + '</td>' +
+        '<td class="commit">' + (r.label.sha ? '<a href="' + r.label.url + '">' + escapeHtml(r.label.sha.slice(0, 7)) + '</a>' : '—') + '</td>' +
         '<td class="col-msg msg" title="' + escapeHtml(r.label.message) + '">' + escapeHtml(r.label.message) + '</td>' +
-        '<td class="num">' + (r.bcl == null ? '—' : fmtInUnit(r.bcl, unit, unit.scale === 1 ? 0 : 3) + ' <span style="color:var(--fg-faint);font-size:11px">(' + Math.round(r.bcl).toLocaleString() + ' ns)</span>') + '</td>' +
-        '<td class="num">' + (r.celerity == null ? '—' : fmtInUnit(r.celerity, unit, unit.scale === 1 ? 0 : 3) + ' <span style="color:var(--fg-faint);font-size:11px">(' + Math.round(r.celerity).toLocaleString() + ' ns)</span>') + '</td>' +
+        '<td class="num">' + fmtMeasurement(r.bcl, unit, true) + '</td>' +
+        '<td class="num">' + fmtMeasurement(r.celerity, unit, true) + '</td>' +
         '<td class="num ratio ' + rowRatio.cls + '">' + rowRatio.plain + '</td>';
       tbody.appendChild(tr);
     });
@@ -853,9 +927,19 @@
 
   // ---- Footer ----
   var latest = runs[runs.length - 1];
-  document.getElementById('footer-build').innerHTML =
-    'Latest from <a href="' + latest.commit.url + '"><code>' + latest.commit.id.slice(0, 7) + '</code></a> &middot; ' +
-    new Date(latest.date).toUTCString();
+  var source;
+  if (dictionaryHeadline) {
+    contentEl.className = 'dictionary';
+    var sha = latest && latest.commit && latest.commit.id;
+    source = typeof sha === 'string' && sha
+      ? '<a href="' + commitUrl(sha) + '">Latest run at commit ' + escapeHtml(sha.slice(0, 7)) + '</a>'
+      : 'Commit unavailable';
+  } else {
+    source = 'Latest from <a href="' + latest.commit.url + '"><code>' + latest.commit.id.slice(0, 7) + '</code></a>';
+  }
+  var latestDate = latest && latest.date != null ? new Date(latest.date) : null;
+  document.getElementById('footer-build').innerHTML = source +
+    (latestDate && !isNaN(latestDate) ? ' &middot; ' + latestDate.toUTCString() : '');
 
   renderShell();
   renderDynamic();

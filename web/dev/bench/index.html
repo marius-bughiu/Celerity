@@ -452,17 +452,19 @@
   var data = window.BENCHMARK_DATA;
   var runs = data && data.entries && data.entries['Celerity Benchmarks'];
   if (!runs || !runs.length) return;
-  var latest = runs[runs.length - 1];
+  var latest = runs[runs.length - 1] || {};
   var sha = latest.commit && latest.commit.id;
-  if (sha) {
+  if (typeof sha === 'string' && sha) {
     var link = document.getElementById('stats-commit');
     link.textContent = 'Latest run at commit ' + sha.slice(0, 7);
     link.href = 'https://github.com/marius-bughiu/Celerity/commit/' + encodeURIComponent(sha);
   }
 
   // Match both method names exactly. Other benchmarks can share an operation or baseline.
+  if (!Array.isArray(latest.benches)) return;
   var pairs = {};
-  (latest.benches || []).forEach(function (b) {
+  latest.benches.forEach(function (b) {
+    if (!b || typeof b.name !== 'string') return;
     var m = /^IntDictionaryBenchmark\.(IntDictionary|Dictionary)_(Lookup|Insert|Remove)\(ItemCount:\s*100000\)$/.exec(b.name);
     if (!m) return;
     var arm = m[1], op = m[2];
@@ -478,6 +480,7 @@
 
     var value = card.querySelector('.value');
     var ratio = pair.Dictionary / pair.IntDictionary;
+    if (!Number.isFinite(ratio) || !Number.isFinite(1 / ratio)) return;
     // Use the same parity band as the detail charts.
     if (ratio >= 1.05) {
       value.textContent = 'IntDictionary is ' + ratio.toFixed(2) + '× faster';
