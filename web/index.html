@@ -20,6 +20,7 @@
       --accent-hover: #0a5757;
       --accent-fg: #ffffff;
       --win: #0d6e6e;
+      --loss: #b54545;
       --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Helvetica Neue", Helvetica, Arial, sans-serif;
       --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
     }
@@ -152,8 +153,26 @@
       font-weight: 600;
     }
     .section-head .meta { font-size: 13px; color: var(--fg-faint); }
-    .section-head .meta a { color: var(--fg-faint); }
 
+    #int-dictionary { overflow-wrap: anywhere; }
+    #int-dictionary .section-head { flex-wrap: wrap; gap: 6px 16px; margin-bottom: 4px; }
+    #int-dictionary h2 {
+      font-size: 18px;
+      text-transform: none;
+      letter-spacing: normal;
+      color: var(--fg);
+    }
+    #int-dictionary p {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 16px;
+      margin: 0 0 14px;
+      font-size: 14px;
+      color: var(--fg-muted);
+    }
+    #int-dictionary code { font: 13px var(--mono); }
+    #stats-commit:not([href]) { color: inherit; text-decoration: none; }
     .stats {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -161,32 +180,31 @@
     }
     @media (max-width: 720px) { .stats { grid-template-columns: 1fr; } }
     .stat {
+      display: flex;
+      flex-direction: column;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 18px 20px;
+      padding: 16px 18px;
       background: var(--bg);
     }
+    .stat:hover, .stat:focus-visible { text-decoration: none; border-color: var(--accent); }
     .stat .label {
       font-size: 12px;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: var(--fg-muted);
-      margin-bottom: 8px;
+      font-weight: 600;
     }
     .stat .value {
-      font-size: 28px;
+      font-size: 20px;
       font-weight: 600;
       letter-spacing: -0.01em;
-      color: var(--win);
-    }
-    .stat .value .unit {
-      font-size: 15px;
       color: var(--fg-muted);
-      font-weight: 500;
-      margin-left: 4px;
+      margin: 6px 0;
+      text-wrap: balance;
     }
-    .stat .value.tie { color: var(--fg-muted); }
-    .stat .sub { font-size: 12px; color: var(--fg-faint); margin-top: 6px; }
+    .stat .value.win { color: var(--win); }
+    .stat .value.loss { color: var(--loss); }
+    .stat .sub { font-size: 13px; color: var(--fg-muted); margin-top: auto; }
 
     /* What it ships */
     .ships {
@@ -270,15 +288,30 @@
     </div>
   </section>
 
-  <div class="section-head">
-    <h2>Latest measurement vs .NET BCL</h2>
-    <span class="meta"><a href="dev/bench/">Full dashboard &rarr;</a></span>
-  </div>
-  <div class="stats" id="stats">
-    <div class="stat"><div class="label">Lookup</div><div class="value tie">&mdash;</div><div class="sub">vs Dictionary / HashSet</div></div>
-    <div class="stat"><div class="label">Insert</div><div class="value tie">&mdash;</div><div class="sub">vs Dictionary / HashSet</div></div>
-    <div class="stat"><div class="label">Remove</div><div class="value tie">&mdash;</div><div class="sub">vs Dictionary / HashSet</div></div>
-  </div>
+  <section id="int-dictionary">
+    <div class="section-head">
+      <h2>IntDictionary&lt;int&gt; vs Dictionary&lt;int, int&gt; (.NET BCL)</h2>
+      <span class="meta"><a href="dev/bench/#int-dictionary">Full dashboard &rarr;</a></span>
+    </div>
+    <p><code>IntDictionaryBenchmark</code> <span>100,000 items</span> <a id="stats-commit">Commit unavailable</a></p>
+    <div class="stats" id="stats">
+      <a class="stat" data-op="Lookup" href="dev/bench/detail.html?c=IntDictionary&amp;op=Lookup&amp;n=100000">
+        <div class="label">Lookup &rarr;</div>
+        <div class="value">No paired data</div>
+        <div class="sub">Hits only on a prefilled map.</div>
+      </a>
+      <a class="stat" data-op="Insert" href="dev/bench/detail.html?c=IntDictionary&amp;op=Insert&amp;n=100000">
+        <div class="label">Insert &rarr;</div>
+        <div class="value">No paired data</div>
+        <div class="sub">Build and grow a map from scratch.</div>
+      </a>
+      <a class="stat" data-op="Remove" href="dev/bench/detail.html?c=IntDictionary&amp;op=Remove&amp;n=100000">
+        <div class="label">Remove &rarr;</div>
+        <div class="value">No paired data</div>
+        <div class="sub">Remove keys from a prefilled map.</div>
+      </a>
+    </div>
+  </section>
 
   <div class="section-head">
     <h2>What ships in the box</h2>
@@ -435,72 +468,49 @@
 
 <script src="dev/bench/data.js"></script>
 <script>
+// Only the HTML files ship. Keep this block in sync on the home page and dashboard.
 (function () {
   'use strict';
 
-  var BCL_TYPES = new Set(['Dictionary', 'OrderedDictionary', 'HashSet']);
-  var ITEM_COUNT = 100000;
-
   var data = window.BENCHMARK_DATA;
-  if (!data || !data.entries || !data.entries['Celerity Benchmarks'] || data.entries['Celerity Benchmarks'].length === 0) return;
-
-  var runs = data.entries['Celerity Benchmarks'];
+  var runs = data && data.entries && data.entries['Celerity Benchmarks'];
+  if (!runs || !runs.length) return;
   var latest = runs[runs.length - 1];
-
-  function parseName(name) {
-    var m = name.match(/^(\w+)Benchmark\.(\w+?)_(\w+)\(ItemCount:\s*(\d+)\)$/);
-    if (!m) return null;
-    return { collection: m[1], typeName: m[2], op: m[3], itemCount: parseInt(m[4], 10), isBcl: BCL_TYPES.has(m[2]) };
+  var sha = latest.commit && latest.commit.id;
+  if (sha) {
+    var link = document.getElementById('stats-commit');
+    link.textContent = 'Latest run at commit ' + sha.slice(0, 7);
+    link.href = 'https://github.com/marius-bughiu/Celerity/commit/' + encodeURIComponent(sha);
   }
 
-  // Index: collection|op|itemCount -> { bcl, celerity }
-  var idx = {};
-  latest.benches.forEach(function (b) {
-    var p = parseName(b.name);
-    if (!p) return;
-    var key = p.collection + '|' + p.op + '|' + p.itemCount;
-    if (!idx[key]) idx[key] = {};
-    idx[key][p.isBcl ? 'bcl' : 'celerity'] = b.value;
+  // Match both method names exactly. Other benchmarks can share an operation or baseline.
+  var pairs = {};
+  (latest.benches || []).forEach(function (b) {
+    var m = /^IntDictionaryBenchmark\.(IntDictionary|Dictionary)_(Lookup|Insert|Remove)\(ItemCount:\s*100000\)$/.exec(b.name);
+    if (!m) return;
+    var arm = m[1], op = m[2];
+    if (!pairs[op]) pairs[op] = {};
+    // A duplicate leaves no unique pair for this operation.
+    pairs[op][arm] = arm in pairs[op] ? null : b.value;
   });
 
-  function bestSpeedup(opAliases) {
-    var best = null;
-    Object.keys(idx).forEach(function (key) {
-      var parts = key.split('|');
-      if (opAliases.indexOf(parts[1]) === -1) return;
-      if (parseInt(parts[2], 10) !== ITEM_COUNT) return;
-      var pair = idx[key];
-      if (pair.bcl == null || pair.celerity == null) return;
-      var ratio = pair.bcl / pair.celerity;
-      if (best == null || ratio > best.ratio) best = { ratio: ratio, collection: parts[0], op: parts[1] };
-    });
-    return best;
-  }
+  document.querySelectorAll('#stats .stat').forEach(function (card) {
+    var pair = pairs[card.dataset.op];
+    if (!pair || !Number.isFinite(pair.Dictionary) || !Number.isFinite(pair.IntDictionary) ||
+        pair.Dictionary <= 0 || pair.IntDictionary <= 0) return;
 
-  var groups = [
-    { i: 0, aliases: ['Lookup', 'Contains'], label: 'lookup-type ops' },
-    { i: 1, aliases: ['Insert', 'Add'],      label: 'insert-type ops' },
-    { i: 2, aliases: ['Remove'],             label: 'remove ops' }
-  ];
-
-  var statEls = document.querySelectorAll('#stats .stat');
-  groups.forEach(function (g) {
-    var best = bestSpeedup(g.aliases);
-    var el = statEls[g.i];
-    if (!best) return;
-    var valueEl = el.querySelector('.value');
-    var r = best.ratio;
-    if (r >= 1.05) {
-      valueEl.innerHTML = r.toFixed(2) + '<span class="unit">&times; faster</span>';
-      valueEl.classList.remove('tie');
-    } else if (r <= 0.95) {
-      valueEl.innerHTML = (1 / r).toFixed(2) + '<span class="unit">&times; slower</span>';
-      valueEl.classList.remove('tie');
-      valueEl.style.color = 'var(--loss, #b54545)';
+    var value = card.querySelector('.value');
+    var ratio = pair.Dictionary / pair.IntDictionary;
+    // Use the same parity band as the detail charts.
+    if (ratio >= 1.05) {
+      value.textContent = 'IntDictionary is ' + ratio.toFixed(2) + '× faster';
+      value.className = 'value win';
+    } else if (ratio <= 0.95) {
+      value.textContent = 'BCL Dictionary is ' + (1 / ratio).toFixed(2) + '× faster';
+      value.className = 'value loss';
     } else {
-      valueEl.textContent = '~ parity';
+      value.textContent = ratio === 1 ? 'Tie' : 'Near tie (within 5%)';
     }
-    el.querySelector('.sub').innerHTML = 'best result: ' + best.collection + ' &middot; ' + best.op + ' &middot; ' + (ITEM_COUNT / 1000) + 'k items';
   });
 })();
 </script>
