@@ -100,8 +100,24 @@ To measure a branch before it merges, run the workflow by hand: *Actions → Ben
 
 Two more things about the run are worth knowing before you wonder why it did or did not happen:
 
-- **It is skipped when the commit cannot move a number.** [`scripts/benchmark_relevant_changes.js`](scripts/benchmark_relevant_changes.js) gates the workflow: a diff that touches only documentation, only the test / fuzz / AOT-smoke projects, or only comments inside `.cs` files does not buy a three-hour eight-runner run, and simply contributes no point of its own to the series. The gate is one-directional — anything it cannot prove inert (an added or deleted file, a `.csproj`, a git command that fails) runs the suite — and a manual dispatch is never gated. Run it yourself with `node scripts/benchmark_relevant_changes.js <base> <head>`.
+- **It is skipped when the commit cannot move a number.** [`scripts/benchmark_relevant_changes.js`](scripts/benchmark_relevant_changes.js) gates the workflow: a diff that touches only documentation, only the test / fuzz / AOT-smoke projects, or only comments inside `.cs` files does not trigger the benchmark matrix, and simply contributes no point of its own to the series. The gate is one-directional — anything it cannot prove inert (an added or deleted file, a `.csproj`, a git command that fails) runs the suite — and a manual dispatch is never gated. Run it yourself with `node scripts/benchmark_relevant_changes.js <base> <head>`.
 - **A move is evidence, not a verdict.** Hosted runners vary 20–50% run to run, and a case whose build lands in a different code or data layout shifts by tens of percent with a tight spread on both sides. Confirm a dashboard step change with a local Release run before acting on it.
+
+### Checking the core benchmark shards
+
+The scheduler assigns each whole class to the lightest of 14 runners, heaviest class first. It multiplies the estimated case count by 40 seconds, the rounded median time per case across classes. The `EstimatedSecondsPerCase` table in [Program.cs](src/Celerity.Benchmarks/Program.cs) overrides that rate for repeat outliers. New classes need no entry.
+
+To refresh the rates, use the per-class minutes from several recent job summaries (initial runs 52026109664, 52602886195 and 52603333494). Ignore missing reports. Keep a correction only when at least two runs miss the default estimate by four minutes or more in the same direction. Divide the class's median reported seconds by its estimated case count and round to whole seconds. Compare both packings on the same reported classes for each run. The sums exclude job overhead and can shift with runner speed.
+
+After a Release build, inspect one slice or check the partition and replay behavior without measuring anything.
+
+```bash
+runner=src/Celerity.Benchmarks/bin/Release/net10.0/Celerity.Benchmarks.dll
+dotnet "$runner" --ci --shard 14 3 --shard-dry-run
+python3 scripts/check_benchmark_shards.py "$runner"
+```
+
+For a local comparison, add `--shard-classes-out <file>` on the first revision. Use `--shard-classes <file>` on the other to preserve file order even if the weights or suite changed. A hand-picked file works too, with one core class name per line.
 
 ### The dashboard
 

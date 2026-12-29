@@ -240,7 +240,7 @@ internal class Program
             // that github-action-benchmark can consume (BenchmarkRun-joined-report-full.json).
             //
             // Optional sharding for the parallel CI matrix: `--shard <total> <index>` runs
-            // only this shard's slice of the core suite (greedy-balanced by case count), so
+            // only this shard's slice of the core suite (balanced by estimated time), so
             // each runner measures a fraction of the suite at FULL accuracy (CiConfig is
             // unchanged) and the aggregate job merges the per-shard JSON reports. Without
             // `--shard` the whole suite runs in one process, exactly as before.
@@ -255,14 +255,17 @@ internal class Program
 
             // Resolve the slice and stop, without measuring anything. The shard packing is
             // otherwise only observable by running the suite for hours, which is what let
-            // the head/base mismatch above go unnoticed for as long as it did. Each class
-            // carries the case count the packer weighed it by, so a lopsided slice is
-            // visible here too.
+            // the head/base mismatch above go unnoticed for as long as it did. Keep the
+            // original case counts separate from the estimates used for packing.
             if (args.Contains("--shard-dry-run"))
             {
                 Console.WriteLine(
                     $"Shard resolves to {slice.Length} class(es), {slice.Sum(CaseCount)} case(s): " +
                     string.Join(", ", slice.Select(t => $"{t.Name} ({CaseCount(t)})")));
+                long seconds = slice.Sum(ShardWeight);
+                Console.WriteLine(
+                    $"Estimated shard weight {seconds / 60} min {seconds % 60} s: " +
+                    string.Join(", ", slice.Select(t => $"{t.Name} ({ShardWeight(t)} s)")));
                 return;
             }
 
@@ -368,7 +371,9 @@ internal class Program
         }
 
         var loads = new long[total];
-        foreach (var type in benchmarks.OrderByDescending(CaseCount))
+        // Stable sort preserves registration order on ties. Equal loads favor the first shard.
+        var weighted = benchmarks.Select(type => (Type: type, Weight: ShardWeight(type)));
+        foreach (var (type, weight) in weighted.OrderByDescending(item => item.Weight))
         {
             int lightest = 0;
             for (int b = 1; b < total; b++)
@@ -380,7 +385,7 @@ internal class Program
             }
 
             buckets[lightest].Add(type);
-            loads[lightest] += CaseCount(type);
+            loads[lightest] += weight;
         }
 
         return buckets[index].ToArray();
@@ -417,6 +422,32 @@ internal class Program
 
         return args[i + 1];
     }
+
+    // Median seconds per estimated case from core shard summaries (see CONTRIBUTING).
+    // Override the typical 40 s only for repeated outliers. Multiplying by the current
+    // case count lets the weight grow with new methods and parameter values.
+    private static readonly Dictionary<Type, int> EstimatedSecondsPerCase = new()
+    {
+        [typeof(BTreeListBenchmark)] = 22,
+        [typeof(CompressedGraphBenchmark)] = 50,
+        [typeof(CompressedIntSetBenchmark)] = 14,
+        [typeof(CompressedLongSetBenchmark)] = 17,
+        [typeof(DequeBenchmark)] = 17,
+        [typeof(HammingIndexBenchmark)] = 61,
+        [typeof(HnswIndexBenchmark)] = 158,
+        [typeof(KdTreeBenchmark)] = 50,
+        [typeof(PersistentHashSetBenchmark)] = 57,
+        [typeof(PersistentSortedMapBenchmark)] = 53,
+        [typeof(PersistentVectorBenchmark)] = 62,
+        [typeof(SieveCacheBenchmark)] = 21,
+        [typeof(SparseTableBenchmark)] = 62,
+        [typeof(TimerWheelBenchmark)] = 12,
+        [typeof(TinyLfuCacheBenchmark)] = 18,
+        [typeof(TtlCacheBenchmark)] = 19,
+    };
+
+    private static long ShardWeight(Type type) =>
+        (long)CaseCount(type) * EstimatedSecondsPerCase.GetValueOrDefault(type, 40);
 
     // Approximate number of benchmark cases a class contributes: [Benchmark] methods
     // times the product of its [Params] cardinalities. A heuristic for shard balancing,
