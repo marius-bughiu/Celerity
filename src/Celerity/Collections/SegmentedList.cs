@@ -224,6 +224,10 @@ public sealed class SegmentedList<T> : IList<T>, IReadOnlyList<T>
     /// A counted <paramref name="collection"/> would take the list past the most elements it can hold. Nothing is
     /// appended, and when its <see cref="ICollection{T}.Count"/> alone is too many, nothing is reserved either.
     /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// A counted <paramref name="collection"/> changed this list while it was being enumerated. None of its elements are
+    /// appended, and the changes it made itself stay.
+    /// </exception>
     public void AddRange(IEnumerable<T> collection)
     {
         ArgumentNullException.ThrowIfNull(collection);
@@ -432,6 +436,8 @@ public sealed class SegmentedList<T> : IList<T>, IReadOnlyList<T>
         {
             if (_capacity == _count)
                 return;
+            // Bumped before anything is released, because shrinking the first segment can fail partway.
+            _version++;
             ReleaseSegmentsFrom(_count == 0 ? 0 : 1);
             if (_count > 0 && _segments[0].Length != _count)
                 ResizeFirst(_count);
@@ -440,10 +446,10 @@ public sealed class SegmentedList<T> : IList<T>, IReadOnlyList<T>
         {
             if (_allocated == used)
                 return;
+            _version++;
             ReleaseSegmentsFrom(used);
         }
 
-        _version++;
         SetTail();
     }
 
@@ -673,16 +679,24 @@ public sealed class SegmentedList<T> : IList<T>, IReadOnlyList<T>
     // which for a large source would sit on the large object heap and copy every element twice. The count only
     // sizes the reservation: everything the enumeration yields is appended, so a source that grew after it was
     // counted loses nothing, and one that shrank appends what it still holds.
+    //
+    // The unpublished elements sit in slots the list considers free, so a source that changes this list while it is
+    // enumerated can overwrite them, move them or release their segment. The version tells: it is compared after each
+    // item, before the slot is written, and once more after the source is disposed, before the count is published.
     private void AppendCollection(ICollection<T> source)
     {
         // A count of zero is no reason to skip the enumeration: the source may have grown since it was counted.
         EnsureCapacityCore(CheckedTotal(source.Count));
         int start = _count;
+        int version = _version;
         int written = 0;
         try
         {
             foreach (T item in source)
             {
+                if (version != _version)
+                    ThrowModifiedBySource();
+
                 int position = start + written;
                 if (position == _capacity)
                     ReserveOneMore(start, written);
@@ -690,11 +704,23 @@ public sealed class SegmentedList<T> : IList<T>, IReadOnlyList<T>
                 _segments[position >> Shift][position & Mask] = item;
                 written++;
             }
+
+            if (version != _version)
+                ThrowModifiedBySource();
         }
         catch
         {
-            // Nothing was published. Drop what was written, so its references do not outlive the call.
-            ClearSlots(start, written);
+            // Nothing was published. Drop what was written, so its references do not outlive the call. When the source
+            // changed the list, some of those slots may hold published elements now, or be gone: only the free slots
+            // that still exist are cleared.
+            if (written > 0)
+            {
+                int from = Math.Max(start, _count);
+                ClearSlots(from, Math.Min(start + written, _capacity) - from);
+                // This append may itself run inside the source of another one on this list, whose unpublished elements
+                // were in the same slots. The bump tells it that they are lost.
+                _version++;
+            }
             throw;
         }
 
@@ -741,7 +767,8 @@ public sealed class SegmentedList<T> : IList<T>, IReadOnlyList<T>
         return _count + n;
     }
 
-    // Clears `length` slots from `position` on, across segment boundaries.
+    // Clears `length` slots from `position` on, across segment boundaries; none when `length` is not positive. All of
+    // them must be below the capacity.
     private void ClearSlots(int position, int length)
     {
         while (length > 0)
@@ -782,6 +809,9 @@ public sealed class SegmentedList<T> : IList<T>, IReadOnlyList<T>
             Array.Copy(_segments[s], 0, array, arrayIndex + start, n);
         }
     }
+
+    private static void ThrowModifiedBySource() =>
+        throw new InvalidOperationException("The list was modified by the collection being appended to it.");
 
     private static void ThrowIndexOutOfRange(int index) =>
         throw new ArgumentOutOfRangeException(nameof(index), index, "Index was out of range.");
