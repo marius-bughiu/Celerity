@@ -49,8 +49,9 @@ namespace Celerity.Collections;
 /// <para>
 /// The ring has a power-of-two capacity and grows by doubling; it holds at most <c>2^30</c> elements. It stores
 /// two slots per element (the value and its suffix fold). Every enqueue and dequeue bumps the version, so an
-/// active enumerator throws; a <see cref="Clear"/> of an already-empty queue changes nothing and does not. This
-/// type is not thread-safe; concurrent callers must synchronize externally.
+/// active enumerator throws; a <see cref="Clear"/> of an already-empty queue changes nothing and does not. The
+/// monoid must not modify the queue it is folding. This type is not thread-safe; concurrent callers must
+/// synchronize externally.
 /// </para>
 /// </remarks>
 public sealed class AggregatingQueue<T, TMonoid> : IReadOnlyCollection<T>
