@@ -2,6 +2,8 @@
 
 Celerity is compatible with [Native AOT](https://learn.microsoft.com/dotnet/core/deploying/native-aot/) compilation and [trimming](https://learn.microsoft.com/dotnet/core/deploying/trimming/trimming-options). You can reference any of the eight shipping packages from a `PublishAot` or trimmed application and it will produce no `IL2xxx` (trim) or `IL3xxx` (AOT) warnings.
 
+> **Note:** On .NET 8/9, install version 3.6.x instead — see [migration](migration.md#upgrading-from-36x-to-37x).
+
 ## Why it works
 
 The design choices that make Celerity fast also make it AOT-friendly:
