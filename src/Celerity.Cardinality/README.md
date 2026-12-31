@@ -6,6 +6,8 @@ Mergeable, deterministic **distinct-count** (approximate `COUNT(DISTINCT)`) over
 dotnet add package Celerity.Cardinality
 ```
 
+> **Note:** On .NET 8/9, install version 3.6.x instead — see [migration](../../docs/migration.md#upgrading-from-36x-to-37x).
+
 ## `Distinct` — exact when small, fixed-memory when large
 
 Counting distinct values with a `HashSet<T>` stores every value — tens of GB and an eventual OOM at high cardinality. `Distinct` holds an exact `CeleritySet` while the count is small (so you get a *precise* answer for free), then promotes to a fixed ~16 KB `HyperLogLog` once it crosses a threshold — a **run-vs-cannot-run** difference: it estimates a billion distinct keys from the same 16 KB it uses for a thousand.
