@@ -15,7 +15,7 @@ dotnet add package Celerity.Collections
 **`net8.0` or `net9.0`** — stay on the [3.6.x line](migration.md#net80--net90--net100--after-36x).
 
 ```bash
-dotnet add package Celerity.Collections --version '3.6.*'
+dotnet add package Celerity.Collections --version "3.6.*"
 ```
 
 **Coming from NuGet?** The guide on `main` follows development and can mention APIs missing from your package. Run `dotnet list package` and find the resolved version of `Celerity.Collections`. In GitHub’s branch selector, open **Tags** and choose `v` followed by that version. For example, 3.6.0 has its [quick start in the root README](https://github.com/marius-bughiu/Celerity/blob/v3.6.0/README.md#quick-start). In 4.4.0, open the [tagged getting started guide](https://github.com/marius-bughiu/Celerity/blob/v4.4.0/docs/getting-started.md).

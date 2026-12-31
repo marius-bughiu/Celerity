@@ -6,6 +6,8 @@ Deterministic **consistent-hashing**, **rendezvous (HRW)**, **Maglev** and **Anc
 dotnet add package Celerity.Ring
 ```
 
+> **Note:** On .NET 8/9, install version 3.6.x instead — see [migration](../../docs/migration.md#upgrading-from-36x-to-37x).
+
 The BCL has no consistent-hashing type, so the status quo is "hand-roll a `SortedDictionary<uint, TNode>` + a hash, or take a stale NuGet." Celerity.Ring fills that gap and adds the property a sharded fleet actually needs: **byte-identical key→node assignment across processes, runtimes, and CPU architectures** (x64 / arm64 / Blazor WASM). A ring built from `string.GetHashCode()` reshards silently between processes because that hash is randomized per run; Celerity.Ring routes through a *specified* deterministic hash (`StringXxHash3Hasher`) and pure integer mixing — no randomized hash, no `float`/`log`, no endianness-dependent step.
 
 ## Consistent-hash ring

@@ -15,6 +15,8 @@ dotnet add package Celerity.Sorting
 using Celerity.Sorting;
 ```
 
+> **Note:** On .NET 8/9, install version 3.6.x instead — see [migration](../migration.md#upgrading-from-36x-to-37x).
+
 The package depends only on `Celerity.Primitives`; it does not pull in the collections.
 
 ## Contents

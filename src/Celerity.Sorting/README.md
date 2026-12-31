@@ -12,6 +12,8 @@ counting, or selection path anywhere in the BCL. And the BCL structurally cannot
 add one: `Array.Sort` is contractually in-place, while a radix sort needs `O(n)`
 scratch. That is exactly the flexibility-for-speed trade Celerity exists to make.
 
+> **Note:** On .NET 8/9, install version 3.6.x instead — see [migration](../../docs/migration.md#upgrading-from-36x-to-37x).
+
 ## What's in the box
 
 - **`RadixSort`** — LSD radix over `uint` / `int` / `ulong` / `long` / `float` /

@@ -14,6 +14,8 @@ dotnet add package Celerity.Statistics
 using Celerity.Statistics;
 ```
 
+> **Note:** On .NET 8/9, install version 3.6.x instead — see [migration](../migration.md#upgrading-from-36x-to-37x).
+
 The package depends only on `Celerity.Primitives` (for the seedable struct PRNGs); it does not pull
 in the collections.
 

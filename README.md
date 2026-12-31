@@ -3,7 +3,7 @@
 
 Celerity is a .NET library of specialized, high-performance collections — drop-in alternatives to the BCL that trade flexibility for speed or memory on specific workloads. Hashers are structs supplied as generic constraints (so the JIT inlines them), load factors are configurable, and you can plug in your own hash functions.
 
-Use the target framework in the project’s `.csproj` file to choose one command.
+Check `<TargetFramework>` in your `.csproj` to choose one command.
 
 **`net10.0`**
 
@@ -14,7 +14,7 @@ dotnet add package Celerity.Collections
 **`net8.0` or `net9.0`** — stay on the [3.6.x line](docs/migration.md#net80--net90--net100--after-36x).
 
 ```bash
-dotnet add package Celerity.Collections --version '3.6.*'
+dotnet add package Celerity.Collections --version "3.6.*"
 ```
 
 ## Quick start
