@@ -901,7 +901,7 @@ if (naive.DistributionScore <= wang.DistributionScore * 1.1)
 }
 ```
 
-The score is no guide for `SwissDictionary` and `SwissSet`, which place keys differently: they [need a hasher that mixes](#end-to-end-probe-analysis), however well a weaker one scores. Nor does it show what a miss costs in the linear-probing tables: sequential IDs score near `1.0` under a hasher that does not mix, and yet [a lookup for an absent key walks the whole run of slots they fill](#hits-and-misses).
+The score is no guide for `SwissDictionary` and `SwissSet`, which place keys differently: they [need a hasher that mixes](#end-to-end-probe-analysis), however well a weaker one scores. Nor does it show what a miss costs in the linear-probing tables: sequential IDs score `1.0` or lower, as well as random keys or better, under a hasher that does not mix, and yet [a lookup for an absent key walks the whole run of slots they fill](#hits-and-misses).
 
 ---
 
