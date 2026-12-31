@@ -6,6 +6,8 @@ Streaming **abuse / heavy-hitter detection in fixed memory** — flag the busies
 dotnet add package Celerity.Sentinel
 ```
 
+> **Note:** On .NET 8/9, install version 3.6.x instead — see [migration](../../docs/migration.md#upgrading-from-36x-to-37x).
+
 ## The categorical win: survives instead of crashing
 
 A naive `Dictionary<string,int>` (or `ConcurrentDictionary`) request counter stores one entry per distinct key — so an attacker rotating through millions of keys grows it without bound until the process OOMs. Celerity.Sentinel is sized **once** (a couple of MB at the defaults) and **never grows with cardinality**, so it survives exactly the adversarial input that kills the exact counter — while still surfacing the true heavy hitters.
