@@ -7489,8 +7489,11 @@ void Record(double sample)
         window.PopFront();          // evict the oldest — O(1), no shifting
 }
 
+Record(20.5);
+Record(21.0);
+
 // Random access by position, newest at the back.
-double newest = window[window.Count - 1];
+double newest = window[window.Count - 1];   // 21
 
 // A deque doubles as a double-ended work queue: take work from either end.
 var work = new Deque<int>(new[] { 1, 2, 3 });
