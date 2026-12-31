@@ -1144,6 +1144,143 @@ public class SegmentedListTests
         Assert.Equal(new[] { "a", "d" }, list);
     }
 
+    // ---- AddRange from a counted source that changes the list -------------------------------------------
+
+    public static TheoryData<string, string[]> ChangesBySource => new()
+    {
+        // What the source does to [a, b, c] with room for four more, and what the list then holds.
+        { "Add", ["a", "b", "c", "X"] },
+        { "AddRange", ["a", "b", "c", "X", "Y"] },
+        { "Insert", ["X", "a", "b", "c"] },
+        { "RemoveAt", ["b", "c"] },
+        { "Clear", [] },
+        { "TrimExcess", ["a", "b", "c"] },
+        { "ClearAndTrimExcess", [] },
+        { "EnsureCapacity", ["a", "b", "c"] },
+        { "ClearAndRefill", ["X", "X", "X", "X", "X", "X", "X", "X", "X"] },
+        { "FailedAddRange", ["a", "b", "c"] },
+    };
+
+    private static void Change(SegmentedList<string> list, string change)
+    {
+        switch (change)
+        {
+            case "Add": list.Add("X"); break;
+            case "AddRange": list.AddRange(new CountedSource<string>(2, ["X", "Y"])); break;
+            case "Insert": list.Insert(0, "X"); break;
+            case "RemoveAt": list.RemoveAt(0); break;
+            case "Clear": list.Clear(); break;
+            case "TrimExcess": list.TrimExcess(); break;
+            case "ClearAndTrimExcess": list.Clear(); list.TrimExcess(); break;
+            case "EnsureCapacity": list.EnsureCapacity(IntSegment); break;
+            case "ClearAndRefill":
+                list.Clear();
+                for (int i = 0; i < 9; i++)
+                    list.Add("X");
+                break;
+            case "FailedAddRange":
+                // Writes over the outer append's unpublished elements, drops them again, and changes nothing else.
+                Assert.Throws<InvalidOperationException>(
+                    () => list.AddRange(new CountedSource<string>(1, ["X", "Y"], throwAfter: 1)));
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(change), change, null);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(ChangesBySource))]
+    public async Task AddRange_ShouldThrow_AndAppendNothing_WhenACountedSourceChangesTheList(string change, string[] expected)
+    {
+        // Before the first item, between two items, after the last one, and when the enumerator is disposed.
+        for (int at = 0; at <= 4; at++)
+        {
+            var list = new SegmentedList<string>(7);
+            foreach (string s in new[] { "a", "b", "c" })
+                list.Add(s);
+            var source = new ChangingSource<string>(["1", "2", "3"], at, () => Change(list, change));
+
+            // On its own thread with a limit, because the defect this guards against was an endless loop.
+            InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => Task.Run(() => list.AddRange(source)).WaitAsync(TimeSpan.FromMinutes(1)));
+
+            Assert.Contains("modified by the collection being appended", ex.Message);
+            Assert.Equal(expected, list);
+            AssertNothingPastCount(list);
+
+            // The list goes on working, at its end as well as in the middle.
+            list.Add("d");
+            list.AddRange(new CountedSource<string>(2, ["e", "f"]));
+            Assert.Equal(expected.Concat(["d", "e", "f"]), list);
+        }
+    }
+
+    [Fact]
+    public async Task AddRange_ShouldKeepTheSourcesOwnException_WhenItChangesTheListAndThenThrows()
+    {
+        var list = new SegmentedList<string>(new[] { "a", "b", "c" });
+        var source = new ChangingSource<string>(["1", "2", "3"], 1, () =>
+        {
+            list.TrimExcess();
+            throw new FormatException("from the source");
+        });
+
+        await Assert.ThrowsAsync<FormatException>(
+            () => Task.Run(() => list.AddRange(source)).WaitAsync(TimeSpan.FromMinutes(1)));
+
+        Assert.Equal(new[] { "a", "b", "c" }, list);
+        AssertNothingPastCount(list);
+    }
+
+    [Fact]
+    public async Task AddRange_ShouldThrow_WhenACountedSourceReleasesTheSegmentsItsElementsWereWrittenTo()
+    {
+        // The unpublished elements cross into a second and third segment, which TrimExcess then releases.
+        var list = new SegmentedList<int>(Enumerable.Range(0, IntSegment - 5).ToArray());
+        var source = new ChangingSource<int>(
+            Enumerable.Range(0, (2 * IntSegment) + 1).ToArray(), (IntSegment * 3 / 2), list.TrimExcess);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Task.Run(() => list.AddRange(source)).WaitAsync(TimeSpan.FromMinutes(1)));
+
+        Assert.Equal(Enumerable.Range(0, IntSegment - 5), list);
+        Assert.Equal(IntSegment - 5, list.Capacity);
+        list.AddRange(new CountedSource<int>(10, Enumerable.Range(IntSegment - 5, 10).ToArray()));
+        Assert.Equal(Enumerable.Range(0, IntSegment + 5), list);
+    }
+
+    [Fact]
+    public void AddRange_ShouldAppend_WhenACountedSourceOnlyReadsOrOverwritesTheList()
+    {
+        // None of these is a structural change: an indexer set, a removal that finds nothing, an
+        // append of nothing.
+        var list = new SegmentedList<string>(new[] { "a", "b", "c" });
+        var source = new ChangingSource<string>(["1", "2"], 1, () =>
+        {
+            list[0] = "A";
+            Assert.False(list.Remove("absent"));
+            list.AddRange(new CountedSource<string>(0, []));
+            Assert.Equal(new[] { "A", "b", "c" }, list);
+        });
+
+        list.AddRange(source);
+
+        Assert.Equal(new[] { "A", "b", "c", "1", "2" }, list);
+    }
+
+    // No slot past Count may keep a reference: neither an element of the failed append nor one the change moved.
+    private static void AssertNothingPastCount(SegmentedList<string> list)
+    {
+        object?[] segments = Segments(list);
+        for (int s = 0, position = 0; s < segments.Length && segments[s] is string?[] segment; s++)
+        {
+            for (int i = 0; i < segment.Length; i++, position++)
+            {
+                if (position >= list.Count)
+                    Assert.Null(segment[i]);
+            }
+        }
+    }
+
     // ---- Clear / ToArray / CopyTo ---------------------------------------------------------------------
 
     [Fact]
@@ -1373,6 +1510,48 @@ public class SegmentedListTests
                 if (i == throwAfter)
                     throw new InvalidOperationException("The source failed partway.");
                 yield return items[i];
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public void Add(T item) => throw new NotSupportedException();
+
+        public void Clear() => throw new NotSupportedException();
+
+        public bool Contains(T item) => throw new NotSupportedException();
+
+        public void CopyTo(T[] array, int arrayIndex) => throw new NotSupportedException();
+
+        public bool Remove(T item) => throw new NotSupportedException();
+    }
+
+    // Runs `change` once: before item `at` is yielded, after the last item when `at` is the item count, and from the
+    // enumerator's Dispose when it is one more.
+    private sealed class ChangingSource<T>(T[] items, int at, Action change) : ICollection<T>
+    {
+        public int Count => items.Length;
+
+        public bool IsReadOnly => true;
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            try
+            {
+                for (int i = 0; i < items.Length; i++)
+                {
+                    if (i == at)
+                        change();
+                    yield return items[i];
+                }
+
+                if (at == items.Length)
+                    change();
+            }
+            finally
+            {
+                if (at > items.Length)
+                    change();
             }
         }
 
