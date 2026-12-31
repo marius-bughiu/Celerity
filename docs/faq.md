@@ -70,7 +70,7 @@ For `int` / `long` keys, no — `IntDictionary<TValue>`, `LongDictionary<TValue>
 
 ### How do I know if my hasher is good for my keys?
 
-Run a representative key sample through `HashQualityEvaluator.Evaluate<T, THasher>(keys)` offline. It returns a `HashQualityReport` with collision rate, max bucket load, chi-squared, and a normalized distribution score (`1.0` = ideal uniform). Compare candidates and pick the one that's both uniform and fast. For `SwissDictionary` and `SwissSet` the score is no guide: they [need a hasher that mixes](api/hashing.md#end-to-end-probe-analysis). Nor does it show what a miss costs: sequential IDs score near `1.0` under a hasher that does not mix, but in `CelerityDictionary` and the tables that place keys like it, [a lookup for an absent key then takes `O(n)`](api/hashing.md#hits-and-misses). See [hash quality evaluation](api/hashing.md#hash-quality-evaluation).
+Run a representative key sample through `HashQualityEvaluator.Evaluate<T, THasher>(keys)` offline. It returns a `HashQualityReport` with collision rate, max bucket load, chi-squared, and a normalized distribution score (`1.0` = ideal uniform). Compare candidates and pick the one that's both uniform and fast. For `SwissDictionary` and `SwissSet` the score is no guide: they [need a hasher that mixes](api/hashing.md#end-to-end-probe-analysis). Nor does it show what a miss costs: sequential IDs score `1.0` or lower, as well as random keys or better, under a hasher that does not mix, but in `CelerityDictionary` and the tables that place keys like it, [a lookup for an absent key then takes `O(n)`](api/hashing.md#hits-and-misses). See [hash quality evaluation](api/hashing.md#hash-quality-evaluation).
 
 ### Can I bring my own hash function?
 
